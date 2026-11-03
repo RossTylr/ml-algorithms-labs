@@ -1,19 +1,17 @@
 """Each clinician baseline must beat chance and lose to a tuned model on its own dataset — otherwise it is not a yardstick."""
-import sys, os
+import os
+import sys
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import numpy as np
-import pytest
 from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import cross_val_predict
-from datasets import load_screening, load_admissions, load_vitals, load_notes, load_cohort
-from datasets.baselines import clinician_baseline, available
+
+from datasets import load_admissions, load_cohort, load_notes, load_screening, load_vitals
+from datasets.baselines import available, clinician_baseline
 
 
 def _check(name, df, y, X, model=None):
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.pipeline import make_pipeline
-    from sklearn.preprocessing import StandardScaler
     model = model or GradientBoostingClassifier(random_state=0)
     base = roc_auc_score(y, clinician_baseline(name, df))
     model = roc_auc_score(y, cross_val_predict(model, X, y, cv=3, method="predict_proba")[:, 1])

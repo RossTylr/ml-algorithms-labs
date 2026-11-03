@@ -1,14 +1,18 @@
 """H12 — every gate fails on its planted defect. A scaffold stub is filled just enough to pass every static gate,
 one defect is injected, and the gate function in scripts/validate.py must fail with that gate — and only that gate —
 named. 00.01.01, the built notebook, is the positive control (G12 for it runs in the `execute` tier)."""
-import os, sys
+import os
+import sys
+
 import nbformat
 import pytest
 import yaml
 from nbformat.v4 import new_code_cell, new_markdown_cell
+
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-import scaffold, validate  # noqa: E402
+import scaffold  # noqa: E402
+import validate  # noqa: E402
 
 MAN = yaml.safe_load(open(os.path.join(ROOT, "curriculum", "curriculum.yaml")))
 BUILT = os.path.join(ROOT, "00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb")

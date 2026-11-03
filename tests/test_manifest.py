@@ -1,7 +1,11 @@
 """R9 — the one manifest loader refuses what it does not understand, naming the notebook id and the field."""
-import copy, os, sys
+import copy
+import os
+import sys
+
 import pytest
 import yaml
+
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from manifest import ManifestError, load_manifest  # noqa: E402

@@ -1,11 +1,15 @@
-import sys, os
+import os
+import sys
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import matplotlib
 import numpy as np
-import matplotlib; matplotlib.use("Agg")
-from shared.plotting import set_style, PALETTE, grid, decision_boundary
-from shared.evaluation import diagnostic_report
-from shared.rl import EvacGrid
+
+matplotlib.use("Agg")
 from datasets import load_evac, load_screening
+from shared.evaluation import diagnostic_report
+from shared.plotting import PALETTE, decision_boundary, grid, set_style
+from shared.rl import EvacGrid
 
 
 def test_style_and_palette():
@@ -32,7 +36,8 @@ def test_decision_boundary_draws():
 
 
 def test_manifest_cites_only_known_library_keys():
-    import subprocess, sys
+    import subprocess
+    import sys
     r = subprocess.run([sys.executable, "scripts/library.py"], capture_output=True, text=True, cwd=os.path.join(os.path.dirname(__file__), ".."))
     assert r.returncode == 0, r.stderr
 
@@ -48,7 +53,11 @@ def test_every_notebook_has_goal_and_gds():
 
 
 def test_gates_abstention_and_preregistration():
-    import copy, subprocess, sys, nbformat
+    import copy
+    import subprocess
+    import sys
+
+    import nbformat
     from nbformat.v4 import new_markdown_cell
     root = os.path.join(os.path.dirname(__file__), "..")
     src = os.path.join(root, "04_regression/01_simple_linear/01_ols_intuition_mathematics.ipynb")

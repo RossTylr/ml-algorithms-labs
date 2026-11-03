@@ -1,9 +1,23 @@
-import sys, os
+import os
+import sys
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np
 import pandas as pd
-from datasets import (load_screening, load_admissions, load_trial, load_vitals, load_prescribing,
-                      load_cohort, load_notes, load_referrals, load_imaging, load_evac, synthetic)
+
+from datasets import (
+    load_admissions,
+    load_cohort,
+    load_evac,
+    load_imaging,
+    load_notes,
+    load_prescribing,
+    load_referrals,
+    load_screening,
+    load_trial,
+    load_vitals,
+    synthetic,
+)
 
 
 def test_screening_truth():

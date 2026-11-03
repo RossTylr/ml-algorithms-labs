@@ -1,6 +1,11 @@
 """G12 — every notebook with status built or accepted executes clean under nbconvert. Nightly tier (`execute`)."""
-import json, os, subprocess, sys
+import json
+import os
+import subprocess
+import sys
+
 import pytest
+
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 def _built():

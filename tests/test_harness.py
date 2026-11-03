@@ -1,5 +1,11 @@
 """H11 — stigmergy: no agent file names another agent. H1 — next.py returns the first stub on a fresh scaffold."""
-import json, os, re, shutil, subprocess, sys
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 def test_h11_agents_do_not_name_each_other():

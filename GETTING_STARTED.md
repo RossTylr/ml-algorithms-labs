@@ -73,9 +73,10 @@ claude -p "Read AGENTS.md. Build 04_regression/04_regularised/02_lasso.ipynb in 
 | E1 | Terminal | `cat LEDGER.md` — what was built, what the reviewer said |
 | E2 | Terminal | `ls learn/queue/` then open the newest quiz; answer before opening the notebook; note the score |
 | E3 | Terminal | `cat learn/digest.md` — the reviewer's findings, newest first |
-| E4 | Terminal | `python scripts/little_book.py && open LITTLE_BOOK.md` |
-| E5 | Claude Code | `/skeptic <path>` on any notebook edited by hand, including a teach-back paragraph; a PASS on a built or blocked notebook marks it `accepted` and commits it |
-| E6 | Terminal | `git push` |
+| E4 | Terminal | after a multi-notebook run, `python scripts/ledger.py digest` — each named check with the number of distinct notebooks it was raised against. A check that recurs may earn one line in `AGENTS.md` or `builder.md`; that is your decision, never the loop's (HARNESS D-10) |
+| E5 | Terminal | `python scripts/little_book.py && open LITTLE_BOOK.md` |
+| E6 | Claude Code | `/skeptic <path>` on any notebook edited by hand, including a teach-back paragraph; a PASS on a built or blocked notebook marks it `accepted` and commits it |
+| E7 | Terminal | `git push` |
 
 ## Part F — unattended
 

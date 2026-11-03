@@ -4,11 +4,13 @@
     python scripts/ledger.py add --id 00.01.01 --path ... --attempt 1 --verdict BUILT \
         --gates "G1..G11 pass" --skeptic PASS --tokens 91000 --seconds 540
     python scripts/ledger.py summary
+    python scripts/ledger.py digest     # each named check, by distinct notebooks raised against (D-10); edits no file
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +18,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER = ROOT / "ledger.jsonl"
 MD = ROOT / "LEDGER.md"
+DIGEST = ROOT / "learn" / "digest.md"
+# A finding names its check first: "F1: GOAL — …" from the reviewer, "- F1 GOAL …" in older entries. U-lines are not findings.
+FINDING = re.compile(r"\s*(?:[-*]\s+)?F\d+:?\s+(G-gate|[A-Z][A-Z0-9-]+|🔬|🗣)")
+# /build-next heads an entry with the id, /skeptic with the path; both name the same notebook.
+NB_PATH = re.compile(r"(\d\d)_[^/]+/(\d\d)_[^/]+/(\d\d)_")
 
 
 def add(a) -> None:
@@ -73,6 +80,20 @@ def summary() -> list[str]:
     return head
 
 
+def digest() -> None:
+    """Print each named check with the distinct notebooks it was raised against, most first. The D-10 report; reads only."""
+    raised: dict[str, set[str]] = {}
+    notebook = None
+    for line in DIGEST.read_text().splitlines() if DIGEST.exists() else []:
+        if line.startswith("## "):
+            m = NB_PATH.search(line)
+            notebook = ".".join(m.groups()) if m else line[3:].strip()
+        elif notebook and (m := FINDING.match(line)):
+            raised.setdefault(m[1], set()).add(notebook)
+    for check, ids in sorted(raised.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        print(f"{len(ids):>3}  {check}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("add")
@@ -83,9 +104,12 @@ def main() -> int:
     p.add_argument("--abstained", type=int, default=0); p.add_argument("--exploratory", type=int, default=0)
     p.add_argument("--by", default="builder", help="builder, or human for a hand-edited notebook /skeptic passed")
     sub.add_parser("summary")
+    sub.add_parser("digest", help="recurrence report from learn/digest.md, for the D-10 decision; edits no file")
     a = ap.parse_args()
     if a.cmd == "add":
         add(a)
+    elif a.cmd == "digest":
+        digest()
     else:
         print("\n".join(summary()))
     return 0

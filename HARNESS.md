@@ -56,7 +56,7 @@ next.py ──> stub ──> builder ──> validate.py ──> reviewer ──
 
 **D-5.** Parallelism is permitted; a coordinator is not. If two seats ever need to talk, the design is wrong.
 
-**Unattended.** A nightly scheduled task runs `/build-next 4`: the count bounds the night's work and two BLOCKED in a row end it early. The ledger and the learning queue are what a returning reader sees in the morning.
+**Unattended.** Overnight runs are local: `claude --permission-mode auto`, then `/loop 90m /build-next 2` with `caffeinate` holding the machine awake (GETTING_STARTED Part F). `/loop` needs the session open and expires after seven days. The count bounds one firing, not the night, and two BLOCKED in a row end only that firing: the rule keeps no tally between firings. The ledger and the learning queue are what a returning reader sees in the morning.
 
 ### Why no coordinator works
 
@@ -88,10 +88,11 @@ Morning cadence, fifteen minutes: read the ledger, take the quizzes, read the di
 |---|---|
 | `/build-next` | one notebook through the full loop |
 | `/build-next N` | N notebooks in sequence; BLOCKED is committed and the run moves on; two BLOCKED in a row stop it |
+| `/loop 90m /build-next 2` | overnight, local: `/build-next 2` every 90 minutes while the session stays open; expires after seven days |
 | `/skeptic <path>` | the reviewer alone, on any notebook including one edited by hand |
 | `claude -p "Read AGENTS.md. Build <path> in place; then run python scripts/validate.py <path> and fix failures."` | the headless floor, no agents |
 
-If a fifth kind of prompt becomes necessary, the need belongs in the manifest or `AGENTS.md`, not in a prompt.
+If a sixth kind of prompt becomes necessary, the need belongs in the manifest or `AGENTS.md`, not in a prompt.
 
 ## 6. Tests
 
@@ -106,7 +107,7 @@ If a fifth kind of prompt becomes necessary, the need belongs in the manifest or
 | H7 | `/build-next 5` over module 00 yields at least four BUILT and no BLOCKED | T1 |
 | H8 | median tokens per BUILT notebook under 150k; median wall time under twelve minutes | T1 |
 | H9 | two worktree seats on modules 04 and 05 complete three each and merge cleanly | T2 |
-| H10 | the nightly task produces at least three BUILT lines by morning | unattended |
+| H10 | the overnight `/loop` produces at least three BUILT lines by morning | unattended |
 | H11 | no agent file names another agent | `tests/test_harness.py` |
 | H12 | every gate fails on its planted defect, and the built 00.01.01 passes them all | `tests/test_gates_detect.py` |
 
@@ -134,4 +135,4 @@ learn/                       quiz queue, digest, quiz template
 | R2 | Gate gaming — seven trivial plots satisfy the visual count | the reviewer's brief asks whether each figure carries the argument; a specific abstention is a legal alternative to padding (Kalai et al. 2025) |
 | R3 | Register collapse — the plain register drifts into developer prose with analogies attached | the reviewer tests the plain paragraph against a reader with no background, first time |
 | R4 | Clinical overclaim — a clinical reading implying a synthetic result transfers to practice | the reviewer's LEVEL check (Findings and Clinical Reading claim only synthetic-mechanism correctness) and FORMULA check (the "must not conclude" clause is specific to this notebook's method and dataset, not boilerplate), with PROSPECTIVE: the result is retrospective and synthetic and the bar is prospective (Rajpurkar et al. 2022) |
-| R5 | Cost runaway when unattended | the loop and the scheduled task take a count; two BLOCKED in a row stop the run; the ledger tracks tokens, and weekly usage % is recorded before and after a run (GETTING_STARTED C4) |
+| R5 | Cost runaway when unattended | `/build-next` and `loop.sh` take a count and two BLOCKED in a row stop that run; `/loop` re-fires the run, so overnight the bound is closing the session or the seven-day expiry, not the count; the ledger tracks tokens, and weekly usage % is recorded before and after a run (GETTING_STARTED C4) |

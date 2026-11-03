@@ -17,7 +17,7 @@ Each step states which. Expected results are given so a departure is visible str
 | A4 | Terminal | `source .venv/bin/activate` | prompt shows `(.venv)` |
 | A5 | Terminal | `pip install -r requirements/base.txt pytest ruff` | about two minutes; no errors |
 | A6 | Terminal | `python -m ipykernel install --user --name ml-algorithms-labs` | `Installed kernelspec …` — needed for gate G12 |
-| A7 | Terminal | `cp .claude/settings.local.example.json .claude/settings.local.json`, then edit the papers path in `additionalDirectories` if yours differs | no output; Claude Code now runs every command in /build-next and /skeptic without asking and can read the papers folder (the copy is git-ignored, so local edits stay local). File edits still ask unless you start claude with `--permission-mode acceptEdits` for unattended runs. Separately, a hook in the committed `.claude/settings.json` (and in this example) runs `ruff check --fix --quiet` on every `.py` file Claude edits or writes, in every session; it needs the ruff from A5 and fixes only what ruff can fix automatically |
+| A7 | Terminal | `cp .claude/settings.local.example.json .claude/settings.local.json`, then edit the papers path in `additionalDirectories` if yours differs | no output; Claude Code now runs every command in /build-next and /skeptic without asking and can read the papers folder (the copy is git-ignored, so local edits stay local). File edits still ask unless you start claude with `--permission-mode auto` (Part C). Separately, a hook in the committed `.claude/settings.json` (and in this example) runs `ruff check --fix --quiet` on every `.py` file Claude edits or writes, in every session; it needs the ruff from A5 and fixes only what ruff can fix automatically |
 | A8 | Terminal | `pytest -q` | `59 passed, 1 deselected` (the deselected test executes notebooks; it runs nightly) |
 | A9 | Terminal | `python scripts/next.py` | the path of the first notebook in build order whose status is `stub` (on an empty scaffold, `00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb` — test H1) |
 
@@ -43,7 +43,7 @@ On a Mac, before any `/build-next N`, run `caffeinate -is -w $(pgrep -n claude)`
 
 | Step | Where | Do | Expect |
 |---|---|---|---|
-| C1 | Terminal | `claude` | Claude Code starts in the repo |
+| C1 | Terminal | `claude --permission-mode auto` for any run you will walk away from; `claude` otherwise | Claude Code starts in the repo |
 | C2 | Claude Code | `/build-next` | one line: `<id> BUILT attempts=1 skeptic=PASS` (or BLOCKED) for the stub `next.py` names |
 | C3 | Terminal | `cat LEDGER.md` | two rows now; the second has a reviewer verdict |
 | C4 | Claude Code | record the weekly usage % (`/usage`); `/build-next 5`; record the weekly usage % again; then in a terminal `python scripts/ledger.py summary` | five lines; at least four BUILT, none BLOCKED. Report the usage % before and after, and pass^1 and pass@3 from the summary |
@@ -79,13 +79,14 @@ claude -p "Read AGENTS.md. Build 04_regression/04_regularised/02_lasso.ipynb in 
 
 ## Part F — unattended
 
-Once C4 holds, schedule the loop. In Claude Code:
+Once C4 holds, the overnight form is local. Start Claude Code first with `claude --permission-mode auto` (C1), because `caffeinate` attaches to that process. Then:
 
 ```
-/schedule "nightly build" --cron "0 2 * * *" --prompt "/build-next 4"
+terminal 1:   caffeinate -is -w $(pgrep -n claude)
+Claude Code:  /loop 90m /build-next 2
 ```
 
-Or use the scheduled-task interface in the Claude app with the same prompt and cadence. The count bounds the night's work, and two BLOCKED notebooks in a row stop it early. The morning check is Part E.
+`/loop` needs the session open and expires after seven days. The two-consecutive-BLOCKED rule inside `/build-next` is what stops a bad night, but only within one firing: `/build-next 2` has spent its count by then anyway, and the rule keeps no tally between firings, so `/loop` starts the next firing 90 minutes later. To end the loop, close the session. The morning check is Part E.
 
 ## The complete prompt set
 
@@ -93,7 +94,8 @@ Or use the scheduled-task interface in the Claude app with the same prompt and c
 |---|---|
 | `/build-next` | the normal case |
 | `/build-next N` | N in sequence; BLOCKED is committed and the run moves on; stops after two BLOCKED in a row |
+| `/loop 90m /build-next 2` | overnight, local: `/build-next 2` every 90 minutes while the session stays open; expires after seven days |
 | `/skeptic <path>` | review alone, on any notebook |
 | `claude -p "Read AGENTS.md. Build <path> in place. Then run python scripts/validate.py <path> and fix any failures."` | headless, no agents |
 
-There is no fifth prompt. A need that seems to call for one belongs in the manifest or in `AGENTS.md`.
+There is no sixth prompt. A need that seems to call for one belongs in the manifest or in `AGENTS.md`.

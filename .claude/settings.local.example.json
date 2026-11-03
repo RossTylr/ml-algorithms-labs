@@ -13,5 +13,18 @@
     "additionalDirectories": [
       "/Users/rosstaylor/Downloads/Artificial Intelligence and Data Science"
     ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(python3 -c 'import json,sys;print(json.load(sys.stdin)[\"tool_input\"][\"file_path\"])'); case \"$f\" in *.py) PATH=\"$CLAUDE_PROJECT_DIR/.venv/bin:$PATH\" ruff check --fix --quiet \"$f\" ;; *) exit 0 ;; esac"
+          }
+        ]
+      }
+    ]
   }
 }

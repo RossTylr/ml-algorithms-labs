@@ -1,6 +1,6 @@
 # Harness
 
-How the notebooks get built: the loop, the agents, the gates, and the learning cadence that runs alongside. Companion to `AGENTS.md`, which governs what a notebook is; this document governs how the loop runs. Design decisions are recorded inline as D-1 to D-7 with their reasoning.
+How the notebooks get built: the loop, the agents, the gates, and the learning cadence that runs alongside. Companion to `AGENTS.md`, which governs what a notebook is; this document governs how the loop runs. Design decisions are recorded inline as D-1 to D-10 with their reasoning.
 
 ## 1. Origin and what was kept
 
@@ -44,6 +44,10 @@ next.py ──> stub ──> builder ──> validate.py ──> reviewer ──
 
 **D-7.** A BLOCKED notebook is committed exactly as a BUILT one is. A failed attempt is a result, not an absence: the ledger row and the digest findings describe a notebook, and the ledger must point at a commit that holds it as the reviewer saw it. Left uncommitted, its quiz and digest entry are swept into the next notebook's commit under the wrong id, and the notebook itself survives only as a dirty file that a reset discards.
 
+**D-8.** `/build-next N` is not wrapped in `/goal`, because BUILT is decided by the ledger row, not by an evaluator model.
+
+**D-9.** No Stop hook. The skill already runs the validator before the reviewer, and a second route to the same gate is process weight.
+
 **Human acceptance.** A BLOCKED or BUILT notebook may be edited by hand. `/skeptic <path>`, typed by a person, with a PASS verdict and validate.py passing makes it ACCEPTED: status `"accepted"`, a ledger row with verdict ACCEPTED and `by=human` (`ledger.py add` refuses ACCEPTED without `--by human`), `scripts/little_book.py`, and a commit `nb(<id>): <title> — ACCEPTED by human, skeptic PASS`. Only the /skeptic skill sets it. Accepted counts as built for validate.py (`--built-only`), the Little Book and G12, and `next.py` never selects it; the ledger counts it apart from BUILT so that pass^1 and pass@3 measure the agents, not the hand-fix.
 
 ## 3. Three configurations, tried in order
@@ -79,6 +83,8 @@ The author is learning the material while the machine writes it. Three mechanism
 **The closing notebook.** `29.meta.1` is built last, from the ledger and digest, as data: which methods the builder got wrong first time, which registers slipped, where clinical readings overclaimed. Donoho's sixth division — science about data science — applied to the repository itself.
 
 **D-6.** Learning artefacts are written by the builder in the same run, not by a third agent. A tutor agent would begin proposing curricula.
+
+**D-10.** Findings that recur in `learn/digest.md` become one line in `AGENTS.md` or `builder.md`, decided by a human after each multi-notebook run, never by the loop.
 
 Morning cadence, fifteen minutes: read the ledger, take the quizzes, read the digest, record the scores. The build continues whether or not this happens; the learning compounds if it does.
 

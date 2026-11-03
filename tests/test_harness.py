@@ -1,5 +1,5 @@
 """H11 — stigmergy: no agent file names another agent. H1 — next.py returns the first stub on a fresh scaffold."""
-import os, re, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 def test_h11_agents_do_not_name_each_other():
@@ -20,3 +20,15 @@ def test_h1_next_is_first_stub(tmp_path):
 def test_little_book_runs_on_empty_repo():
     r = subprocess.run([sys.executable, "scripts/little_book.py"], capture_output=True, text=True, cwd=ROOT)
     assert r.returncode == 0 and os.path.exists(os.path.join(ROOT, "LITTLE_BOOK.md"))
+
+def test_should_halt_on_the_last_two_rows_of_any_run(tmp_path):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    from ledger import should_halt
+    path = tmp_path / "ledger.jsonl"
+    def ledger(*verdicts):
+        path.write_text("".join(json.dumps({"id": f"00.01.{i:02d}", "verdict": v}) + "\n" for i, v in enumerate(verdicts)))
+        return path
+    assert should_halt(ledger("BUILT", "BLOCKED", "BLOCKED"))
+    assert not should_halt(ledger("BLOCKED", "BUILT", "BLOCKED"))
+    assert not should_halt(ledger("BLOCKED"))
+    assert not should_halt(tmp_path / "no_ledger.jsonl")

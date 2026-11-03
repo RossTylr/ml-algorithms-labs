@@ -18,7 +18,7 @@ Each step states which. Expected results are given so a departure is visible str
 | A5 | Terminal | `pip install -r requirements/base.txt pytest ruff` | about two minutes; no errors |
 | A6 | Terminal | `python -m ipykernel install --user --name ml-algorithms-labs` | `Installed kernelspec …` — needed for gate G12 |
 | A7 | Terminal | `cp .claude/settings.local.example.json .claude/settings.local.json`, then edit the papers path in `additionalDirectories` if yours differs | no output; Claude Code now runs every command in /build-next and /skeptic without asking and can read the papers folder (the copy is git-ignored, so local edits stay local). File edits still ask unless you start claude with `--permission-mode auto` (Part C). Separately, a hook in the committed `.claude/settings.json` (and in this example) runs `ruff check --fix --quiet` on every `.py` file Claude edits or writes, in every session; it needs the ruff from A5 and fixes only what ruff can fix automatically |
-| A8 | Terminal | `pytest -q` | `59 passed, 1 deselected` (the deselected test executes notebooks; it runs nightly) |
+| A8 | Terminal | `pytest -q` | `60 passed, 1 deselected` (the deselected test executes notebooks; it runs nightly) |
 | A9 | Terminal | `python scripts/next.py` | the path of the first notebook in build order whose status is `stub` (on an empty scaffold, `00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb` — test H1) |
 
 If A8 or A9 differs, stop and fix before building anything. Nothing downstream is meaningful until the scaffold is proven.
@@ -70,13 +70,14 @@ claude -p "Read AGENTS.md. Build 04_regression/04_regularised/02_lasso.ipynb in 
 
 | Step | Where | Do |
 |---|---|---|
-| E1 | Terminal | `cat LEDGER.md` — what was built, what the reviewer said |
-| E2 | Terminal | `ls learn/queue/` then open the newest quiz; answer before opening the notebook; note the score |
-| E3 | Terminal | `cat learn/digest.md` — the reviewer's findings, newest first |
-| E4 | Terminal | after a multi-notebook run, `python scripts/ledger.py digest` — each named check with the number of distinct notebooks it was raised against. A check that recurs may earn one line in `AGENTS.md` or `builder.md`; that is your decision, never the loop's (HARNESS D-10) |
-| E5 | Terminal | `python scripts/little_book.py && open LITTLE_BOOK.md` |
-| E6 | Claude Code | `/skeptic <path>` on any notebook edited by hand, including a teach-back paragraph; a PASS on a built or blocked notebook marks it `accepted` and commits it |
-| E7 | Terminal | `git push` |
+| E1 | Terminal | if `learn/HALT` exists, read it, fix or accept what it names, then `rm learn/HALT`; nothing builds until it is gone |
+| E2 | Terminal | `cat LEDGER.md` — what was built, what the reviewer said |
+| E3 | Terminal | `ls learn/queue/` then open the newest quiz; answer before opening the notebook; note the score |
+| E4 | Terminal | `cat learn/digest.md` — the reviewer's findings, newest first |
+| E5 | Terminal | after a multi-notebook run, `python scripts/ledger.py digest` — each named check with the number of distinct notebooks it was raised against. A check that recurs may earn one line in `AGENTS.md` or `builder.md`; that is your decision, never the loop's (HARNESS D-10) |
+| E6 | Terminal | `python scripts/little_book.py && open LITTLE_BOOK.md` |
+| E7 | Claude Code | `/skeptic <path>` on any notebook edited by hand, including a teach-back paragraph; a PASS on a built or blocked notebook marks it `accepted` and commits it |
+| E8 | Terminal | `git push` |
 
 ## Part F — unattended
 
@@ -87,14 +88,14 @@ terminal 1:   caffeinate -is -w $(pgrep -n claude)
 Claude Code:  /loop 90m /build-next 2
 ```
 
-`/loop` needs the session open and expires after seven days. The two-consecutive-BLOCKED rule inside `/build-next` is what stops a bad night, but only within one firing: `/build-next 2` has spent its count by then anyway, and the rule keeps no tally between firings, so `/loop` starts the next firing 90 minutes later. To end the loop, close the session. The morning check is Part E.
+`/loop` needs the session open and expires after seven days. The halt file is what stops a bad night: when the last two ledger rows, from any run, are BLOCKED, `learn/HALT` is written and committed, and every later firing prints it and stops without building. It stays until you remove it (E1). To end the loop itself, close the session. The morning check is Part E.
 
 ## The complete prompt set
 
 | Prompt | Use |
 |---|---|
 | `/build-next` | the normal case |
-| `/build-next N` | N in sequence; BLOCKED is committed and the run moves on; stops after two BLOCKED in a row |
+| `/build-next N` | N in sequence; BLOCKED is committed and the run moves on; stops at `learn/HALT`, written after two BLOCKED in a row across any runs |
 | `/loop 90m /build-next 2` | overnight, local: `/build-next 2` every 90 minutes while the session stays open; expires after seven days |
 | `/skeptic <path>` | review alone, on any notebook |
 | `claude -p "Read AGENTS.md. Build <path> in place. Then run python scripts/validate.py <path> and fix any failures."` | headless, no agents |

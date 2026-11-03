@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # loop.sh — T0 harness. N × (next → claude -p → validate → ledger → commit). No subagents, no skeptic.
 # Usage: scripts/loop.sh [N] [--execute]
-# Same stop rules as /build-next: BLOCKED is committed; with N given the run moves on and stops only after
-# two consecutive BLOCKED.
+# Same stop rules as /build-next: learn/HALT stops it before a notebook starts. BLOCKED is committed; with N given the
+# run moves on, unless that row wrote learn/HALT (ledger.py add does, when the last two rows of any run are BLOCKED).
+# Only a person removes the file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 N=1; COUNT=""; EXEC=""
@@ -13,8 +14,8 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
-STREAK=0
 for _ in $(seq 1 "$N"); do
+  if [[ -f learn/HALT ]]; then cat learn/HALT; exit 1; fi
   REC=$(python scripts/next.py --json) || { echo "nothing left to build"; exit 0; }
   P=$(echo "$REC" | python -c 'import json,sys;print(json.load(sys.stdin)["path"])')
   ID=$(echo "$REC" | python -c 'import json,sys;print(json.load(sys.stdin)["id"])')
@@ -40,12 +41,10 @@ for _ in $(seq 1 "$N"); do
   git add "$P" learn/ library/briefs/ ledger.jsonl LEDGER.md
   if [[ "$VER" == "BUILT" ]]; then
     git commit -qm "nb($ID): built — PASS G1–G14" || true
-    STREAK=0
   else
     git commit -qm "nb($ID): $TITLE — BLOCKED attempt $ATTEMPT" || true
     echo "✗ $ID BLOCKED after $ATTEMPT attempts"
-    STREAK=$((STREAK + 1))
-    [[ -z "$COUNT" ]] && exit 1
-    if [[ "$STREAK" -ge 2 ]]; then echo "stopped: two BLOCKED in a row"; exit 1; fi
+    if [[ -f learn/HALT ]]; then echo "stopped: learn/HALT"; cat learn/HALT; exit 1; fi
+    if [[ -z "$COUNT" ]]; then exit 1; fi
   fi
 done

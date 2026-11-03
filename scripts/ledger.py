@@ -19,10 +19,31 @@ ROOT = Path(__file__).resolve().parent.parent
 LEDGER = ROOT / "ledger.jsonl"
 MD = ROOT / "LEDGER.md"
 DIGEST = ROOT / "learn" / "digest.md"
+HALT = ROOT / "learn" / "HALT"
 # A finding names its check first: "F1: GOAL — …" from the reviewer, "- F1 GOAL …" in older entries. U-lines are not findings.
 FINDING = re.compile(r"\s*(?:[-*]\s+)?F\d+:?\s+(G-gate|[A-Z][A-Z0-9-]+|🔬|🗣)")
 # /build-next heads an entry with the id, /skeptic with the path; both name the same notebook.
 NB_PATH = re.compile(r"(\d\d)_[^/]+/(\d\d)_[^/]+/(\d\d)_")
+
+
+def read_rows(path) -> list[dict]:
+    path = Path(path)
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()] if path.exists() else []
+
+
+def should_halt(path) -> bool:
+    """True when the last two rows of the ledger at `path` are BLOCKED, whichever runs wrote them."""
+    last = read_rows(path)[-2:]
+    return len(last) == 2 and all(r["verdict"] == "BLOCKED" for r in last)
+
+
+def write_halt() -> None:
+    """learn/HALT names what stopped the build. /build-next and loop.sh will not start while it exists; only a person removes it."""
+    ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    lines = [f"HALT {ts} — the last two ledger rows are BLOCKED"]
+    lines += [f"{r['id']} — gates {r['gates']} — skeptic {r['skeptic']} — {r['findings'] or 'no failure recorded'}" for r in read_rows(LEDGER)[-2:]]
+    lines.append("Fix or accept what this names, then: rm learn/HALT")
+    HALT.write_text("\n".join(lines) + "\n")
 
 
 def add(a) -> None:
@@ -37,11 +58,13 @@ def add(a) -> None:
     }
     with LEDGER.open("a") as f:
         f.write(json.dumps(rec) + "\n")
+    if should_halt(LEDGER):
+        write_halt()
     summary()
 
 
 def summary() -> list[str]:
-    recs = [json.loads(l) for l in LEDGER.read_text().splitlines() if l.strip()] if LEDGER.exists() else []
+    recs = read_rows(LEDGER)
     built = [r for r in recs if r["verdict"] == "BUILT"]
     latest = {r["id"]: r for r in recs}
     blocked = [r for r in latest.values() if r["verdict"] == "BLOCKED"]  # a later ACCEPTED row (human PASS) lifts it

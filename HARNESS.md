@@ -33,16 +33,16 @@ next.py ──> stub ──> builder ──> validate.py ──> reviewer ──
 |---|---|---|---|
 | BUILT | every gate passes and the reviewer found nothing it could substantiate | validator and reviewer | status `built`; committed `nb(<id>): built — PASS G1–G14, skeptic PASS` |
 | REVISE | a gate failed, or the reviewer has one to three substantiated findings | either | back to the same builder; never terminal |
-| BLOCKED | three attempts failed, or a dependency cannot be installed | the loop | status `blocked`; committed `nb(<id>): <title> — BLOCKED attempt N`; with a count the run moves to the next stub |
+| BLOCKED | three attempts failed, or a dependency cannot be installed | the loop | status `blocked`; committed `nb(<id>): <title> — BLOCKED attempt N`; with a count the run moves to the next stub, unless this row wrote `learn/HALT` |
 | ACCEPTED | a person's hand edit of a BUILT or BLOCKED notebook passed `/skeptic` and every gate | a human, through `/skeptic` | status `accepted`; ledger `by=human`; treated as built, counted apart |
 
-**Stopping.** A run given a count stops when the count is spent or after two BLOCKED notebooks in a row. Every notebook attempted counts toward the count. `scripts/loop.sh` applies the same rules in T0.
+**Stopping.** A run given a count stops when the count is spent or when `learn/HALT` exists. `ledger.py add` writes that file as soon as the last two ledger rows, from any run, are BLOCKED, naming both notebooks, what failed and the time. `/build-next` and `scripts/loop.sh` check for it before anything else, so it stops every later run and every later `/loop` firing until a person removes it (GETTING_STARTED E1). The test runs only after a new row, so removing the file lets the next notebook build; if that one is BLOCKED too, the file returns at once, because the row before it still is. Every notebook attempted counts toward the count. `scripts/loop.sh` applies the same rules in T0.
 
 **D-3.** The validator runs before the reviewer, so the expensive model is not spent on a notebook with no figures.
 
 **D-4.** Revisions return to the same builder context rather than a fresh one; the notebook is already loaded.
 
-**D-7.** A BLOCKED notebook is committed exactly as a BUILT one is. A failed attempt is a result, not an absence: the ledger row and the digest findings describe a notebook, and the ledger must point at a commit that holds it as the reviewer saw it. Left uncommitted, its quiz and digest entry are swept into the next notebook's commit under the wrong id, and the notebook itself survives only as a dirty file that a reset discards.
+**D-7.** A BLOCKED notebook is committed exactly as a BUILT one is. A failed attempt is a result, not an absence: the ledger row and the digest findings describe a notebook, and the ledger must point at a commit that holds it as the reviewer saw it. Left uncommitted, its quiz and digest entry are swept into the next notebook's commit under the wrong id, and the notebook itself survives only as a dirty file that a reset discards. So the stop comes after the commit, never before it: when the row is the second BLOCKED in a row, `learn/HALT` goes in that same commit, and the morning reader sees it in `git log` as well as on disk.
 
 **D-8.** `/build-next N` is not wrapped in `/goal`, because BUILT is decided by the ledger row, not by an evaluator model.
 
@@ -60,7 +60,7 @@ next.py ──> stub ──> builder ──> validate.py ──> reviewer ──
 
 **D-5.** Parallelism is permitted; a coordinator is not. If two seats ever need to talk, the design is wrong.
 
-**Unattended.** Overnight runs are local: `claude --permission-mode auto`, then `/loop 90m /build-next 2` with `caffeinate` holding the machine awake (GETTING_STARTED Part F). `/loop` needs the session open and expires after seven days. The count bounds one firing, not the night, and two BLOCKED in a row end only that firing: the rule keeps no tally between firings. The ledger and the learning queue are what a returning reader sees in the morning.
+**Unattended.** Overnight runs are local: `claude --permission-mode auto`, then `/loop 90m /build-next 2` with `caffeinate` holding the machine awake (GETTING_STARTED Part F). `/loop` needs the session open and expires after seven days. The count bounds one firing, not the night. `learn/HALT` is what stops a bad night, because it outlives the firing that wrote it. The ledger and the learning queue are what a returning reader sees in the morning.
 
 ### Why no coordinator works
 
@@ -93,7 +93,7 @@ Morning cadence, fifteen minutes: read the ledger, take the quizzes, read the di
 | Prompt | Effect |
 |---|---|
 | `/build-next` | one notebook through the full loop |
-| `/build-next N` | N notebooks in sequence; BLOCKED is committed and the run moves on; two BLOCKED in a row stop it |
+| `/build-next N` | N notebooks in sequence; BLOCKED is committed and the run moves on; `learn/HALT` stops it |
 | `/loop 90m /build-next 2` | overnight, local: `/build-next 2` every 90 minutes while the session stays open; expires after seven days |
 | `/skeptic <path>` | the reviewer alone, on any notebook including one edited by hand |
 | `claude -p "Read AGENTS.md. Build <path> in place; then run python scripts/validate.py <path> and fix failures."` | the headless floor, no agents |
@@ -130,7 +130,7 @@ scripts/little_book.py       LITTLE_BOOK.md
 .claude/agents/skeptic.md    the reviewer: fresh context, PASS or REVISE with at most three findings, named checks
 .claude/skills/build-next/   the loop as a slash command
 .claude/skills/skeptic/      the reviewer as a slash command
-learn/                       quiz queue, digest, quiz template
+learn/                       quiz queue, digest, quiz template; HALT when the build has stopped
 ```
 
 ## 8. Risks
@@ -141,4 +141,4 @@ learn/                       quiz queue, digest, quiz template
 | R2 | Gate gaming — seven trivial plots satisfy the visual count | the reviewer's brief asks whether each figure carries the argument; a specific abstention is a legal alternative to padding (Kalai et al. 2025) |
 | R3 | Register collapse — the plain register drifts into developer prose with analogies attached | the reviewer tests the plain paragraph against a reader with no background, first time |
 | R4 | Clinical overclaim — a clinical reading implying a synthetic result transfers to practice | the reviewer's LEVEL check (Findings and Clinical Reading claim only synthetic-mechanism correctness) and FORMULA check (the "must not conclude" clause is specific to this notebook's method and dataset, not boilerplate), with PROSPECTIVE: the result is retrospective and synthetic and the bar is prospective (Rajpurkar et al. 2022) |
-| R5 | Cost runaway when unattended | `/build-next` and `loop.sh` take a count and two BLOCKED in a row stop that run; `/loop` re-fires the run, so overnight the bound is closing the session or the seven-day expiry, not the count; the ledger tracks tokens, and weekly usage % is recorded before and after a run (GETTING_STARTED C4) |
+| R5 | Cost runaway when unattended | `/build-next` and `loop.sh` take a count, but `/loop` re-fires them, so the count does not bound a night; two BLOCKED ledger rows in a row write `learn/HALT`, which stops every later firing until a person removes it; a night that keeps building is bounded only by closing the session or the seven-day expiry; the ledger tracks tokens, and weekly usage % is recorded before and after a run (GETTING_STARTED C4) |

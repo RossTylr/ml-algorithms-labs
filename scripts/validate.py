@@ -1,27 +1,40 @@
 #!/usr/bin/env python3
 """
-validate.py — Gate a notebook (or a module, or the whole repo) against curriculum.yaml `gates:`.
+validate.py — Gate a notebook (or a module, or the whole repo) against the seven-part contract (scripts/contract.py).
 
-Each gate is a pure function over the notebook JSON. Output is a ledger: one line per gate,
-PASS/FAIL, with the reason. Exit code 1 if any gate fails. This is the only quality process:
-it BOUNDS what may be claimed as built. It never generates tasks.
+Each gate is a pure function over the notebook JSON, its saved outputs included. Output is a ledger: one line per gate,
+PASS/FAIL, with the reason. Exit code 1 if any gate fails. This is the only quality process: it BOUNDS what may be
+claimed as built. It never generates tasks.
 
 Usage:
     python scripts/validate.py path/to/notebook.ipynb
     python scripts/validate.py 04_regression              # every notebook in the module
     python scripts/validate.py --all
-    python scripts/validate.py --all --execute            # also run each notebook (slow)
+    python scripts/validate.py --all --execute            # G12 also re-executes each notebook (slow)
     python scripts/validate.py --all --built-only         # only status "built" or "accepted"
 
-Gates G1–G12 per curriculum.yaml. Added by the paper fold (slice 4):
-  G13  every ⛔ Abstention block names the experiment and gives a specific reason (Kalai 2025: reward abstention over padding)
-  G14  experiment headings are the manifest's pre-registered list; extras must say (exploratory)  (Box 1976; AlphaCodium)
+Live gates:
+  G1    title cell carries Module, Notebook, Prerequisites, Estimated time, Priority band
+  G2    every cell tagged with its part; the seven parts present, in order; no stub placeholder left
+  G3    setup: set_style and SEED = 42
+  G4    🗣️ 💻 🔬 each once, in the explainer cell, and in no other markdown cell
+  G5    rendered figures in the saved outputs ≥ visuals_min (a specific abstention relieves one, at most two)
+  G8    the clinical cell has its four headings: Results · What a clinician would do differently ·
+        What they must not conclude · Retrospective and synthetic
+  G11   no import of another notebook; only shared/ and datasets/
+  G12   every code cell has saved output, none an error, run top to bottom in one kernel; --execute also re-runs it
+  G13   every ⛔ Abstention names the experiment and gives a specific reason (Kalai 2025)
+  G14   experiment headings are the manifest's pre-registered list; extras say (exploratory) (Box 1976)
+  G15   every number in the markdown, or typed into a figure title, appears in a code cell's saved output at the
+        digits shown; the 🔬 paragraph, title metadata, experiment headings, references and years are exempt
   HC-12 exactly one code cell is marked # CENTRAL — the figure LITTLE_BOOK.md carries
-G4 checks the three registers anywhere AND inside the `## 2. What Is …` concept section (HC-3).
-  W1   figure titles that describe rather than state a finding — warning only (Knaflic)
+Warnings (never fail): W1 figure titles that describe rather than state a finding (Knaflic) · W2 markdown outside the
+explainer over 1,500 words.
+Retired with the seven-part contract: G6 failure-modes heading, G7 RFI block, G9 connections, G10 takeaways, and the
+old G2 learning objectives.
+
 Abstention format, in a markdown cell where the figure/finding would have been:
   ⛔ Abstention — <experiment name> — <reason, ≥25 chars, specific>
-A specific abstention relieves one figure from G5 (max two per notebook).
 """
 from __future__ import annotations
 
@@ -29,8 +42,11 @@ import argparse
 import re
 import subprocess
 import sys
+import tempfile
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+import contract as C
 import nbformat
 import yaml
 
@@ -39,20 +55,9 @@ MANIFEST = ROOT / "curriculum" / "curriculum.yaml"
 # "accepted" = a human /skeptic PASS after a hand edit; validate treats it as built everywhere
 BUILT = ("built", "accepted")
 
-REGISTERS = ["🗣️", "💻", "🔬"]
-RFI_BLOCKS = ["📊", "🔍", "💡", "⚠️"]
-FIG_PATTERNS = [
-    r"plt\.show\(\)",
-    r"plt\.subplots\(",
-    r"plt\.figure\(",
-    r"\.plot\(",
-    r"px\.\w+\(",
-    r"go\.Figure\(",
-    r"sns\.\w+plot\(",
-    r"sns\.heatmap\(",
-    r"display\(fig",
-    r"fig\.show\(\)",
-]
+MARKERS = ("🗣", "💻", "🔬")  # register markers without the variation selector, so both spellings count
+IMAGE_TYPES = ("image/png", "image/svg+xml", "image/jpeg")
+ORDER = {t: i for i, t in enumerate(C.TAGS)}
 
 
 def md_text(nb) -> str:
@@ -61,19 +66,6 @@ def md_text(nb) -> str:
 
 def code_text(nb) -> str:
     return "\n".join(c.source for c in nb.cells if c.cell_type == "code")
-
-
-def has_heading(nb, needle: str) -> bool:
-    return re.search(rf"^#+\s*\d*\.?\s*{re.escape(needle)}", md_text(nb), re.M | re.I) is not None
-
-
-def count_bullets_under(nb, heading: str) -> int:
-    md = md_text(nb)
-    m = re.search(rf"^#+\s*\d*\.?\s*{re.escape(heading)}.*?$(.*?)(?=^#+\s|\Z)", md, re.M | re.S | re.I)
-    if not m:
-        return 0
-    body = m.group(1)
-    return len([ln for ln in body.splitlines() if re.match(r"^\s*(\d+\.|[-*])\s+\S", ln)])
 
 
 ABSTAIN_LINE = re.compile(r"^⛔\s*Abstention\b.*$", re.M)
@@ -93,13 +85,11 @@ def abstentions(nb) -> list[tuple[str, str, bool]]:
     return out
 
 
-def concept_sections(nb) -> dict[str, str]:
-    """heading → body for each `## 2. What Is …` section: the concept section HC-3 requires all three registers in."""
-    return {m.group(1).strip(): m.group(2) for m in re.finditer(r"^##\s+(2\.[^\n]*|What Is[^\n]*)$(.*?)(?=^##\s|\Z)", md_text(nb), re.M | re.S)}
+EXP_HEADING = re.compile(r"^###\s*Experiment\s*\d+\s*[:—–-]\s*(.+)$", re.M)
 
 
 def experiment_headings(nb) -> list[str]:
-    return [h.strip() for h in re.findall(r"^###\s*Experiment\s*\d+\s*:\s*(.+)$", md_text(nb), re.M)]
+    return [h.strip() for h in EXP_HEADING.findall(md_text(nb))]
 
 
 def exploratory(nb) -> list[str]:
@@ -114,30 +104,102 @@ def exploratory(nb) -> list[str]:
     return out
 
 
+TITLE_CALL = re.compile(r"(?:set_title|suptitle|plt\.title|\btitle\s*=)\s*\(?\s*([frbFRB]{0,2})(\"\"\"|'''|\"|')(.*?)\2", re.S)
+
+
+def figure_titles(source: str) -> list[str]:
+    """Figure-title string literals in a code cell; in an f-string the {fields} are computed, so they are removed."""
+    out = []
+    for prefix, _, body in TITLE_CALL.findall(source):
+        out.append(re.sub(r"\{[^{}]*\}", " ", body) if "f" in prefix.lower() else body)
+    return out
+
+
 def descriptive_titles(nb) -> list[str]:
     """Figure titles that describe rather than state a finding — warn only."""
-    titles = re.findall(r"set_title\(\s*[frb]?['\"]([^'\"]{6,})['\"]", code_text(nb)) + re.findall(r"suptitle\(\s*[frb]?['\"]([^'\"]{6,})['\"]", code_text(nb))
     bad = []
-    for t in titles:
+    for t in (t for c in nb.cells if c.cell_type == "code" for t in figure_titles(c.source)):
         words = t.lower().split()
-        if (" vs " in f" {t.lower()} " or " by " in f" {t.lower()} ") and len(words) <= 6:
+        if len(t) >= 6 and (" vs " in f" {t.lower()} " or " by " in f" {t.lower()} ") and len(words) <= 6:
             bad.append(t)
     return bad
 
 
 def count_figures(nb) -> int:
-    code = code_text(nb)
-    # Count subplots/figure creations and show() calls; take the max as a conservative figure count.
-    shows = len(re.findall(r"plt\.show\(\)|fig\.show\(\)", code))
-    creates = len(re.findall(r"plt\.subplots\(|plt\.figure\(|px\.\w+\(|go\.Figure\(", code))
-    return max(shows, creates)
+    """Rendered figures: image outputs saved in code cells."""
+    return sum(1 for c in nb.cells if c.cell_type == "code" for o in c.get("outputs", [])
+               if any(k in o.get("data", {}) for k in IMAGE_TYPES))
 
 
+# ── G15: numbers traced to outputs ─────────────────────────────────────────────────────────────────────────────────
+NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?([eE][-+]?\d+)?(?![\w])")
+
+
+def numbers(text: str) -> list[tuple[str, Decimal]]:
+    """(as written, value) for every number in text; thousands separators and signs ignored."""
+    out = []
+    for m in NUMBER.finditer(text):
+        raw = m.group(0)
+        try:
+            out.append((raw, Decimal(raw.replace(",", ""))))
+        except InvalidOperation:
+            continue
+    return out
+
+
+def output_text(cell) -> str:
+    parts = []
+    for o in cell.get("outputs", []):
+        if o.get("output_type") == "stream":
+            parts.append(o.get("text", ""))
+        elif o.get("output_type") in ("execute_result", "display_data"):
+            d = o.get("data", {})
+            parts += [d.get("text/plain", ""), d.get("text/markdown", ""), re.sub(r"<[^>]+>", " ", d.get("text/html", ""))]
+    return "\n".join(p if isinstance(p, str) else "".join(p) for p in parts)
+
+
+def claimable(cell) -> str:
+    """The part of a markdown cell whose numbers must trace to an output."""
+    tag, s = C.part(cell), cell.source
+    if tag == "references":
+        return ""
+    if tag == "hook":  # the title block is metadata; the question after it is checked
+        s = s.split("**Dataset**", 1)[-1].split("\n", 1)[-1] if "**Dataset**" in s else ""
+    if tag == "explainer" and "🔬" in s:  # 🔬 notation is exempt
+        s = s.split("🔬", 1)[0]
+    s = re.sub(r"```.*?```", " ", s, flags=re.S)                 # fenced code
+    s = re.sub(r"`[^`]*`", " ", s)                               # inline code
+    s = re.sub(r"https?://\S+", " ", s)                           # links
+    s = re.sub(r"^\s*#{1,6}\s*Experiment\s*\d+.*$", " ", s, flags=re.M)  # pre-registered experiment headings
+    s = re.sub(r"\bExperiments?\s+\d+(?:\s*(?:,|and|to|–|-)\s*\d+)*", " ", s)  # cross-references to them
+    s = re.sub(r"^\s*\d+\.\s", " ", s, flags=re.M)                # ordered-list markers
+    s = re.sub(r"\$\$.*?\$\$|\$[^$\n]+\$", lambda m: re.sub(r"[_^]\{[^}]*\}|[_^]\d+", " ", m.group(0)), s, flags=re.S)  # math sub/superscripts
+    return s
+
+
+def is_year(raw: str) -> bool:
+    return raw.isdigit() and 1900 <= int(raw) <= 2099
+
+
+def untraced(nb) -> dict[str, list[str]]:
+    """cell label → numbers in markdown or typed into a figure title that no code cell's output shows."""
+    pool = {v for c in nb.cells if c.cell_type == "code" for _, v in numbers(output_text(c))}
+    out = {}
+    for i, c in enumerate(nb.cells):
+        texts = [(f"cell {i}", claimable(c))] if c.cell_type == "markdown" else [(f"cell {i} title", t) for t in figure_titles(c.source)]
+        for label, text in texts:
+            miss = [raw for raw, v in numbers(text) if not is_year(raw) and v not in pool]
+            if miss:
+                out.setdefault(label, []).extend(dict.fromkeys(miss))
+    return out
+
+
+# ── gates ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, bool, str]]:
-    md = md_text(nb)
     code = code_text(nb)
     meta = nb.metadata.get("ml_mastery", {})
-    visuals_min = int(meta.get("visuals_min", 7))
+    visuals_min = int(meta.get("visuals_min", 5))
+    tags = [C.part(c) for c in nb.cells]
     out = []
 
     # G1 title cell
@@ -145,54 +207,68 @@ def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, 
     ok = all(k in first for k in ["**Module**", "**Notebook**", "**Prerequisites**", "**Estimated time**", "**Priority band**"])
     out.append(("G1", ok, "title metadata present" if ok else "title cell missing one of Module/Notebook/Prerequisites/Estimated time/Priority band"))
 
-    # G2 objectives
-    n = count_bullets_under(nb, "Learning Objectives")
-    ok = 3 <= n <= 5 and "_objective_" not in md
-    out.append(("G2", ok, f"{n} objectives"))
+    # G2 seven parts, tagged, in order, filled
+    untagged = [i for i, t in enumerate(tags) if t is None]
+    late = next((i for i in range(1, len(tags)) if tags[i] and tags[i - 1] and ORDER[tags[i]] < ORDER[tags[i - 1]]), None)
+    missing = [p for p in C.PARTS if p not in tags]
+    stubby = [i for i, c in enumerate(nb.cells) if any(p in c.source for p in C.PLACEHOLDERS)]
+    why = (f"untagged cells {untagged[:6]}" if untagged else f"cell {late} '{tags[late]}' after '{tags[late - 1]}'" if late is not None
+           else f"missing parts {missing}" if missing else f"stub placeholder left in cells {stubby[:6]}" if stubby
+           else "seven parts in order")
+    out.append(("G2", not (untagged or late is not None or missing or stubby), why))
 
     # G3 setup
     ok = "set_style" in code and re.search(r"SEED\s*=\s*42", code) is not None
     out.append(("G3", ok, "set_style + SEED=42" if ok else "setup cell incomplete"))
 
-    # G4 registers — present in the notebook, and all three inside every concept section
-    missing = [r for r in REGISTERS if r not in md]
-    concept = concept_sections(nb)
-    thin = {h: [r for r in REGISTERS if r not in body] for h, body in concept.items()}
-    thin = {h: rs for h, rs in thin.items() if rs}
-    why = (f"missing {missing}" if missing else "no '## 2. What Is' concept section" if not concept
-           else f"concept section '{next(iter(thin))[:40]}' missing {next(iter(thin.values()))}" if thin else "all registers")
-    out.append(("G4", not missing and bool(concept) and not thin, why))
+    # G4 registers once, in the explainer only
+    expl = [c for c in nb.cells if c.cell_type == "markdown" and C.part(c) == "explainer"]
+    counts = [sum(c.source.count(m) for c in expl) for m in MARKERS]
+    stray = [i for i, c in enumerate(nb.cells) if c.cell_type == "markdown" and C.part(c) != "explainer" and any(m in c.source for m in MARKERS)]
+    why = ("no explainer cell" if not expl else f"{len(expl)} explainer cells" if len(expl) > 1
+           else f"explainer has {dict(zip(C.REGISTERS, counts))}, not one of each" if counts != [1, 1, 1]
+           else f"register marker outside the explainer in cells {stray[:6]}" if stray else "three registers, once, in the explainer")
+    out.append(("G4", len(expl) == 1 and counts == [1, 1, 1] and not stray, why))
 
-    # G5 visuals — a specific abstention relieves one figure each (max two)
+    # G5 visuals — rendered figures; a specific abstention relieves one figure each (max two)
     abst = abstentions(nb)
     relief = min(2, sum(1 for _, _, ok in abst if ok))
     nfig = count_figures(nb)
-    out.append(("G5", nfig >= visuals_min - relief, f"{nfig}/{visuals_min} figures" + (f" (−{relief} abstained)" if relief else "")))
+    out.append(("G5", nfig >= visuals_min - relief, f"{nfig}/{visuals_min} figures rendered" + (f" (−{relief} abstained)" if relief else "")))
 
-    # G6 failure modes
-    ok = has_heading(nb, "Failure Modes")
-    out.append(("G6", ok, "present" if ok else "no 'Failure Modes' heading"))
-
-    # G7 RFI
-    ok = has_heading(nb, "Results, Findings & Implications") and all(b in md for b in RFI_BLOCKS)
-    placeholders = any(p in md for p in ["_table or figure summarising", "_patterns, surprises_", "_when to use, when to avoid_"])
-    out.append(("G7", ok and not placeholders, "RFI complete" if ok and not placeholders else "RFI missing or still placeholder"))
-
-    # G8 clinical reading
-    ok = has_heading(nb, "Clinical Reading") and "_What this result means" not in md
-    out.append(("G8", ok, "present" if ok else "Clinical Reading missing or placeholder"))
-
-    # G9 connections
-    ok = has_heading(nb, "Connections")
-    out.append(("G9", ok, "present" if ok else "no 'Connections' heading"))
-
-    # G10 takeaways
-    n = count_bullets_under(nb, "Key Takeaways")
-    out.append(("G10", 3 <= n <= 5, f"{n} takeaways"))
+    # G8 clinical cell and its four headings
+    clin = [c for c in nb.cells if c.cell_type == "markdown" and C.part(c) == "clinical"]
+    src = clin[0].source if len(clin) == 1 else ""
+    lacking = [h for h in C.CLINICAL_HEADINGS if not re.search(rf"^###\s*{re.escape(h)}\s*$", src, re.M | re.I)]
+    filled = not any(p in src for p in C.PLACEHOLDERS)
+    why = (f"{len(clin)} clinical cells" if len(clin) != 1 else f"missing headings {lacking}" if lacking
+           else "clinical cell still holds its placeholder" if not filled else "four headings present")
+    out.append(("G8", len(clin) == 1 and not lacking and filled, why))
 
     # G11 imports
     bad = re.findall(r"^\s*(?:from|import)\s+(\d{2}_\w+)", code, re.M)
     out.append(("G11", not bad, "no cross-notebook imports" if not bad else f"imports {bad}"))
+
+    # G12 saved outputs from one clean top-to-bottom run; --execute re-runs it
+    cells = [(i, c) for i, c in enumerate(nb.cells) if c.cell_type == "code"]
+    empty = [i for i, c in cells if not c.get("outputs")]
+    errors = [i for i, c in cells if any(o.get("output_type") == "error" for o in c.get("outputs", []))]
+    runs = [c.get("execution_count") for _, c in cells]
+    in_order = runs == list(range(1, len(cells) + 1))
+    why = (f"no saved output in cells {empty[:6]}" if empty else f"error output in cells {errors[:6]}" if errors
+           else f"execution counts {runs[:8]}… not 1..{len(cells)}: not one top-to-bottom run" if not in_order
+           else "every code cell has saved output from one run")
+    ok = not empty and not errors and in_order
+    if ok and execute:
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run(
+                [sys.executable, "-m", "jupyter", "nbconvert", "--to", "notebook", "--execute",
+                 "--ExecutePreprocessor.timeout=600", "--output-dir", tmp, "--output", "executed", str(path)],
+                capture_output=True, text=True, cwd=ROOT,
+            )
+        ok = r.returncode == 0
+        why = "every code cell has saved output; re-executes clean" if ok else r.stderr.strip().splitlines()[-1][:120]
+    out.append(("G12", ok, why))
 
     # G13 abstentions must be specific
     vague = [e for e, _, ok in abst if not ok]
@@ -201,6 +277,12 @@ def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, 
     # G14 pre-registration: experiment headings ⊆ manifest list unless marked (exploratory)
     extra = exploratory(nb)
     out.append(("G14", not extra, "experiments match manifest" if not extra else f"unregistered: {extra[:2]}"))
+
+    # G15 every number in the prose or typed into a figure title is one an output shows
+    miss = untraced(nb)
+    why = "every number traced to an output" if not miss else "untraced — " + "; ".join(
+        f"{k}: {', '.join(v[:6])}" for k, v in list(miss.items())[:6])
+    out.append(("G15", not miss, why))
 
     # HC-12 exactly one code cell marked # CENTRAL
     n = sum(1 for c in nb.cells if c.cell_type == "code" and "# CENTRAL" in c.source)
@@ -211,14 +293,10 @@ def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, 
     if desc:
         out.append(("W1", True, f"warn: descriptive titles {desc[:2]}"))
 
-    # G12 execute (optional)
-    if execute:
-        r = subprocess.run(
-            [sys.executable, "-m", "jupyter", "nbconvert", "--to", "notebook", "--execute",
-             "--ExecutePreprocessor.timeout=600", "--output", "/tmp/_validate_out.ipynb", str(path)],
-            capture_output=True, text=True, cwd=ROOT,
-        )
-        out.append(("G12", r.returncode == 0, "executes clean" if r.returncode == 0 else r.stderr.strip().splitlines()[-1][:120]))
+    # W2 prose outside the explainer (warning only)
+    words = sum(len(c.source.split()) for c in nb.cells if c.cell_type == "markdown" and C.part(c) != "explainer")
+    if words > 1500:
+        out.append(("W2", True, f"warn: {words:,} words of markdown outside the explainer (over 1,500)"))
     return out
 
 
@@ -242,7 +320,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("target", nargs="?", help="notebook path or module directory")
     ap.add_argument("--all", action="store_true")
-    ap.add_argument("--execute", action="store_true", help="also run each notebook (G12)")
+    ap.add_argument("--execute", action="store_true", help="G12 also re-executes each notebook")
     ap.add_argument("--built-only", action="store_true", help="only status built or accepted; blocked and stub are excluded")
     args = ap.parse_args()
 

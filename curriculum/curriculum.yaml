@@ -32,18 +32,20 @@ priority_bands:
   P5: {name: Military thread, question: "Does it hold under austerity, mass casualty and a hostile clock?"}
 
 gates:
+  # The seven-part contract (scripts/contract.py). Retired with it: G6 failure-modes heading, G7 RFI block, G9 connections,
+  # G10 takeaways, and the old G2 learning objectives.
   G1:  "Title cell carries module, topic, notebook number, prerequisites, time estimate, priority band"
-  G2:  "Learning objectives cell with 3–5 bullets"
+  G2:  "Every cell tagged with its part; hook, explainer, by-hand, experiment, failure, clinical, references present in order; no stub placeholder left"
   G3:  "Setup cell imports shared.plotting.set_style and sets SEED = 42"
-  G4:  "All three register markers (🗣️ 💻 🔬) appear in markdown"
-  G5:  "Minimum figure count met (per-notebook `visuals`, default 7)"
-  G6:  "Section headed 'Failure Modes' exists"
-  G7:  "Section headed 'Results, Findings & Implications' with 📊 🔍 💡 ⚠️ sub-blocks"
-  G8:  "Section headed 'Clinical Reading' — what the result means at the bedside / in the field"
-  G9:  "Section headed 'Connections' exists"
-  G10: "Section headed 'Key Takeaways' with 3–5 bullets"
+  G4:  "The three register markers (🗣️ 💻 🔬) once each, in the explainer cell, and in no other markdown cell"
+  G5:  "Rendered figures in the saved outputs meet the per-notebook `visuals` (five unless fewer)"
+  G8:  "Clinical cell has its four headings: Results, What a clinician would do differently, What they must not conclude, Retrospective and synthetic"
   G11: "No local import other than shared/ and datasets/"
-  G12: "Executes clean under nbconvert --execute (optional, --execute flag)"
+  G12: "Every code cell has saved output from one top-to-bottom run, none an error (mandatory); --execute also re-runs it"
+  G13: "Every ⛔ Abstention names the experiment and gives a specific reason"
+  G14: "Experiment headings are the manifest's pre-registered list; extras say (exploratory)"
+  G15: "Every number in the markdown or typed into a figure title appears in a code cell's saved output at the digits shown (🔬 notation and years exempt)"
+  HC-12: "Exactly one code cell is marked # CENTRAL"
 
 datasets:
   # All generated. Loader signatures in datasets/__init__.py.

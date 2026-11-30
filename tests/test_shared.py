@@ -60,12 +60,12 @@ def test_gates_abstention_and_preregistration():
     import nbformat
     from nbformat.v4 import new_markdown_cell
     root = os.path.join(os.path.dirname(__file__), "..")
-    src = os.path.join(root, "04_regression/01_simple_linear/01_ols_intuition_mathematics.ipynb")
+    src = os.path.join(root, "04_regression/01_simple_linear/01_simple_linear_regression_ols_diagnostics.ipynb")
     nb = nbformat.read(src, as_version=4)
     cases = {
         "good": ("⛔ Abstention — prediction interval widening — the synthetic generator fixes homoscedastic Gaussian noise so widening cannot be shown honestly", "✓ G13"),
         "bad": ("⛔ Abstention — prediction interval widening — too complex for this notebook", "✗ G13"),
-        "ext": ("### Experiment 9: bonus sweep", "✗ G14"),
+        "ext": ("### Experiment 9 — bonus sweep", "✗ G14"),
     }
     for name, (cell, expect) in cases.items():
         n = copy.deepcopy(nb); n.cells.insert(-3, new_markdown_cell(cell))

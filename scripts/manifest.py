@@ -11,6 +11,9 @@ All problems are reported together.
 
     from manifest import ManifestError, load_manifest
     manifest = load_manifest()            # the parsed YAML, unchanged, once it has passed
+
+    python scripts/manifest.py            # "manifest: ok" or the problems, exit 1
+    python scripts/manifest.py --count    # modules, topics, notebooks
 """
 from __future__ import annotations
 
@@ -92,10 +95,20 @@ def load_manifest(path: Path = MANIFEST, library: Path = LIBRARY, datasets_init:
     return manifest
 
 
+def count(manifest: dict) -> tuple[int, int, int]:
+    """(modules, topics, notebooks)."""
+    topics = [t for m in manifest["modules"] for t in m["topics"]]
+    return len(manifest["modules"]), len(topics), sum(len(t["notebooks"]) for t in topics)
+
+
 if __name__ == "__main__":
     try:
-        load_manifest()
+        manifest = load_manifest()
     except ManifestError as e:
         print(e, file=sys.stderr)
         sys.exit(1)
-    print("manifest: ok")
+    if "--count" in sys.argv[1:]:
+        m, t, n = count(manifest)
+        print(f"modules {m} · topics {t} · notebooks {n}")
+    else:
+        print("manifest: ok")

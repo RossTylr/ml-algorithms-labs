@@ -11,7 +11,7 @@ Kinds: **A** seminal method (builder reproduces a figure) · **B** clinical (bec
 | `shannon1948` | A | 1948 | A Mathematical Theory of Communication | entropy of a biomarker before/after a test | 2 |
 | `rumelhart1986` | A | 1986 | Learning representations by back-propagating errors | XOR with symmetry-breaking argument | 2 |
 | `cortes1995` | A | 1995 | Support-Vector Networks | soft-margin figure | 1 |
-| `hochreiter1997` | A | 1997 | Long Short-Term Memory | gate diagram in matplotlib | 2 |
+| `hochreiter1997` | A | 1997 | Long Short-Term Memory | gate diagram in matplotlib | 1 |
 | `page1998` | A | 1998 | The PageRank Citation Ranking | damping-factor sweep (Fig. 3) | 1 |
 | `breiman2001` | A | 2001 | Random Forests | OOB vs test error; strength/correlation bound | 1 |
 | `zhu2003` | A | 2003 | Semi-Supervised Learning Using Gaussian Fields and Harmonic Functions | harmonic solution on two-moons | 1 |
@@ -45,7 +45,7 @@ Kinds: **A** seminal method (builder reproduces a figure) · **B** clinical (bec
 | `kaplan2020` | A | 2020 | Scaling Laws for Neural Language Models | loss vs params/data log-log on tiny models | 1 |
 | `raffel2020` | A | 2020 | Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer (T5) |  | 1 |
 | `tan2020` | A | 2020 | EfficientNet: Rethinking Model Scaling | compound-scaling grid | 1 |
-| `song2021` | A | 2021 | Score-Based Generative Modeling through Stochastic Differential Equations | Fig. 1 forward/reverse SDE on a 2D density | 2 |
+| `song2021` | A | 2021 | Score-Based Generative Modeling through Stochastic Differential Equations | Fig. 1 forward/reverse SDE on a 2D density | 1 |
 | `lewis2021` | A | 2021 | Retrieval-Augmented Generation for Knowledge-Intensive NLP |  | 1 |
 | `lester2021` | A | 2021 | The Power of Scale for Parameter-Efficient Prompt Tuning |  | 2 |
 | `zhou2021` | A | 2021 | Informer: Beyond Efficient Transformer for Long Sequence Time-Series Forecasting |  | 2 |
@@ -87,14 +87,14 @@ Kinds: **A** seminal method (builder reproduces a figure) · **B** clinical (bec
 | `rajpurkar2022` | C | 2022 | AI in health and medicine | does the Clinical Reading say the result is retrospective and synthetic, and that the bar is prospective? | 1 |
 | `dellacqua2023` | C | 2023 | Navigating the Jagged Technological Frontier | flag where builder difficulty (attempts) diverges from method difficulty | 1 |
 | `mirzadeh2024` | C | 2024 | GSM-Symbolic: Understanding the Limitations of Mathematical Reasoning in LLMs | LLM reasoning overclaim? | 1 |
-| `shalizi2024` | C | 2024 | The Truth about Linear Regression | are OLS coefficients called 'effects'? | 2 |
+| `shalizi2024` | C | 2024 | The Truth about Linear Regression | are OLS coefficients called 'effects'? | 1 |
 | `chen2025` | C | 2025 | Reasoning Models Don't Always Say What They Think | CoT taken as faithful? | 1 |
 | `kalai2025` | C | 2025 | Why Language Models Hallucinate | did the gate reward padding over abstention? | 1 |
 | `turing1950` | D | 1950 | Computing Machinery and Intelligence |  | 0 |
 | `dean2004` | D | 2004 | MapReduce: Simplified Data Processing on Large Clusters |  | 0 |
 | `dekking2005` | D | 2005 | A Modern Introduction to Probability and Statistics |  | 2 |
 | `bishop2006` | D | 2006 | Pattern Recognition and Machine Learning / NN for Pattern Recognition |  | 2 |
-| `esl2009` | D | 2009 | The Elements of Statistical Learning (2e) |  | 9 |
+| `esl2009` | D | 2009 | The Elements of Statistical Learning (2e) |  | 7 |
 | `manning2009` | D | 2009 | Introduction to Information Retrieval |  | 3 |
 | `barber2015` | D | 2012 | Bayesian Reasoning and Machine Learning |  | 2 |
 | `schmidhuber2014` | D | 2014 | Deep learning in neural networks: An overview |  | 0 |
@@ -109,7 +109,7 @@ Kinds: **A** seminal method (builder reproduces a figure) · **B** clinical (bec
 | `ng2022` | D | 2018 | Machine Learning Yearning | error analysis; human-level performance | 4 |
 | `sutton2018` | D | 2018 | Reinforcement Learning: An Introduction |  | 3 |
 | `mohri2018` | D | 2018 | Foundations of Machine Learning (2e) |  | 2 |
-| `zheng2018` | D | 2018 | Feature Engineering for Machine Learning |  | 2 |
+| `zheng2018` | D | 2018 | Feature Engineering for Machine Learning |  | 1 |
 | `jurafsky2018` | D | 2018 | Speech and Language Processing |  | 2 |
 | `mehta2019` | D | 2019 | A high-bias, low-variance introduction to Machine Learning for physicists | closest precedent: one dataset across every method, notebooks, domain register | 3 |
 | `sutton2019` | D | 2019 | The Bitter Lesson |  | 0 |

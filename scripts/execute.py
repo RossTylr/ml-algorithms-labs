@@ -42,7 +42,8 @@ def main() -> int:
     path = Path(a.path) if Path(a.path).is_absolute() else ROOT / a.path
     nb = nbformat.read(path, as_version=4)
     nid = nb.metadata.get("ml_mastery", {}).get("id", path.stem)
-    client = NotebookClient(nb, timeout=a.timeout, kernel_name="ml-algorithms-labs", resources={"metadata": {"path": str(ROOT)}})
+    # the kernel starts in the notebook's folder, as it does in Jupyter and under validate.py --execute
+    client = NotebookClient(nb, timeout=a.timeout, kernel_name="ml-algorithms-labs", resources={"metadata": {"path": str(path.parent)}})
     failed = None
     try:
         client.execute()

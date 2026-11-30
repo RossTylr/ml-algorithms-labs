@@ -100,6 +100,11 @@ def stub_notebook(m: dict, t: dict, nb: dict, meta: dict, bands: dict, lib: dict
             f"{C.HOOK_Q} {nb['subject']}_"
         ), "hook"),
         tagged(new_code_cell(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "# Jupyter starts the kernel in this notebook's folder; put the repo root on the path so shared/ and datasets/ import\n"
+            "ROOT = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / 'shared').is_dir())\n"
+            "sys.path.insert(0, str(ROOT))\n\n"
             "import numpy as np\n"
             "import pandas as pd\n"
             "import matplotlib.pyplot as plt\n"

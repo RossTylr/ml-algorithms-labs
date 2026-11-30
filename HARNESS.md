@@ -1,6 +1,6 @@
 # Harness
 
-How the notebooks get built: the loop, the agents, the gates, and the learning cadence that runs alongside. Companion to `AGENTS.md`, which governs what a notebook is; this document governs how the loop runs. Design decisions are recorded inline as D-1 to D-10 with their reasoning.
+How the notebooks get built: the loop, the agents, the gates, and the learning cadence that runs alongside. Companion to `AGENTS.md`, which governs what a notebook is; this document governs how the loop runs. Design decisions are numbered from D-1 and recorded inline with their reasoning; §9 records the revision of 30 Nov 26 that shrank the notebook to seven parts.
 
 ## 1. Origin and what was kept
 
@@ -31,7 +31,7 @@ next.py ──> stub ──> builder ──> validate.py ──> reviewer ──
 
 | Verdict | Meaning | Decided by | Then |
 |---|---|---|---|
-| BUILT | every gate passes and the reviewer found nothing it could substantiate | validator and reviewer | status `built`; committed `nb(<id>): built — PASS G1–G14, skeptic PASS` |
+| BUILT | every gate passes and the reviewer found nothing it could substantiate | validator and reviewer | status `built`; committed `nb(<id>): built — PASS G1–G15, skeptic PASS` |
 | REVISE | a gate failed, or the reviewer has one to three substantiated findings | either | back to the same builder; never terminal |
 | BLOCKED | three attempts failed, or a dependency cannot be installed | the loop | status `blocked`; committed `nb(<id>): <title> — BLOCKED attempt N`; with a count the run moves to the next stub, unless this row wrote `learn/HALT` |
 | ACCEPTED | a person's hand edit of a BUILT or BLOCKED notebook passed `/skeptic` and every gate | a human, through `/skeptic` | status `accepted`; ledger `by=human`; treated as built, counted apart |
@@ -54,7 +54,7 @@ next.py ──> stub ──> builder ──> validate.py ──> reviewer ──
 
 **T0 — headless.** `scripts/loop.sh N` makes one `claude -p` call per notebook, gates it, records it, commits it. No agents, no reviewer. This measures the floor: whether one prompt plus `AGENTS.md` plus the stub produces a gate-passing notebook, and at what cost in tokens and time.
 
-**T1 — agents.** `/build-next` in Claude Code runs the full loop: `.claude/agents/builder.md` fills the stub, the validator gates it, `.claude/agents/skeptic.md` reviews it in a fresh context, the ledger records the outcome, the notebook is committed. Tier-3 notebooks are routed to the stronger model. This is the working configuration and the whole interface is one command.
+**T1 — agents.** `/build-next` in Claude Code runs the full loop: `.claude/agents/builder.md` fills the stub, the validator gates it, `.claude/agents/skeptic.md` reviews it in a fresh context, the ledger records the outcome, the notebook is committed. Every builder runs on the stronger model; there is no routing by tier (§9). This is the working configuration and the whole interface is one command.
 
 **T2 — parallel seats.** Notebooks are independent by construction, so several builders can run in separate git worktrees on separate modules with `next.py --module NN` giving each its own queue. A merge is a merge of disjoint files.
 
@@ -66,17 +66,17 @@ next.py ──> stub ──> builder ──> validate.py ──> reviewer ──
 
 Heylighen (2016; `library:heylighen2016`) defines stigmergy as coordination through traces left in a shared medium rather than messages between agents. That is this harness exactly: builder and reviewer never address each other; they read and write the repository — stub, notebook, ledger, digest, next stub. A coordinator would be a second medium competing with the first. Test H11 enforces it: no agent file may name another agent.
 
-Anthropic's *Building effective agents* (`library:anthropic2024`) describes the builder–reviewer pair as an evaluator–optimiser loop and recommends one further pattern, routing by task type, which `/build-next` does by tier.
+Anthropic's *Building effective agents* (`library:anthropic2024`) describes the builder–reviewer pair as an evaluator–optimiser loop and recommends one further pattern, routing by task type. `/build-next` routed by tier until both first attempts failed on Tier-1 notebooks, which routing had sent to the weaker model; it no longer routes (§9).
 
 ## 4. Learning alongside the build
 
 The author is learning the material while the machine writes it. Three mechanisms fall out of the loop without extra prompts.
 
-**Quiz per notebook.** The builder's last act is `learn/queue/NN.MM.KK.quiz.md`: five questions derived from the notebook's own objectives, a sixth where a paper is being reproduced — *what did the paper claim that this synthetic reproduction could not test?* — each with a two-step hints ladder. Score is correct answers less half a point per hint, recorded in the ledger (Nori et al. 2025, *Sequential Diagnosis*: accuracy and the cost of information requested).
+**Quiz per notebook.** The builder's last act is `learn/queue/NN.MM.KK.quiz.md`: five questions derived from the notebook's explainer, by-hand example and experiment results, a sixth where a paper is being reproduced — *what did the paper claim that this synthetic reproduction could not test?* — each with a two-step hints ladder. Score is correct answers less half a point per hint, recorded in the ledger (Nori et al. 2025, *Sequential Diagnosis*: accuracy and the cost of information requested).
 
 **Reviewer digest.** The reviewer's substantiated findings accumulate in `learn/digest.md`, newest first. Each is a place a strong model got the technical register subtly wrong or let a clinical reading overclaim. Read in sequence they form a syllabus of real pitfalls.
 
-**Teach-back on the jagged edge.** Where the reviewer last returned REVISE on a topic — and otherwise every fifth notebook — the builder leaves the plain-language paragraph of section 2 blank. The author writes it; `/skeptic` grades it against the developer and technical registers. Dell'Acqua et al. (2023) showed that model capability has a jagged edge across tasks that look equally hard; those edges are where a human explanation is worth most.
+**Teach-back on the jagged edge.** Where the reviewer last returned REVISE on a topic — and otherwise every fifth notebook — the builder leaves the explainer's plain-language paragraph blank. The author writes it; `/skeptic` grades it against the developer and technical registers. Dell'Acqua et al. (2023) showed that model capability has a jagged edge across tasks that look equally hard; those edges are where a human explanation is worth most.
 
 **The Little Book.** `scripts/little_book.py` stitches every built notebook's plain paragraph and its one central figure into `LITTLE_BOOK.md`, in build order, after Fleuret (2024). It is regenerated on every build and is the thing to read away from a screen.
 
@@ -105,17 +105,17 @@ If a sixth kind of prompt becomes necessary, the need belongs in the manifest or
 | Test | Condition | Configuration |
 |---|---|---|
 | H1 | `next.py` returns `00.01.01` on a fresh scaffold | T0 |
-| H2 | `loop.sh 1` produces a notebook passing G1–G11 and G13–G14 at first attempt | T0 |
-| H3 | the same notebook passes G12 (`--execute`) | T0 |
+| H2 | `loop.sh 1` produces a notebook passing every gate, G1–G15, at first attempt | T0 |
+| H3 | the same notebook re-executes clean (`validate.py --execute`) | T0 |
 | H4 | the ledger holds one line with attempt 1 and token and time fields populated | T0 |
 | H5 | `/build-next` runs builder, validator, reviewer and commit with no human input | T1 |
 | H6 | the reviewer, given a notebook with a planted false technical claim, returns REVISE naming it | T1 |
-| H7 | `/build-next 5` over module 00 yields at least four of five BUILT, none BLOCKED: the test for unattended running. Beside it, pass^1 for the five: — (not yet run) | T1 |
+| H7 | after the exemplar 00.01.01 passes and a person has read it, `/build-next 5` over the next five Tier-1 stubs, each a seven-part notebook with G12 and G15 binding, yields at least four of five BUILT, none BLOCKED: the test for unattended running. Beside it, pass^1 for the five: — (not yet run) | T1 |
 | H8 | median tokens per BUILT notebook under 150k; median wall time under twelve minutes | T1 |
 | H9 | two worktree seats on modules 04 and 05 complete three each and merge cleanly | T2 |
 | H10 | the overnight `/loop` produces at least three BUILT lines by morning | unattended |
 | H11 | no agent file names another agent | `tests/test_harness.py` |
-| H12 | every gate fails on its planted defect, and the built 00.01.01 passes them all | `tests/test_gates_detect.py` |
+| H12 | every live gate fails on its planted defect, and the built 00.01.01 passes them all | `tests/test_gates_detect.py` |
 
 H1, H11 and H12 are automated. H2–H4 are the first evening's work; H5–H8 the first week; H9–H10 only if H7 holds.
 
@@ -124,6 +124,8 @@ H1, H11 and H12 are automated. H2–H4 are the first evening's work; H5–H8 the
 ## 7. Components
 
 ```
+scripts/contract.py          the seven parts and their cell tags; read by scaffold.py and validate.py
+scripts/execute.py           runs a notebook in place with nbclient and prints every output
 scripts/next.py              next stub in build order; --module; teach-back flag
 scripts/loop.sh              T0 loop
 scripts/ledger.py            ledger.jsonl and LEDGER.md
@@ -133,6 +135,7 @@ scripts/little_book.py       LITTLE_BOOK.md
 .claude/skills/build-next/   the loop as a slash command
 .claude/skills/skeptic/      the reviewer as a slash command
 learn/                       quiz queue, digest, quiz template; HALT when the build has stopped
+shared/methods/              the maths the notebooks call, tested against hand-derived values
 ```
 
 ## 8. Risks
@@ -140,7 +143,18 @@ learn/                       quiz queue, digest, quiz template; HALT when the bu
 | | Risk | Mitigation |
 |---|---|---|
 | R1 | Reviewer drift — the reviewer tries to be helpful and suggests additions | forbidden in the agent file; output truncated to three findings; the phrase "could also" in the digest is the leak to watch for |
-| R2 | Gate gaming — seven trivial plots satisfy the visual count | the reviewer's brief asks whether each figure carries the argument; a specific abstention is a legal alternative to padding (Kalai et al. 2025) |
+| R2 | Gate gaming — five trivial plots satisfy the visual count | the reviewer's brief asks whether each figure carries the argument; a specific abstention is a legal alternative to padding (Kalai et al. 2025) |
 | R3 | Register collapse — the plain register drifts into developer prose with analogies attached | the reviewer tests the plain paragraph against a reader with no background, first time |
-| R4 | Clinical overclaim — a clinical reading implying a synthetic result transfers to practice | the reviewer's LEVEL check (Findings and Clinical Reading claim only synthetic-mechanism correctness) and FORMULA check (the "must not conclude" clause is specific to this notebook's method and dataset, not boilerplate), with PROSPECTIVE: the result is retrospective and synthetic and the bar is prospective (Rajpurkar et al. 2022) |
+| R4 | Clinical overclaim — a clinical reading implying a synthetic result transfers to practice | the reviewer's LEVEL check (the results and the clinical cell claim only synthetic-mechanism correctness) and FORMULA check (the "must not conclude" clause is specific to this notebook's method and dataset, not boilerplate), with PROSPECTIVE: the result is retrospective and synthetic and the bar is prospective (Rajpurkar et al. 2022) |
 | R5 | Cost runaway when unattended | `/build-next` and `loop.sh` take a count, but `/loop` re-fires them, so the count does not bound a night; two BLOCKED ledger rows in a row write `learn/HALT`, which stops every later firing until a person clears it; a night that keeps building is bounded only by closing the session or the seven-day expiry; the ledger tracks tokens, and weekly usage % is recorded before and after a run (GETTING_STARTED C4) |
+
+## 9. The seven-part revision (30 Nov 26)
+
+Two of two first attempts under the old contract ended BLOCKED (00.01.02, 00.01.03; `learn/digest.md` rounds 1–7). Neither failed on code. Both failed on prose that outran the evidence: a number no cell printed, a cause no cell tested, a term no plain paragraph defined, a title stating what theory predicts rather than what the run measured. The harness stayed; the contract shrank.
+
+**D-11.** One notebook per method, at most three experiments and five figures (`curriculum/MERGES.md`) — every claim is a place to be wrong, and the failed notebooks carried more claims than a reviewer could clear in two rounds.
+**D-12.** A notebook is seven tagged parts: hook, explainer, by-hand, experiments, failure, clinical, references — objectives, the RFI block, connections and takeaways were prose that no gate or reader could check against anything.
+**D-13.** G12 and G15 are mandatory: outputs saved from one top-to-bottom run, and every number in the prose equals one an output shows — every wrong number the reviewer found was one no cell had printed.
+**D-14.** The maths lives in `shared/methods`, each function tested against a value derived by hand — a method derived once and tested cannot be re-derived wrongly inside each notebook.
+**D-15.** The builder runs on the stronger model for every tier, executes before it writes, and writes from the outputs only — the failures were in Tier-1 prose, which tier routing had given to the weaker model.
+**D-16.** A REVISE re-audits every sentence in each part its findings touch, and an exemplar passes the loop before anything loops — fixing only the named sentence left its neighbours wrong round after round, and a passing notebook teaches the pattern better than a brief.

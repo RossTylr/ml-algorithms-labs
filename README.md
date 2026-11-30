@@ -1,6 +1,6 @@
 # ml-algorithms-labs
 
-A curriculum of machine-learning algorithms, each taught through a clinical problem. Thirty modules, 266 notebooks, three explanation registers in every notebook, visual-first, and gated by a validator rather than by opinion.
+A curriculum of machine-learning algorithms, each taught through a clinical problem. Thirty modules, 183 notebooks — one per method — each in seven parts, every number in its prose traced to an output, and gated by a validator rather than by opinion.
 
 Built and maintained by Ross Taylor as a working health-data-science reference and a structured route through the field. Synthetic data throughout; nothing here is, or derives from, a real patient record.
 
@@ -12,15 +12,24 @@ The military-medicine thread is woven through the other modules rather than isol
 
 ## How a notebook reads
 
-Every concept is explained three ways, side by side, in the same cell block.
+Seven parts, in the same order every time.
 
-| Register | Written for | Sounds like |
-|---|---|---|
-| Plain | a nurse, a section commander, a manager | an analogy that works first time, with no undefined term |
-| Developer | an engineer new to ML | pseudocode, the API, cost in time and memory |
-| Technical | a postgraduate or a paper reader | notation, the objective, the assumptions, convergence |
+1. **Hook** — the clinical question in two sentences, with its priority band and its goal (predict, explain or decide).
+2. **Explainer** — the method explained once, three ways, side by side:
 
-The method is then built from scratch, run with the library implementation, and pushed until it fails. Experiments are pre-registered in the manifest. Each notebook closes with a structured block — results, findings, implications, considerations — and a clinical reading stating what a clinician would do differently and what they must not conclude.
+   | Register | Written for | Sounds like |
+   |---|---|---|
+   | Plain | a nurse, a section commander, a manager | an analogy that works first time, with no undefined term |
+   | Developer | an engineer new to ML | pseudocode, the API, cost in time and memory |
+   | Technical | a postgraduate or a paper reader | notation, the objective, the assumptions, convergence |
+
+3. **By hand** — the method on ten patients or fewer, worked through in the text and confirmed by the code beneath it.
+4. **Experiments** — at most three, pre-registered in the manifest; each is a heading, its code, and what the output shows.
+5. **Where it breaks** — the method pushed until it fails on this generator, and why.
+6. **Clinical reading** — the results, what a clinician would do differently, what they must not conclude, and the reminder that the result is retrospective and synthetic and the bar for practice is prospective.
+7. **References.**
+
+The code comes first and is run top to bottom; the prose is written from what it printed. Every number in the prose is one an output shows, at the digits shown, and the validator checks it. The from-scratch maths lives in `shared/methods`, tested against values worked out by hand, so a notebook calls it rather than re-deriving it.
 
 Where a notebook recreates a known study it says so, as "in the spirit of", on synthetic data, with no claim to the paper's figures.
 
@@ -67,12 +76,13 @@ The manifest `curriculum/curriculum.yaml` is the single source of truth. A scrip
 ```
 python scripts/scaffold.py                       # idempotent; stubs for anything missing
 python scripts/next.py                           # next unbuilt notebook in build order
-python scripts/validate.py <path>                # gates G1–G14; --execute runs the notebook
+python scripts/execute.py <path>                 # run it top to bottom, save and print every output
+python scripts/validate.py <path>                # gates G1–G15; --execute re-runs the notebook
 python scripts/ledger.py summary                 # LEDGER.md
 python scripts/little_book.py                    # LITTLE_BOOK.md from everything built
 ```
 
-Gates: title metadata, objectives, setup and seed, three registers, visual count, failure modes, the closing block, the clinical reading, connections, takeaways, no cross-notebook imports, clean execution, specific abstention, pre-registered experiments. An abstention — a stated reason why a figure or experiment cannot be done honestly on synthetic data — is accepted by the gate; padding is not.
+Gates: title metadata, the seven parts tagged and in order, setup and seed, three registers once in the explainer, rendered figure count, the clinical reading's four headings, no cross-notebook imports, saved output from one clean run, specific abstention, pre-registered experiments, every number traced to an output, one central figure. An abstention — a stated reason why a figure or experiment cannot be done honestly on synthetic data — is accepted by the gate; padding is not.
 
 With Claude Code, `/build-next` runs the loop end to end: a builder fills the next stub, the validator gates it, a reviewer with no sight of the build attacks it, the ledger records the outcome, and the notebook is committed. `HARNESS.md` describes the design and the reasoning behind it.
 
@@ -94,11 +104,12 @@ Tier 1 needs no further dependencies. Optional extras for later modules are list
 ```
 curriculum/curriculum.yaml   manifest
 library/                     paper catalogue and planning documents
-scripts/                     scaffold, validate, next, ledger, little_book, library
+scripts/                     contract, scaffold, execute, validate, next, ledger, little_book, library
+shared/methods/              from-scratch maths, one module per Tier-1 family, hand-derived tests
 shared/                      plotting, evaluation, explanation, experiment, rl
 datasets/                    generators, synthetic variants, clinician baselines
 NN_module/MM_topic/KK.ipynb  notebooks
-tests/                       generators, utilities, gates, harness
+tests/                       generators, utilities, methods, gates, harness
 ```
 
 ## Licence

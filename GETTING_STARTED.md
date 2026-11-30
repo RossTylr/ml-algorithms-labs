@@ -18,7 +18,7 @@ Each step states which. Expected results are given so a departure is visible str
 | A5 | Terminal | `pip install -r requirements/base.txt pytest ruff` | about two minutes; no errors |
 | A6 | Terminal | `python -m ipykernel install --user --name ml-algorithms-labs` | `Installed kernelspec …` — needed for gate G12 |
 | A7 | Terminal | `cp .claude/settings.local.example.json .claude/settings.local.json`, then edit the papers path in `additionalDirectories` if yours differs | no output; Claude Code now runs every command in /build-next and /skeptic without asking and can read the papers folder (the copy is git-ignored, so local edits stay local). File edits still ask unless you start claude with `--permission-mode auto` (Part C). Separately, a hook in the committed `.claude/settings.json` (and in this example) runs `ruff check --fix --quiet` on every `.py` file Claude edits or writes, in every session; it needs the ruff from A5 and fixes only what ruff can fix automatically |
-| A8 | Terminal | `pytest -q` | `61 passed, 1 deselected` (the deselected test executes notebooks; it runs nightly) |
+| A8 | Terminal | `pytest -q` | `150 passed, 1 skipped, 1 deselected` (the skipped test is the positive control for a built 00.01.01, which runs once 00.01.01 is built to the seven-part contract; the deselected test executes notebooks and runs nightly) |
 | A9 | Terminal | `python scripts/next.py` | the path of the first notebook in build order whose status is `stub` (on an empty scaffold, `00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb` — test H1) |
 
 If A8 or A9 differs, stop and fix before building anything. Nothing downstream is meaningful until the scaffold is proven.
@@ -35,7 +35,7 @@ This runs one build with no agents and no reviewer. It measures whether one prom
 
 Record three numbers from B2: attempts, tokens, seconds. They are the baseline every later configuration is judged against.
 
-If B1 ends BLOCKED, the ledger row names the failing gates. The three usual causes: `claude` is not on the PATH (install Claude Code first); the kernel from A6 is missing (G12); the builder left `_objective_` placeholders (G2). The third is a prompt problem, not a gate problem, and is the measurement Part B exists to take.
+If B1 ends BLOCKED, the ledger row names the failing gates. The three usual causes: `claude` is not on the PATH (install Claude Code first); the kernel from A6 is missing (G12); the builder left stub placeholders (G2) or quoted a number no cell printed (G15). The third is a prompt problem, not a gate problem, and is the measurement Part B exists to take.
 
 ## Part C — the loop with agents (the working configuration)
 
@@ -53,17 +53,17 @@ C4 is test H7, the test for unattended running; pass^1 for the five sets the nex
 
 ## Part D — the reproduction test
 
-The first notebook that reproduces a paper's figure is the Lasso notebook (Hastie, Tibshirani and Tibshirani 2018, Figure 1). Either let `/build-next` reach it, or jump to it:
+The first notebook that reproduces a paper's figure is the ridge, lasso and elastic net notebook (Hastie, Tibshirani and Tibshirani 2018, Figure 1). Either let `/build-next` reach it, or jump to it:
 
 | Step | Where | Do | Expect |
 |---|---|---|---|
 | D1 | Claude Code | `/build-next` repeated, or jump with the headless prompt below | the notebook contains a figure captioned as a reproduction of the paper's, or an abstention explaining why it cannot |
-| D2 | Terminal | `python scripts/validate.py 04_regression/04_regularised/02_lasso.ipynb --execute` | PASS |
+| D2 | Terminal | `python scripts/validate.py 04_regression/04_regularised/01_ridge_lasso_elastic_net.ipynb --execute` | PASS |
 
 Headless jump:
 
 ```
-claude -p "Read AGENTS.md. Build 04_regression/04_regularised/02_lasso.ipynb in place. Then run python scripts/validate.py on it and fix any failures."
+claude -p "Read AGENTS.md. Build 04_regression/04_regularised/01_ridge_lasso_elastic_net.ipynb in place. Then run python scripts/validate.py on it and fix any failures."
 ```
 
 ## Part E — the daily fifteen minutes

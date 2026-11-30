@@ -179,6 +179,8 @@ def test_g15_matches_digits_shown_not_rounded(minimal):
 
 def test_built_00_01_01_passes_every_gate():
     nb = nbformat.read(BUILT, as_version=4)
+    if nb.metadata.get("ml_mastery", {}).get("status") not in validate.BUILT:
+        pytest.skip("00.01.01 is not built")
     if not any(C.part(c) for c in nb.cells):
         pytest.skip("00.01.01 was built before the seven-part contract")
     assert _failing(nb, BUILT) == set(), _gates(nb, BUILT)

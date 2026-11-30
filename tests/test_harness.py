@@ -106,3 +106,17 @@ def test_ledger_records_findings_standing_and_keeps_reverdicts_out_of_agent_metr
     head = "\n".join(ledger.summary())
     assert "**Built** 1 ·" in head and "**Re-verdict to built** 1" in head and "**Findings standing** 5" in head
     assert "**pass^1** 1/2" in head  # the harness re-verdict is not the agents' pass
+
+
+def test_next_eligibility_is_status_not_ledger_history(tmp_path):
+    # a fresh scaffold of module 00 whose ledger has a BLOCKED row for 00.01.01
+    for d in ("scripts", "curriculum", "library", "datasets"):
+        shutil.copytree(os.path.join(ROOT, d), tmp_path / d, ignore=shutil.ignore_patterns("__pycache__"))
+    subprocess.run([sys.executable, "scripts/scaffold.py", "--module", "00"], capture_output=True, cwd=tmp_path, check=True)
+    row = {"ts": "2026-11-30T00:00:00+00:00", "id": "00.01.01", "path": "x", "attempt": 2, "verdict": "BLOCKED"}
+    (tmp_path / "ledger.jsonl").write_text(json.dumps(row) + "\n")
+    nxt = lambda: subprocess.run([sys.executable, "scripts/next.py"], capture_output=True, text=True, cwd=tmp_path).stdout.strip()
+    assert nxt().endswith("01_linear_algebra/01_vectors_matrices_operations.ipynb")  # status stub: returned
+    p = tmp_path / "00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb"
+    nb = json.loads(p.read_text()); nb["metadata"]["ml_mastery"]["status"] = "blocked"; p.write_text(json.dumps(nb))
+    assert nxt().endswith("01_linear_algebra/02_eigenvalues_decomposition.ipynb")  # status blocked: skipped

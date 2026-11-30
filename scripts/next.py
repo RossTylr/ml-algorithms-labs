@@ -2,9 +2,9 @@
 """next.py — print the path of the next unbuilt stub in build order. Deterministic. No planning.
 
 Build order: tier (1→3), then module id, then topic, then notebook.
-A notebook is unbuilt if metadata.ml_mastery.status == "stub"; "built", "accepted" (a human PASS) and "blocked" are
-never selected.
-BLOCKED notebooks (in ledger.jsonl) are skipped too.
+Eligible: metadata.ml_mastery.status == "stub" and a stub placeholder still in it — `_objective_` (the old stub) or any
+of the seven-part placeholders in scripts/contract.py. The status decides: "built", "accepted" (a human PASS) and
+"blocked" are never selected, and ledger history does not exclude an id — a notebook reset to stub is eligible again.
 
     python scripts/next.py                 # one path
     python scripts/next.py --n 5           # five paths
@@ -18,6 +18,7 @@ import json
 import sys
 from pathlib import Path
 
+import contract as C
 import nbformat
 from manifest import ManifestError, load_manifest
 
@@ -25,16 +26,11 @@ ROOT = Path(__file__).resolve().parent.parent
 LEDGER = ROOT / "ledger.jsonl"
 
 
-def blocked_ids() -> set[str]:
-    if not LEDGER.exists():
-        return set()
-    out = set()
-    for line in LEDGER.read_text().splitlines():
-        if line.strip():
-            rec = json.loads(line)
-            if rec.get("verdict") == "BLOCKED":
-                out.add(rec["id"])
-    return out
+def unbuilt(nb) -> bool:
+    """Status stub, and a stub placeholder still present."""
+    if nb.metadata.get("ml_mastery", {}).get("status") != "stub":
+        return False
+    return any("_objective_" in c.source or any(p in c.source for p in C.PLACEHOLDERS) for c in nb.cells)
 
 
 def revise_topics() -> set[str]:
@@ -61,7 +57,6 @@ def candidates(manifest: dict, module: str | None):
     mods = sorted(manifest["modules"], key=lambda m: (m["tier"], float(m.get("order", m["id"]))))
     total = sum(len(t["notebooks"]) for m in manifest["modules"] for t in m["topics"])
     n_built = built_count()
-    skip = blocked_ids()
     for m in mods:
         if module and m["id"] != module:
             continue
@@ -69,7 +64,7 @@ def candidates(manifest: dict, module: str | None):
         for p in sorted(mdir.glob("*/*.ipynb")):
             nb = nbformat.read(p, as_version=4)
             meta = nb.metadata.get("ml_mastery", {})
-            if meta.get("status") != "stub" or meta.get("id") in skip:  # built, accepted, blocked: never selected
+            if not unbuilt(nb):  # built, accepted, blocked: never selected; the status decides, not the ledger
                 continue
             if meta.get("build") == "last" and n_built < total - 1:
                 continue  # 29.meta.1 waits until everything else is BUILT

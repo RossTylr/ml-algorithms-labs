@@ -27,6 +27,9 @@ Work in this order. Write no prose before step 4.
 4. **Prose from the outputs only.** Fill each markdown cell. Every number you write is one an output printed: copy it — do not
    recompute, round or remember it. A claim no output supports is not written. A cause no cell tested is not stated as a
    result: say what would test it, or leave it out.
+   **A sentence in an experiment result, failure or clinical cell that gives a cause** — "because", "which is why", "caused
+   by", "due to", "so that" — **names the cell that tests it** ("(Experiment 2)", "(by hand)", "(Where it breaks)", "(cell
+   12)") **or is phrased as "one reading is …" or "… untested here".** W3 in validate.py lists every one that does neither.
    - hook: the clinical question in two sentences, in the band's terms.
    - explainer: 🗣️ Plain · 💻 Developer · 🔬 Technical, once, for the method, and nowhere else. Plain: an analogy a nurse or a
      section commander follows first time. Developer: pseudocode, the `shared.methods` call, complexity, memory. Technical:

@@ -30,7 +30,9 @@ Live gates:
   G16   a `review` cell — the reviewer's standing findings — if present, is the last cell and holds more than its heading
   HC-12 exactly one code cell is marked # CENTRAL — the figure LITTLE_BOOK.md carries
 Warnings (never fail): W1 figure titles that describe rather than state a finding (Knaflic) · W2 markdown outside the
-explainer over 1,500 words.
+explainer over 1,500 words · W3 sentences in an experiment result, failure or clinical cell that give a cause
+("because", "which is why", "caused by", "due to", "so that") without naming the cell that tests it or saying "one reading
+is" / "untested here" — always printed, with its count and the sentences.
 The review cell is the reviewer's words, not the notebook's: G2's ordering, G4, G13, G14, G15 and W2 do not read it.
 Retired with the seven-part contract: G6 failure-modes heading, G7 RFI block, G9 connections, G10 takeaways, and the
 old G2 learning objectives.
@@ -197,6 +199,30 @@ def untraced(nb) -> dict[str, list[str]]:
     return out
 
 
+# ── W3: causes that name no test ───────────────────────────────────────────────────────────────────────────────────
+CAUSE = re.compile(r"\b(because|which is why|caused by|due to|so that)\b", re.I)
+NAMED_TEST = re.compile(r"\b(Experiments?\s+\d+|cells?\s+\d+|by[- ]hand|Where it breaks|failure cell)\b", re.I)
+HEDGED = re.compile(r"\b(one reading is|untested here)\b", re.I)
+
+
+def untested_causes(nb) -> list[str]:
+    """Sentences in experiment-result, failure and clinical markdown that give a cause, name no testing cell and are not
+    hedged as one reading or untested."""
+    out = []
+    for c in nb.cells:
+        if c.cell_type != "markdown" or C.part(c) not in ("experiment", "failure", "clinical"):
+            continue
+        text = re.sub(r"`[^`]*`", " ", c.source)
+        for block in text.split("\n"):
+            block = re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", block).strip()
+            if not block or block.startswith("#"):
+                continue
+            for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9(*_\"“])", block):
+                if CAUSE.search(sent) and not NAMED_TEST.search(sent) and not HEDGED.search(sent):
+                    out.append(sent.strip())
+    return out
+
+
 # ── gates ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, bool, str]]:
     code = code_text(nb)
@@ -312,6 +338,9 @@ def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, 
     words = sum(len(c.source.split()) for c in nb.cells if c.cell_type == "markdown" and C.part(c) not in ("explainer", C.REVIEW))
     if words > 1500:
         out.append(("W2", True, f"warn: {words:,} words of markdown outside the explainer (over 1,500)"))
+    # W3 causes that name no test (warning only, always printed)
+    causes = untested_causes(nb)
+    out.append(("W3", True, f"warn: {len(causes)} causal sentence(s) name no test" + ("".join(f"\n         · {x}" for x in causes) if causes else "")))
     return out
 
 

@@ -92,7 +92,7 @@ curriculum/MERGES.md         what was merged and cut on 30 Nov 26, and why the c
 scripts/contract.py          the seven parts, their tags, the clinical headings, the stub placeholders
 scripts/scaffold.py          manifest → tree + seven-part stubs + READMEs + INDEX.md
 scripts/execute.py           run a notebook in place with nbclient; print every output; save figures
-scripts/validate.py          gates G1–G16, HC-12 (+W1, W2 warnings)
+scripts/validate.py          gates G1–G16, HC-12 (+W1, W2, W3 warnings)
 scripts/review.py            writes or replaces a notebook's review cell
 scripts/next.py              next stub in build order; teach-back on the jagged edge
 scripts/ledger.py            ledger.jsonl → LEDGER.md; digest recurrence report

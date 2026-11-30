@@ -202,6 +202,18 @@ def test_review_cell_is_the_reviewers_words_not_the_notebooks(minimal):
     assert "U1" not in nb.cells[-1].source and C.part(nb.cells[-1]) == C.REVIEW
 
 
+def test_w3_counts_causes_that_name_no_test(minimal):
+    def change(nb):
+        _edit(_md(nb, FILLED["result"]), "patients.", "patients. It is high because the panel is wide. "
+              "It is high because of scale (Experiment 2). One reading is that it is high because of age. "
+              "Length matters because short vectors are noisy, untested here.")
+        _edit(_md(nb, "## Where it breaks"), "pair.", "pair, which is why ranking fails.")
+    nb, path = _inject(minimal, change)
+    ok, why = _gates(nb, path)["W3"]
+    assert ok and why.startswith("warn: 2 causal sentence(s) name no test"), why
+    assert "because the panel is wide" in why and "which is why ranking fails" in why and "Experiment 2" not in why
+
+
 def test_built_00_01_01_passes_every_gate():
     nb = nbformat.read(BUILT, as_version=4)
     if nb.metadata.get("ml_mastery", {}).get("status") not in validate.BUILT:

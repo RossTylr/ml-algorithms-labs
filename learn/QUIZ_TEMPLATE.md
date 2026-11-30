@@ -2,7 +2,7 @@
 
 Answer before opening the notebook. Score = correct − 0.5 × hints used. Record the score in the ledger (`understood`).
 
-## Q1 <from Learning Objective 1>
+## Q1 <from the explainer, the by-hand example or an experiment's result>
 - H1: <vague hint>
 - H2: <specific hint>
 

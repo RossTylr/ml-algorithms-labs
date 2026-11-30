@@ -5,7 +5,7 @@
         --gates "G1..G11 pass" --skeptic PASS --tokens 91000 --seconds 540
     python scripts/ledger.py summary
     python scripts/ledger.py digest     # each named check, by distinct notebooks raised against (D-10); edits no file
-    python scripts/ledger.py clear-halt "<what you did>"   # a person, after reading learn/HALT; records, removes, commits
+    python scripts/ledger.py clear-halt "<what you did>"   # a person at a terminal, after reading learn/HALT; records, removes, commits
 """
 from __future__ import annotations
 
@@ -54,6 +54,9 @@ def write_halt() -> None:
 
 def clear_halt(reason: str) -> None:
     """A person has dealt with learn/HALT: record it as a ledger row, remove the file, and commit those alone."""
+    if not sys.stdin.isatty():  # a Claude Code session's commands have no terminal; a person's do
+        print("clear-halt must be run by a person at a terminal", file=sys.stderr)
+        sys.exit(2)
     reason = reason.strip()
     if not HALT.exists():
         sys.exit("ledger: there is no learn/HALT to clear")

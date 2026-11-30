@@ -2,7 +2,7 @@
 """ledger.py — append a build record; regenerate LEDGER.md.
 
     python scripts/ledger.py add --id 00.01.01 --path ... --attempt 1 --verdict BUILT \
-        --gates "G1..G11 pass" --skeptic PASS --tokens 91000 --seconds 540
+        --gates "13/13 pass" --skeptic REVISE --findings-standing 2 --tokens 91000 --seconds 540
     python scripts/ledger.py summary
     python scripts/ledger.py digest     # each named check, by distinct notebooks raised against (D-10); edits no file
     python scripts/ledger.py clear-halt "<what you did>"   # a person at a terminal, after reading learn/HALT; records, removes, commits
@@ -85,6 +85,7 @@ def add(a) -> None:
         "gates": a.gates, "skeptic": a.skeptic, "findings": a.findings,
         "tokens": a.tokens, "usd": a.usd, "seconds": a.seconds, "understood": None,
         "abstained": a.abstained, "exploratory": a.exploratory, "by": a.by,
+        "findings_standing": a.findings_standing,
     }
     with LEDGER.open("a") as f:
         f.write(json.dumps(rec) + "\n")
@@ -97,7 +98,10 @@ def summary() -> list[str]:
     rows = read_rows(LEDGER)
     cleared = [r for r in rows if r.get("kind") == CLEARED]  # a person's event, never counted as a notebook
     recs = [r for r in rows if "kind" not in r]
-    built = [r for r in recs if r["verdict"] == "BUILT"]
+    # the agents' record: rows a builder run wrote. A re-verdict by the harness or a person changes a status, not what the
+    # agents did, so it is counted apart and kept out of pass^1, pass@3 and the medians.
+    built = [r for r in recs if r["verdict"] == "BUILT" and r.get("by", "builder") == "builder"]
+    reverdict = [r for r in recs if r["verdict"] == "BUILT" and r.get("by", "builder") != "builder"]
     latest = {r["id"]: r for r in recs}
     blocked = [r for r in latest.values() if r["verdict"] == "BLOCKED"]  # a later ACCEPTED row (human PASS) lifts it
     accepted = {r["id"] for r in recs if r["verdict"] == "ACCEPTED"}  # counted apart, so pass^1 / pass@3 stay the agent's
@@ -115,7 +119,9 @@ def summary() -> list[str]:
         "# Build Ledger", "",
         "Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four "
         "usage fields (input, output, cache read, cache creation).", "",
-        f"**Built** {len(built)} · **Accepted** {len(accepted)} (human) · **Revise cycles** {len(revise)} · **Blocked** {len(blocked)} · "
+        f"**Built** {len(built)} · **Re-verdict to built** {len(reverdict)} (harness or human) · **Accepted** {len(accepted)} (human) · "
+        f"**Revise cycles** {len(revise)} · **Blocked** {len(blocked)} · "
+        f"**Findings standing** {sum((r.get('findings_standing') or 0) for r in latest.values())} · "
         f"**Median tokens/built** {med(tok)} · **Median seconds/built** {med(sec)}", "",
         f"**pass^1** {rate(first)} — BUILT at the first attempt, over notebooks with any row  ",
         f"**pass@3** {rate(ever)} — BUILT within three attempts, over the same notebooks  ",
@@ -123,12 +129,12 @@ def summary() -> list[str]:
         f"**Halts cleared** {len(cleared)}" + (f" — last {cleared[-1]['ts'][:16]}, by a person: {cleared[-1]['reason']}" if cleared else ""), "",
     ]
     lines = head + [
-        "| ts | id | attempt | verdict | gates | skeptic | abst | expl | tokens | usd | s | understood |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in reversed(recs[-200:]):
         by = f" · {r['by']}" if r.get("by", "builder") != "builder" else ""
-        lines.append(f"| {r['ts'][:16]} | {r['id']} | {r['attempt']}{by} | **{r['verdict']}** | {r['gates']} | {r['skeptic']} | {r.get('abstained', 0)} | {r.get('exploratory', 0)} | {r.get('tokens') or ''} | {r.get('usd') or ''} | {r.get('seconds') or ''} | {r.get('understood') if r.get('understood') is not None else ''} |")
+        lines.append(f"| {r['ts'][:16]} | {r['id']} | {r['attempt']}{by} | **{r['verdict']}** | {r['gates']} | {r['skeptic']} | {'' if r.get('findings_standing') is None else r['findings_standing']} | {r.get('abstained', 0)} | {r.get('exploratory', 0)} | {r.get('tokens') or ''} | {r.get('usd') or ''} | {r.get('seconds') or ''} | {r.get('understood') if r.get('understood') is not None else ''} |")
     if blocked:
         lines += ["", "## Blocked — do not retry without a manifest change", ""]
         lines += [f"- `{r['id']}` — {r['findings']}" for r in blocked]
@@ -161,7 +167,8 @@ def main() -> int:
     p.add_argument("--attempt", type=int, default=1); p.add_argument("--findings", default="")
     p.add_argument("--tokens", type=int); p.add_argument("--usd", type=float); p.add_argument("--seconds", type=int)
     p.add_argument("--abstained", type=int, default=0); p.add_argument("--exploratory", type=int, default=0)
-    p.add_argument("--by", default="builder", help="builder, or human for a hand-edited notebook /skeptic passed")
+    p.add_argument("--by", default="builder", help="builder; human for a person's /skeptic; harness for a re-verdict")
+    p.add_argument("--findings-standing", type=int, help="reviewer findings left in the notebook's review cell")
     sub.add_parser("summary")
     sub.add_parser("digest", help="recurrence report from learn/digest.md, for the D-10 decision; edits no file")
     c = sub.add_parser("clear-halt", help="a person has dealt with learn/HALT: record it, remove the file, commit both")

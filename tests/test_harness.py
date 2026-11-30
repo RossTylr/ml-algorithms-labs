@@ -66,3 +66,43 @@ def test_clear_halt_refuses_without_a_terminal(tmp_path):
     assert r.returncode == 2 and "clear-halt must be run by a person at a terminal" in r.stderr
     assert (tmp_path / "ledger.jsonl").read_text() == rows and (tmp_path / "learn" / "HALT").exists()
     assert git("rev-parse", "HEAD") == head and git("status", "--porcelain") == ""
+
+
+def test_review_cell_set_replace_clear():
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import contract as C
+    import review
+    from nbformat.v4 import new_markdown_cell, new_notebook
+    nb = new_notebook(cells=[new_markdown_cell("# t")])
+    out = "VERDICT: REVISE\nF1: GOAL — cell 3 — x — evidence\n  continued evidence\nF2: LEVEL — cell 9 — y — z\nU1: TRUTH — Unknown — w\nATTEMPTS: 2"
+    found = review.standing(out)
+    assert found == ["F1: GOAL — cell 3 — x — evidence\ncontinued evidence", "F2: LEVEL — cell 9 — y — z"]
+    review.set_review(nb, found, "2026-11-30")
+    assert len(nb.cells) == 2 and C.part(nb.cells[-1]) == C.REVIEW and nb.cells[-1].source.startswith(C.REVIEW_HEADING)
+    assert "2026-11-30" in nb.cells[-1].source and "U1" not in nb.cells[-1].source
+    review.set_review(nb, found[:1], "2026-12-01")  # a person's /skeptic REVISE replaces it
+    assert len(nb.cells) == 2 and "F2" not in nb.cells[-1].source
+    review.clear_review(nb)  # a person's /skeptic PASS clears it
+    assert len(nb.cells) == 1
+
+
+def test_ledger_records_findings_standing_and_keeps_reverdicts_out_of_agent_metrics(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import argparse
+
+    import ledger
+    monkeypatch.setattr(ledger, "LEDGER", tmp_path / "ledger.jsonl")
+    monkeypatch.setattr(ledger, "MD", tmp_path / "LEDGER.md")
+    monkeypatch.setattr(ledger, "HALT", tmp_path / "HALT")
+    def add(**kw):
+        base = dict(id="00.01.01", path="p", attempt=1, verdict="BUILT", gates="13/13 pass", skeptic="REVISE", findings="",
+                    tokens=None, usd=None, seconds=None, abstained=0, exploratory=0, by="builder", findings_standing=None)
+        ledger.add(argparse.Namespace(**{**base, **kw}))
+    add(id="00.01.02", verdict="BLOCKED", attempt=2)
+    add(id="00.01.02", verdict="BUILT", attempt=2, by="harness", findings_standing=3)
+    add(id="00.01.03", findings_standing=2)
+    rows = ledger.read_rows(tmp_path / "ledger.jsonl")
+    assert [r["findings_standing"] for r in rows] == [None, 3, 2]
+    head = "\n".join(ledger.summary())
+    assert "**Built** 1 ·" in head and "**Re-verdict to built** 1" in head and "**Findings standing** 5" in head
+    assert "**pass^1** 1/2" in head  # the harness re-verdict is not the agents' pass

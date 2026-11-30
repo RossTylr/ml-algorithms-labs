@@ -18,23 +18,25 @@ The design borrows from the "AI research desk" pattern — a lead that plans, ag
 
 **D-1.** Two agents — a builder and a reviewer — and nothing else. Each additional seat is a place for process to begin producing tasks. Two is the minimum that gives role separation.
 
-**D-2.** The reviewer may output only PASS, or REVISE with at most three substantiated findings, scoped to the notebook in hand. A reviewer that can say "a notebook on X is also needed" is a planner by another name. It may also mark a named check `Unknown — <what it would need to decide>`: the Unknown goes to the digest and never forces a revision, so the reviewer is not pushed to guess a finding or a pass.
+**D-2.** The reviewer bounds; it does not block. It may output only PASS, or REVISE with at most three substantiated findings, scoped to the notebook in hand. A REVISE earns one revision round; the findings a second review still raises stand in the notebook's last cell and in the digest, and narrow what the notebook may be taken to show. A reviewer that can say "a notebook on X is also needed" is a planner by another name. It may also mark a named check `Unknown — <what it would need to decide>`: the Unknown goes to the digest, never to the notebook, and never forces a revision, so the reviewer is not pushed to guess a finding or a pass.
 
 ## 2. The loop
 
 ```
-next.py ──> stub ──> builder ──> validate.py ──> reviewer ──> ledger ──> commit
-                        ^            |  FAIL         |  REVISE
-                        └────────────┴───────────────┘
-                              at most two revision cycles, then BLOCKED
+next.py ──> stub ──> builder ──> validate.py ──> reviewer ──> builder ──> validate.py ──> reviewer ──> review cell ──> ledger ──> commit
+                        ^            |  FAIL       REVISE: one     once                  findings that remain
+                        └────────────┘             revision round                        stand in the notebook
+                  one more builder attempt; a gate still failing is BLOCKED
 ```
 
 | Verdict | Meaning | Decided by | Then |
 |---|---|---|---|
-| BUILT | every gate passes and the reviewer found nothing it could substantiate | validator and reviewer | status `built`; committed `nb(<id>): built — PASS G1–G15, skeptic PASS` |
-| REVISE | a gate failed, or the reviewer has one to three substantiated findings | either | back to the same builder; never terminal |
-| BLOCKED | three attempts failed, or a dependency cannot be installed | the loop | status `blocked`; committed `nb(<id>): <title> — BLOCKED attempt N`; with a count the run moves to the next stub, unless this row wrote `learn/HALT` |
-| ACCEPTED | a person's hand edit of a BUILT or BLOCKED notebook passed `/skeptic` and every gate | a human, through `/skeptic` | status `accepted`; ledger `by=human`; treated as built, counted apart |
+| BUILT | every gate passes | the validator | reviewer once; on REVISE one revision round and the reviewer once more; findings that remain are appended verbatim as the last cell, tagged `review`, and to the digest; status `built`; ledger `findings_standing: N`; committed `nb(<id>): built — N reviewer findings standing`, or `PASS G1–G16, skeptic PASS` when none |
+| REVISE | the reviewer has one to three substantiated findings | the reviewer | one revision round with the same builder, re-auditing every sentence in the parts the findings touch; never terminal, never a block |
+| BLOCKED | a gate still fails after two builder attempts, or a dependency cannot be installed | the validator, through the loop | status `blocked`; committed `nb(<id>): <title> — BLOCKED attempt N`; with a count the run moves to the next stub, unless this row wrote `learn/HALT` |
+| ACCEPTED | a person's `/skeptic` PASS on a built or blocked notebook, every gate passing | a human, through `/skeptic` | status `accepted`; the review cell removed (its findings stay in the digest); ledger `by=human`; treated as built, counted apart |
+
+**D-17.** BUILT is the gates; the reviewer's remaining findings travel with the notebook instead of blocking it. — The exemplar went three review rounds and drew nine substantiated findings, every one about reasoning (an untested cause, a figure read selectively, a qualifier wrong in its exceptions) and none a number G15 could catch; each round fixed its three and the next found three more. A reviewer that can always find three more is not a stop condition. What it can do is narrow what may be claimed, and a notebook that carries its own critique tells the reader exactly where to doubt it.
 
 **Stopping.** A run given a count stops when the count is spent or when `learn/HALT` exists. `ledger.py add` writes that file as soon as the last two ledger rows, from any run, are BLOCKED, naming both notebooks, what failed and the time. `/build-next` and `scripts/loop.sh` check for it before anything else, so it stops every later run and every later `/loop` firing until a person clears it with `python scripts/ledger.py clear-halt "<what you did>"` (GETTING_STARTED E1). Clearing is a ledger row of its own, `halt_cleared` by a human, and it resets the window: only rows after the last one count, so a single BLOCKED after a clearing does not halt and two in a row do. The halt is cleared only by a person at a terminal: sessions are denied the command, so `by: human` on a halt_cleared row is enforced, not requested, and `clear-halt` itself refuses unless its stdin is a terminal, which a session's commands do not have. Every notebook attempted counts toward the count. `scripts/loop.sh` applies the same rules in T0.
 
@@ -48,7 +50,7 @@ next.py ──> stub ──> builder ──> validate.py ──> reviewer ──
 
 **D-9.** No Stop hook. The skill already runs the validator before the reviewer, and a second route to the same gate is process weight.
 
-**Human acceptance.** A BLOCKED or BUILT notebook may be edited by hand. `/skeptic <path>`, typed by a person, with a PASS verdict and validate.py passing makes it ACCEPTED: status `"accepted"`, a ledger row with verdict ACCEPTED and `by=human` (`ledger.py add` refuses ACCEPTED without `--by human`), `scripts/little_book.py`, and a commit `nb(<id>): <title> — ACCEPTED by human, skeptic PASS`. Only the /skeptic skill sets it. Accepted counts as built for validate.py (`--built-only`), the Little Book and G12, and `next.py` never selects it; the ledger counts it apart from BUILT so that pass^1 and pass@3 measure the agents, not the hand-fix.
+**Human acceptance.** A BLOCKED or BUILT notebook may be edited by hand. `/skeptic <path>`, typed by a person, with a PASS verdict and validate.py passing makes it ACCEPTED: the review cell is removed, status `"accepted"`, a ledger row with verdict ACCEPTED, `findings_standing: 0` and `by=human` (`ledger.py add` refuses ACCEPTED without `--by human`), `scripts/little_book.py`, and a commit `nb(<id>): <title> — ACCEPTED by human, skeptic PASS`. A REVISE on a built notebook replaces its review cell with the new findings and leaves it built. Only the /skeptic skill does either. Accepted counts as built for validate.py (`--built-only`), the Little Book and G12, and `next.py` never selects it; the ledger counts it apart from BUILT so that pass^1 and pass@3 measure the agents, not the hand-fix.
 
 ## 3. Three configurations, tried in order
 
@@ -126,6 +128,7 @@ H1, H11 and H12 are automated. H2–H4 are the first evening's work; H5–H8 the
 ```
 scripts/contract.py          the seven parts and their cell tags; read by scaffold.py and validate.py
 scripts/execute.py           runs a notebook in place with nbclient and prints every output
+scripts/review.py            writes, replaces or clears a notebook's review cell — its reviewer's standing findings
 scripts/next.py              next stub in build order; --module; teach-back flag
 scripts/loop.sh              T0 loop
 scripts/ledger.py            ledger.jsonl and LEDGER.md

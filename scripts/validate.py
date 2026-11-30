@@ -27,9 +27,11 @@ Live gates:
   G14   experiment headings are the manifest's pre-registered list; extras say (exploratory) (Box 1976)
   G15   every number in the markdown, or typed into a figure title, appears in a code cell's saved output at the
         digits shown; the 🔬 paragraph, title metadata, experiment headings, references and years are exempt
+  G16   a `review` cell — the reviewer's standing findings — if present, is the last cell and holds more than its heading
   HC-12 exactly one code cell is marked # CENTRAL — the figure LITTLE_BOOK.md carries
 Warnings (never fail): W1 figure titles that describe rather than state a finding (Knaflic) · W2 markdown outside the
 explainer over 1,500 words.
+The review cell is the reviewer's words, not the notebook's: G2's ordering, G4, G13, G14, G15 and W2 do not read it.
 Retired with the seven-part contract: G6 failure-modes heading, G7 RFI block, G9 connections, G10 takeaways, and the
 old G2 learning objectives.
 
@@ -61,7 +63,8 @@ ORDER = {t: i for i, t in enumerate(C.TAGS)}
 
 
 def md_text(nb) -> str:
-    return "\n".join(c.source for c in nb.cells if c.cell_type == "markdown")
+    """The notebook's own markdown: every markdown cell except the reviewer's `review` cell."""
+    return "\n".join(c.source for c in nb.cells if c.cell_type == "markdown" and C.part(c) != C.REVIEW)
 
 
 def code_text(nb) -> str:
@@ -161,7 +164,7 @@ def output_text(cell) -> str:
 def claimable(cell) -> str:
     """The part of a markdown cell whose numbers must trace to an output."""
     tag, s = C.part(cell), cell.source
-    if tag == "references":
+    if tag in ("references", C.REVIEW):
         return ""
     if tag == "hook":  # the title block is metadata; the question after it is checked
         s = s.split("**Dataset**", 1)[-1].split("\n", 1)[-1] if "**Dataset**" in s else ""
@@ -209,10 +212,12 @@ def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, 
 
     # G2 seven parts, tagged, in order, filled
     untagged = [i for i, t in enumerate(tags) if t is None]
-    late = next((i for i in range(1, len(tags)) if tags[i] and tags[i - 1] and ORDER[tags[i]] < ORDER[tags[i - 1]]), None)
+    seq = [(i, t) for i, t in enumerate(tags) if t and t != C.REVIEW]  # G16 places the review cell
+    late = next((seq[k][0] for k in range(1, len(seq)) if ORDER[seq[k][1]] < ORDER[seq[k - 1][1]]), None)
+    before = {seq[k][0]: seq[k - 1][1] for k in range(1, len(seq))}
     missing = [p for p in C.PARTS if p not in tags]
     stubby = [i for i, c in enumerate(nb.cells) if any(p in c.source for p in C.PLACEHOLDERS)]
-    why = (f"untagged cells {untagged[:6]}" if untagged else f"cell {late} '{tags[late]}' after '{tags[late - 1]}'" if late is not None
+    why = (f"untagged cells {untagged[:6]}" if untagged else f"cell {late} '{tags[late]}' after '{before[late]}'" if late is not None
            else f"missing parts {missing}" if missing else f"stub placeholder left in cells {stubby[:6]}" if stubby
            else "seven parts in order")
     out.append(("G2", not (untagged or late is not None or missing or stubby), why))
@@ -224,7 +229,8 @@ def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, 
     # G4 registers once, in the explainer only
     expl = [c for c in nb.cells if c.cell_type == "markdown" and C.part(c) == "explainer"]
     counts = [sum(c.source.count(m) for c in expl) for m in MARKERS]
-    stray = [i for i, c in enumerate(nb.cells) if c.cell_type == "markdown" and C.part(c) != "explainer" and any(m in c.source for m in MARKERS)]
+    stray = [i for i, c in enumerate(nb.cells) if c.cell_type == "markdown" and C.part(c) not in ("explainer", C.REVIEW)
+             and any(m in c.source for m in MARKERS)]
     why = ("no explainer cell" if not expl else f"{len(expl)} explainer cells" if len(expl) > 1
            else f"explainer has {dict(zip(C.REGISTERS, counts))}, not one of each" if counts != [1, 1, 1]
            else f"register marker outside the explainer in cells {stray[:6]}" if stray else "three registers, once, in the explainer")
@@ -284,6 +290,15 @@ def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, 
         f"{k}: {', '.join(v[:6])}" for k, v in list(miss.items())[:6])
     out.append(("G15", not miss, why))
 
+    # G16 the reviewer's standing findings, if any, close the notebook
+    rev = [i for i, c in enumerate(nb.cells) if C.part(c) == C.REVIEW]
+    body = [nb.cells[i].source.replace(C.REVIEW_HEADING, "").strip() for i in rev]
+    standing = sum(len(re.findall(r"^\s*F\d+:", b, re.M)) for b in body)
+    why = ("no review cell" if not rev else f"review cell {[i for i in rev if i != len(nb.cells) - 1][0]} is not the last cell"
+           if any(i != len(nb.cells) - 1 for i in rev) else "review cell is empty" if not all(body)
+           else f"review cell last; {standing} finding(s) standing")
+    out.append(("G16", all(i == len(nb.cells) - 1 for i in rev) and all(body), why))
+
     # HC-12 exactly one code cell marked # CENTRAL
     n = sum(1 for c in nb.cells if c.cell_type == "code" and "# CENTRAL" in c.source)
     out.append(("HC-12", n == 1, f"{n} cell(s) marked # CENTRAL"))
@@ -294,7 +309,7 @@ def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, 
         out.append(("W1", True, f"warn: descriptive titles {desc[:2]}"))
 
     # W2 prose outside the explainer (warning only)
-    words = sum(len(c.source.split()) for c in nb.cells if c.cell_type == "markdown" and C.part(c) != "explainer")
+    words = sum(len(c.source.split()) for c in nb.cells if c.cell_type == "markdown" and C.part(c) not in ("explainer", C.REVIEW))
     if words > 1500:
         out.append(("W2", True, f"warn: {words:,} words of markdown outside the explainer (over 1,500)"))
     return out

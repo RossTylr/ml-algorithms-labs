@@ -29,6 +29,8 @@ Seven parts, in the same order every time.
 6. **Clinical reading** — the results, what a clinician would do differently, what they must not conclude, and the reminder that the result is retrospective and synthetic and the bar for practice is prospective.
 7. **References.**
 
+Every notebook ends with its reviewer's standing findings: whatever the review still finds after one revision round is the last cell, verbatim and dated.
+
 The code comes first and is run top to bottom; the prose is written from what it printed. Every number in the prose is one an output shows, at the digits shown, and the validator checks it. The from-scratch maths lives in `shared/methods`, tested against values worked out by hand, so a notebook calls it rather than re-deriving it.
 
 Where a notebook recreates a known study it says so, as "in the spirit of", on synthetic data, with no claim to the paper's figures.

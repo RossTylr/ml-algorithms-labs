@@ -45,6 +45,7 @@ gates:
   G13: "Every ⛔ Abstention names the experiment and gives a specific reason"
   G14: "Experiment headings are the manifest's pre-registered list; extras say (exploratory)"
   G15: "Every number in the markdown or typed into a figure title appears in a code cell's saved output at the digits shown (🔬 notation and years exempt)"
+  G16: "A `review` cell — the reviewer's standing findings — if present, is the last cell and not empty"
   HC-12: "Exactly one code cell is marked # CENTRAL"
 
 datasets:

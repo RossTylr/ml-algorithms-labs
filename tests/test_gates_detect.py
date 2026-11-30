@@ -13,12 +13,13 @@ from nbformat.v4 import new_markdown_cell, new_output
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import contract as C  # noqa: E402
+import review  # noqa: E402
 import scaffold  # noqa: E402
 import validate  # noqa: E402
 
 MAN = yaml.safe_load(open(os.path.join(ROOT, "curriculum", "curriculum.yaml")))
 BUILT = os.path.join(ROOT, "00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb")
-LIVE = {"G1", "G2", "G3", "G4", "G5", "G8", "G11", "G12", "G13", "G14", "G15", "HC-12"}
+LIVE = {"G1", "G2", "G3", "G4", "G5", "G8", "G11", "G12", "G13", "G14", "G15", "G16", "HC-12"}
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
 
@@ -106,6 +107,20 @@ def _before_failure(nb, cell, tag="experiment"):
     nb.cells.insert(nb.cells.index(_tag(nb, "failure")), cell)
 
 
+FINDINGS = ("VERDICT: REVISE\nF1: 🔬 — cell 2 — the 🗣️ claim is false because the run shows 0.5428 — evidence\n"
+            "F2: FIGURES — cell 4 — title picks one pair — D2–H3 0.82\nU1: TRUTH — Unknown — needs an oracle\nATTEMPTS: 1")
+
+
+def _review_before_references(nb):
+    review.set_review(nb, review.standing(FINDINGS), "2026-11-30")
+    nb.cells.insert(nb.cells.index(_tag(nb, "references")), nb.cells.pop())
+
+
+def _empty_review(nb):
+    review.set_review(nb, review.standing(FINDINGS), "2026-11-30")
+    nb.cells[-1].source = C.REVIEW_HEADING + "\n\n"
+
+
 def _swap_failure_and_clinical(nb):
     clin = _tag(nb, "clinical"); nb.cells.remove(clin)
     nb.cells.insert(nb.cells.index(_tag(nb, "failure")), clin)
@@ -131,6 +146,8 @@ DEFECTS = {
     "G14 unregistered experiment heading": ("G14", lambda nb: _before_failure(nb, new_markdown_cell("### Experiment 4 — a bonus sweep nobody registered"))),
     "G15 a number no output shows": ("G15", lambda nb: _edit(_md(nb, FILLED["result"]), "0.5", "0.73")),
     "G15 a number typed into a figure title": ("G15", lambda nb: _edit(_code(nb, "Experiment 3"), "fig, ax = plt.subplots()", "fig, ax = plt.subplots()\nax.set_title('Sensitivity reaches 0.91')")),
+    "G16 review cell not last": ("G16", _review_before_references),
+    "G16 review cell empty": ("G16", _empty_review),
     "HC-12 two cells marked CENTRAL": ("HC-12", lambda nb: setattr(_code(nb, "Experiment 2"), "source", "# CENTRAL\n" + _code(nb, "Experiment 2").source)),
     "HC-12 no cell marked CENTRAL": ("HC-12", lambda nb: _edit(_code(nb, "# CENTRAL"), "# CENTRAL\n", "")),
 }
@@ -175,6 +192,14 @@ def test_g15_matches_digits_shown_not_rounded(minimal):
     nb, path = _inject(minimal, change)
     ok, why = _gates(nb, path)["G15"]
     assert not ok and "0.951" in why and "0.95," not in why and "1400" not in why, why
+
+
+def test_review_cell_is_the_reviewers_words_not_the_notebooks(minimal):
+    """A review cell quotes register markers, numbers no output shows and causes: G4, G15 and W2 do not read it."""
+    nb, path = _inject(minimal, lambda nb: review.set_review(nb, review.standing(FINDINGS), "2026-11-30"))
+    assert _failing(nb, path) == set(), _gates(nb, path)
+    assert _gates(nb, path)["G16"][1] == "review cell last; 2 finding(s) standing"
+    assert "U1" not in nb.cells[-1].source and C.part(nb.cells[-1]) == C.REVIEW
 
 
 def test_built_00_01_01_passes_every_gate():

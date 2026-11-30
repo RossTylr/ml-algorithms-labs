@@ -11,12 +11,16 @@ scaffold.py writes stubs from these names; validate.py gates against them. One p
     clinical    one markdown cell: Results · what a clinician would do differently · what they must not conclude ·
                 retrospective and synthetic
     references  one markdown cell from refs:
+    review      (optional, never the builder's) the reviewer's standing findings, verbatim and dated, appended by the
+                loop after the last review round; always the last cell (G16). Written by scripts/review.py.
 """
 from __future__ import annotations
 
 PARTS = ("hook", "explainer", "by-hand", "experiment", "failure", "clinical", "references")
 SETUP = "setup"
-TAGS = (PARTS[0], SETUP) + PARTS[1:]  # every tag a cell may carry, in notebook order
+REVIEW = "review"
+REVIEW_HEADING = "## Reviewer's findings"
+TAGS = (PARTS[0], SETUP) + PARTS[1:] + (REVIEW,)  # every tag a cell may carry, in notebook order
 
 REGISTERS = ("🗣️", "💻", "🔬")
 CLINICAL_HEADINGS = ("Results", "What a clinician would do differently", "What they must not conclude",

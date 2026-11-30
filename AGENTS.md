@@ -27,6 +27,7 @@ Every cell is tagged in its metadata with the part it belongs to (`scripts/contr
 | failure | 1 code + 1 markdown | where the method breaks on this generator |
 | clinical | 1 markdown | Results · What a clinician would do differently · What they must not conclude · Retrospective and synthetic |
 | references | 1 markdown | from `refs:` |
+| (review) | 1 markdown, written by the loop, never the builder | the reviewer's findings still standing after one revision round, verbatim and dated (`scripts/review.py`) |
 
 The maths lives in `shared/methods/` (tested against hand-derived values); a notebook calls it. The quiz is a separate file.
 
@@ -36,12 +37,12 @@ The maths lives in `shared/methods/` (tested against hand-derived values); a not
 2. open the next stub in build order           # python scripts/next.py; Tier 1 first (00–06, 29)
 3. code every cell, then python scripts/execute.py <path>; read every output
 4. write the prose from the outputs only
-5. python scripts/validate.py <path>           # G1–G15 and HC-12; G12 and G15 always run
-6. commit when PASS                             # message: "nb(04.01.01): built — PASS G1–G15, skeptic PASS"
+5. python scripts/validate.py <path>           # G1–G16 and HC-12; G12 and G15 always run
+6. commit when the gates pass                   # message: "nb(04.01.01): built — 2 reviewer findings standing"
 ```
 A notebook with `metadata.ml_mastery.status == "stub"` is unbuilt.
-Status follows the verdict: the builder leaves `status: "stub"`; the loop sets `"built"` on BUILT and `"blocked"` on BLOCKED; only a human `/skeptic` PASS after a hand edit sets `"accepted"`, which counts as built but is tallied apart in the ledger.
-Live gates: G1 title · G2 seven parts tagged, in order, filled · G3 setup · G4 registers once, in the explainer · G5 figures rendered · G8 the clinical cell's four headings · G11 imports · G12 saved output from one run · G13 abstention · G14 pre-registration · G15 every number traced to an output · HC-12 exactly one `# CENTRAL`. Warnings W1 (descriptive titles) and W2 (over 1,500 words outside the explainer).
+Status follows the verdict: the builder leaves `status: "stub"`; the loop sets `"built"` when every gate passes (the reviewer's remaining findings travel in the review cell) and `"blocked"` when a gate still fails after two builder attempts; only a human `/skeptic` PASS after a hand edit sets `"accepted"`, which counts as built but is tallied apart in the ledger.
+Live gates: G1 title · G2 seven parts tagged, in order, filled · G3 setup · G4 registers once, in the explainer · G5 figures rendered · G8 the clinical cell's four headings · G11 imports · G12 saved output from one run · G13 abstention · G14 pre-registration · G15 every number traced to an output · G16 the review cell, if any, last and not empty · HC-12 exactly one `# CENTRAL`. Warnings W1 (descriptive titles) and W2 (over 1,500 words outside the explainer).
 
 ## Working on a notebook
 1. **Orient.** Read the hook cell (band, goal) and the experiments (`metadata.ml_mastery.experiments`). State them in one line before anything else.
@@ -91,7 +92,8 @@ curriculum/MERGES.md         what was merged and cut on 30 Nov 26, and why the c
 scripts/contract.py          the seven parts, their tags, the clinical headings, the stub placeholders
 scripts/scaffold.py          manifest → tree + seven-part stubs + READMEs + INDEX.md
 scripts/execute.py           run a notebook in place with nbclient; print every output; save figures
-scripts/validate.py          gates G1–G15, HC-12 (+W1, W2 warnings)
+scripts/validate.py          gates G1–G16, HC-12 (+W1, W2 warnings)
+scripts/review.py            writes or replaces a notebook's review cell
 scripts/next.py              next stub in build order; teach-back on the jagged edge
 scripts/ledger.py            ledger.jsonl → LEDGER.md; digest recurrence report
 scripts/little_book.py       built 🗣️ paragraphs + # CENTRAL figures → LITTLE_BOOK.md

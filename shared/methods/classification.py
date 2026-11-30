@@ -1,0 +1,203 @@
+"""shared.methods.classification — logistic regression, nearest neighbours, trees, naive Bayes and the perceptron
+from scratch (module 05). Labels are 0/1; coefficient vectors put the intercept first."""
+from __future__ import annotations
+
+import numpy as np
+
+__all__ = ["sigmoid", "log_loss", "logistic_fit", "logistic_predict_proba", "knn_predict", "gini", "best_split",
+           "gaussian_nb_fit", "gaussian_nb_predict_proba", "perceptron"]
+
+
+def _X(X) -> np.ndarray:
+    X = np.asarray(X, float)
+    return X[:, None] if X.ndim == 1 else X
+
+
+def _A(X) -> np.ndarray:
+    X = _X(X)
+    return np.column_stack([np.ones(len(X)), X])
+
+
+def sigmoid(z):
+    """Squash any score into a probability between 0 and 1.
+
+    🗣️ Plain: turns a risk score that can run from very negative to very positive into a chance between 0 and 1; a
+    score of 0 means even odds.
+    💻 Developer: 1/(1 + e^−z), computed without overflow for large |z|; vectorised.
+    🔬 Technical: σ(z) = 1/(1 + e^−z), the inverse of the log-odds; σ′ = σ(1 − σ).
+
+    Hand-derived: sigmoid(0) = 0.5; sigmoid(ln 3) = 3/4 = 0.75.
+    """
+    z = np.asarray(z, float)
+    out = np.empty_like(z)
+    pos = z >= 0
+    out[pos] = 1 / (1 + np.exp(-z[pos]))
+    ez = np.exp(z[~pos])
+    out[~pos] = ez / (1 + ez)
+    return out if out.ndim else float(out)
+
+
+def log_loss(y, p, eps: float = 1e-15) -> float:
+    """Average surprise of the true labels under the predicted probabilities (cross-entropy, natural log).
+
+    🗣️ Plain: punishes a confident wrong answer far more than a hesitant one.
+    💻 Developer: −mean(y log p + (1 − y) log(1 − p)), p clipped to [eps, 1 − eps]; O(n).
+    🔬 Technical: the negative Bernoulli log-likelihood per observation; minimised in expectation by the true probability.
+
+    Hand-derived: log_loss([1, 0], [0.5, 0.5]) = ln 2 = 0.69314718.
+    """
+    y, p = np.asarray(y, float), np.clip(np.asarray(p, float), eps, 1 - eps)
+    return float(-(y * np.log(p) + (1 - y) * np.log(1 - p)).mean())
+
+
+def logistic_fit(X, y, lr: float = 0.5, n_iter: int = 20000, l2: float = 0.0) -> np.ndarray:
+    """Logistic regression by gradient descent on the log loss, with an optional L2 penalty on the slopes.
+
+    🗣️ Plain: find the weights for each test so that the predicted chance of disease matches who actually had it.
+    💻 Developer: β ← β − lr · (Aᵀ(σ(Aβ) − y)/n + l2·[0, β₁…]); O(n·d) per step. With perfectly separated classes and
+    l2 = 0 the slopes grow without limit.
+    🔬 Technical: maximises Σ yᵢ log σ(aᵢᵀβ) + (1 − yᵢ) log(1 − σ(aᵢᵀβ)) − (l2/2)‖β₁…‖²; convex, so the optimum is
+    global; no finite maximiser under separation when l2 = 0.
+
+    Hand-derived: x = [0,0,0,0,1,1,1,1], y = [0,0,0,1,0,1,1,1]: the rate is 1/4 at x = 0 and 3/4 at x = 1, so
+    β = [logit ¼, logit ¾ − logit ¼] = [−ln 3, 2 ln 3] = [−1.09861229, 2.19722458].
+    """
+    A, y = _A(X), np.asarray(y, float)
+    beta = np.zeros(A.shape[1])
+    pen = np.r_[0.0, np.ones(A.shape[1] - 1)]
+    for _ in range(n_iter):
+        beta -= lr * (A.T @ (sigmoid(A @ beta) - y) / len(y) + l2 * pen * beta)
+    return beta
+
+
+def logistic_predict_proba(X, beta) -> np.ndarray:
+    """Predicted probability of the positive class.
+
+    🗣️ Plain: the model's chance of disease for each patient.
+    💻 Developer: sigmoid([1 | X] @ beta); O(n·d).
+    🔬 Technical: P̂(y = 1 | x) = σ(β₀ + xᵀβ).
+
+    Hand-derived: logistic_predict_proba([1], [0, ln 3]) = [0.75].
+    """
+    return np.atleast_1d(sigmoid(_A(X) @ np.asarray(beta, float)))
+
+
+def knn_predict(X_train, y_train, X_test, k: int) -> np.ndarray:
+    """k-nearest-neighbour vote, Euclidean distance; ties go to the smaller label.
+
+    🗣️ Plain: label a new patient the way most of the k most similar past patients were labelled.
+    💻 Developer: all pairwise distances, argsort, majority of the first k; O(n_test·n_train·d) time and memory. Scale
+    the features first: unscaled, the test with the largest units decides who is "near".
+    🔬 Technical: ŷ(x) = argmax_c Σ_{i ∈ N_k(x)} 1[yᵢ = c]; consistent as n → ∞ with k → ∞, k/n → 0; degrades in high
+    dimension as distances concentrate.
+
+    Hand-derived: train x = [0, 1, 10], y = [0, 0, 1]: query 2 with k = 1 → 0; query 8 with k = 1 → 1; with k = 3 → 0.
+    """
+    Xtr, Xte, ytr = _X(X_train), _X(X_test), np.asarray(y_train)
+    d = np.sqrt(((Xte[:, None, :] - Xtr[None, :, :]) ** 2).sum(-1))
+    nn = np.argsort(d, axis=1, kind="mergesort")[:, :k]
+    labels = np.unique(ytr)
+    votes = np.stack([(ytr[nn] == c).sum(1) for c in labels], axis=1)
+    return labels[votes.argmax(1)]
+
+
+def gini(y) -> float:
+    """Gini impurity of a group of labels: the chance two patients drawn at random disagree.
+
+    🗣️ Plain: 0 for a group that is all one diagnosis; highest when diagnoses are evenly mixed.
+    💻 Developer: 1 − Σ p_c²; O(n).
+    🔬 Technical: G = 1 − Σ_c p_c², maximal at 1 − 1/C for C equally likely classes.
+
+    Hand-derived: gini([0, 0, 1, 1]) = 1 − (¼ + ¼) = 0.5; gini([1, 1]) = 0.
+    """
+    _, counts = np.unique(np.asarray(y), return_counts=True)
+    p = counts / counts.sum()
+    return float(1 - (p ** 2).sum())
+
+
+def best_split(x, y) -> tuple[float, float]:
+    """The threshold on one feature that leaves the two sides purest (lowest weighted Gini).
+
+    🗣️ Plain: the single cut-off on one test that best separates the diagnoses — the first question of a decision tree.
+    💻 Developer: try the midpoint between each pair of adjacent distinct values; return (threshold, weighted Gini);
+    O(n²) as written (O(n log n) with running counts).
+    🔬 Technical: argmin_t (n_L/n) G(L_t) + (n_R/n) G(R_t), L_t = {x ≤ t}; greedy, so a tree built from it need not be
+    the best tree.
+
+    Hand-derived: best_split([1, 2, 3, 4], [0, 0, 1, 1]) = (2.5, 0.0).
+    """
+    x, y = np.asarray(x, float), np.asarray(y)
+    vals = np.unique(x)
+    best = (float("nan"), float("inf"))
+    for t in (vals[:-1] + vals[1:]) / 2:
+        left, right = y[x <= t], y[x > t]
+        g = (len(left) * gini(left) + len(right) * gini(right)) / len(y)
+        if g < best[1]:
+            best = (float(t), float(g))
+    return best
+
+
+def gaussian_nb_fit(X, y, var_floor: float = 1e-9) -> dict:
+    """Naive Bayes with a Normal distribution per feature per class.
+
+    🗣️ Plain: learn, for each diagnosis, the typical value and spread of each test, as if the tests had nothing to do
+    with each other.
+    💻 Developer: returns {"classes", "priors", "means", "vars"}; variances use ddof=0 and are floored at var_floor;
+    O(n·d).
+    🔬 Technical: models p(x | c) = Πⱼ N(xⱼ; μ_cj, σ²_cj) — conditional independence of features given the class,
+    rarely true, often harmless for ranking and harmful for calibration.
+
+    Hand-derived: X = [0, 2, 4, 6], y = [0, 0, 1, 1] → means [[1], [5]], vars [[1], [1]], priors [0.5, 0.5].
+    """
+    X, y = _X(X), np.asarray(y)
+    classes = np.unique(y)
+    return {
+        "classes": classes,
+        "priors": np.array([np.mean(y == c) for c in classes]),
+        "means": np.array([X[y == c].mean(0) for c in classes]),
+        "vars": np.array([X[y == c].var(0) for c in classes]) + var_floor,
+    }
+
+
+def gaussian_nb_predict_proba(model: dict, X) -> np.ndarray:
+    """Class probabilities from a fitted Gaussian naive Bayes model.
+
+    🗣️ Plain: for a new patient, how well each diagnosis's typical test values fit, weighted by how common it is.
+    💻 Developer: log prior + Σ log N(x; μ, σ²) per class, then a stable softmax; O(n·d·C).
+    🔬 Technical: P(c | x) ∝ P(c) Πⱼ N(xⱼ; μ_cj, σ²_cj).
+
+    Hand-derived: with the model from X = [0, 2, 4, 6], y = [0, 0, 1, 1], the midpoint x = 3 → [0.5, 0.5].
+    """
+    X = _X(X)
+    m, v = model["means"], model["vars"]
+    ll = -0.5 * (np.log(2 * np.pi * v)[None] + (X[:, None, :] - m[None]) ** 2 / v[None]).sum(-1) + np.log(model["priors"])
+    ll -= ll.max(1, keepdims=True)
+    p = np.exp(ll)
+    return p / p.sum(1, keepdims=True)
+
+
+def perceptron(X, y, n_epochs: int = 100, lr: float = 1.0) -> tuple[np.ndarray, list[int]]:
+    """Rosenblatt's perceptron: update the weights only on mistakes.
+
+    🗣️ Plain: go through the patients one at a time; whenever the rule gets one wrong, tilt the dividing line towards
+    getting that patient right.
+    💻 Developer: labels 0/1 mapped to ±1; for each patient, if y·(aᵀβ) ≤ 0 then β ← β + lr·y·a; stops after an epoch
+    with no mistakes; returns (beta, mistakes per epoch); O(n·d) per epoch.
+    🔬 Technical: on linearly separable data with margin γ and radius R it makes at most (R/γ)² mistakes (Novikoff);
+    on non-separable data (XOR) it never settles.
+
+    Hand-derived: on AND over {0,1}² (separable), it reaches an epoch with zero mistakes and predicts [0, 0, 0, 1].
+    """
+    A, s = _A(X), np.where(np.asarray(y) > 0, 1.0, -1.0)
+    beta = np.zeros(A.shape[1])
+    mistakes = []
+    for _ in range(n_epochs):
+        m = 0
+        for a, t in zip(A, s):
+            if t * (a @ beta) <= 0:
+                beta += lr * t * a
+                m += 1
+        mistakes.append(m)
+        if m == 0:
+            break
+    return beta, mistakes

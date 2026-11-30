@@ -1,0 +1,14 @@
+"""shared.methods — the from-scratch implementations the notebooks demonstrate, one module per Tier-1 method family.
+
+A notebook's by-hand and experiment cells call these, so the maths lives here once, with a test, and not in a notebook.
+Every public function carries the three registers in its docstring (🗣️ Plain · 💻 Developer · 🔬 Technical) and a
+"Hand-derived:" example that tests/test_methods.py asserts. A builder may add a function when a notebook needs one,
+with its docstring and its test, in the same commit.
+
+    from shared.methods import linalg, probability, statistics, regression, classification, ensembles, evaluation
+    linalg.cosine_similarity([1, 0], [1, 1])      # 0.7071…
+"""
+from . import classification, ensembles, evaluation, linalg, probability, regression, statistics
+
+__all__ = ["linalg", "probability", "statistics", "regression", "classification", "ensembles", "evaluation"]
+FAMILIES = tuple(__all__)

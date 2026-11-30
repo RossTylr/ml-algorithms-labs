@@ -1,0 +1,335 @@
+"""shared.methods — one test per public function, each asserting the "Hand-derived:" expectation its docstring states.
+test_every_public_function_is_documented_and_tested keeps it that way: a function added to a module's __all__ without
+the three registers, a hand-derived line, or a test_<family>_<function> here fails the suite."""
+import inspect
+import math
+import os
+import sys
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import shared.methods as M  # noqa: E402
+from shared.methods import classification as cl  # noqa: E402
+from shared.methods import ensembles as en  # noqa: E402
+from shared.methods import evaluation as ev  # noqa: E402
+from shared.methods import linalg as la  # noqa: E402
+from shared.methods import probability as pr  # noqa: E402
+from shared.methods import regression as rg  # noqa: E402
+from shared.methods import statistics as st  # noqa: E402
+
+approx = pytest.approx
+LN3 = math.log(3)
+
+
+@pytest.mark.parametrize("family", M.FAMILIES)
+def test_every_public_function_is_documented_and_tested(family):
+    mod = getattr(M, family)
+    tests = {n for n in globals() if n.startswith("test_")}
+    for name in mod.__all__:
+        doc = inspect.getdoc(getattr(mod, name)) or ""
+        for marker in ("🗣️ Plain:", "💻 Developer:", "🔬 Technical:", "Hand-derived:"):
+            assert marker in doc, f"{family}.{name} docstring lacks {marker!r}"
+        assert f"test_{family}_{name}" in tests, f"no test_{family}_{name} in tests/test_methods.py"
+
+
+# ── linalg ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_linalg_dot():
+    assert la.dot([1, 2, 3], [4, 5, 6]) == 32
+
+
+def test_linalg_norm():
+    assert la.norm([3, 4]) == 5
+
+
+def test_linalg_cosine_similarity():
+    assert la.cosine_similarity([1, 0], [1, 1]) == approx(1 / math.sqrt(2))
+    with pytest.raises(ValueError):
+        la.cosine_similarity([0, 0], [1, 1])
+
+
+def test_linalg_matmul():
+    assert la.matmul([[1, 2], [3, 4]], [[5, 6], [7, 8]]).tolist() == [[19, 22], [43, 50]]
+
+
+def test_linalg_rank():
+    assert la.rank([[1, 2], [2, 4]]) == 1 and la.rank(np.eye(3)) == 3
+
+
+def test_linalg_power_iteration():
+    lam, v = la.power_iteration([[2, 0], [0, 1]])
+    assert lam == approx(2) and np.abs(v) == approx([1, 0], abs=1e-6)
+
+
+def test_linalg_eigh_jacobi():
+    vals, V = la.eigh_jacobi([[2, 1], [1, 2]])
+    assert vals == approx([3, 1])
+    assert np.abs(V[:, 0]) == approx([1 / math.sqrt(2)] * 2) and np.abs(V[:, 1]) == approx([1 / math.sqrt(2)] * 2)
+    assert V[0, 1] * V[1, 1] < 0  # the second direction is ±[1, −1]
+
+
+def test_linalg_svd_via_eigh():
+    U, s, Vt = la.svd_via_eigh([[3, 0], [0, 4]])
+    assert s == approx([4, 3]) and (U * s) @ Vt == approx(np.array([[3, 0], [0, 4]]))
+
+
+def test_linalg_low_rank():
+    assert la.low_rank([[4, 0], [0, 3]], 1) == approx(np.array([[4, 0], [0, 0]]), abs=1e-12)
+
+
+# ── probability ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_probability_posterior_positive():
+    assert pr.posterior_positive(0.01, 0.9, 0.95) == approx(0.009 / 0.0585)
+
+
+def test_probability_natural_frequencies():
+    assert pr.natural_frequencies(1000, 0.01, 0.9, 0.95) == approx({"tp": 9, "fn": 1, "fp": 49.5, "tn": 940.5})
+
+
+def test_probability_sequential_posterior():
+    assert pr.sequential_posterior(0.01, [1, 1], 0.9, 0.95) == approx([18 / 117, 324 / 423])
+
+
+def test_probability_binomial_pmf():
+    assert pr.binomial_pmf(2, 4, 0.5) == approx(0.375)
+
+
+def test_probability_poisson_pmf():
+    assert pr.poisson_pmf(0, 2) == approx(math.exp(-2))
+
+
+def test_probability_entropy():
+    assert pr.entropy([0.5, 0.5]) == approx(1) and pr.entropy([1, 0]) == 0
+
+
+def test_probability_kl_divergence():
+    assert pr.kl_divergence([0.5, 0.5], [0.25, 0.75]) == approx(0.5 + 0.5 * math.log2(2 / 3))
+
+
+def test_probability_mutual_information():
+    assert pr.mutual_information([[0.5, 0], [0, 0.5]]) == approx(1)
+    assert pr.mutual_information([[0.25, 0.25], [0.25, 0.25]]) == approx(0, abs=1e-12)
+
+
+def test_probability_mle_bernoulli():
+    assert pr.mle_bernoulli([1, 0, 1, 1]) == 0.75
+
+
+def test_probability_map_bernoulli():
+    assert pr.map_bernoulli([1, 0, 1, 1], 2, 2) == approx(4 / 6)
+
+
+# ── statistics ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_statistics_mean():
+    assert st.mean([1, 2, 3, 4]) == 2.5
+
+
+def test_statistics_variance():
+    assert st.variance([1, 2, 3, 4]) == approx(5 / 3) and st.variance([1, 2, 3, 4], ddof=0) == 1.25
+
+
+def test_statistics_standardise():
+    assert st.standardise([[1], [3]]).tolist() == [[-1], [1]]
+
+
+def test_statistics_welch_t():
+    t, df = st.welch_t([1, 2, 3], [4, 5, 6])
+    assert t == approx(-3 / math.sqrt(2 / 3)) and df == approx(4)
+
+
+def test_statistics_permutation_test():
+    assert st.permutation_test([1, 2], [3, 4]) == approx(1 / 3)
+
+
+def test_statistics_bootstrap_ci():
+    assert st.bootstrap_ci([5, 5, 5, 5]) == (5, 5)
+
+
+def test_statistics_cohens_d():
+    assert st.cohens_d([1, 2, 3], [3, 4, 5]) == approx(-2)
+
+
+def test_statistics_pearson_r():
+    assert st.pearson_r([1, 2, 3], [2, 4, 6]) == approx(1) and st.pearson_r([1, 2, 3], [3, 2, 1]) == approx(-1)
+
+
+def test_statistics_spearman_rho():
+    assert st.spearman_rho([1, 2, 3, 4], [1, 4, 9, 16]) == approx(1)
+
+
+# ── regression ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_regression_add_intercept():
+    assert rg.add_intercept([[2], [3]]).tolist() == [[1, 2], [1, 3]]
+
+
+def test_regression_ols_fit():
+    assert rg.ols_fit([0, 1, 2], [1, 3, 5]) == approx([1, 2])
+
+
+def test_regression_ols_gd():
+    assert rg.ols_gd([0, 1, 2], [1, 3, 5]) == approx([1, 2], abs=1e-6)
+
+
+def test_regression_predict():
+    assert rg.predict([3], [1, 2]).tolist() == [7]
+
+
+def test_regression_r_squared():
+    assert rg.r_squared([1, 2, 3], [1, 2, 3]) == 1 and rg.r_squared([1, 2, 3], [2, 2, 2]) == 0
+
+
+def test_regression_ridge_fit():
+    assert rg.ridge_fit([-1, 1], [-1, 1], alpha=2) == approx([0, 0.5])
+
+
+def test_regression_soft_threshold():
+    assert (rg.soft_threshold(3, 1), rg.soft_threshold(-3, 1), rg.soft_threshold(0.5, 1)) == (2, -2, 0)
+
+
+def test_regression_lasso_cd():
+    assert rg.lasso_cd([-1, 1], [-2, 2], alpha=0.5) == approx([0, 1.5])
+    assert rg.lasso_cd([-1, 1], [-2, 2], alpha=3) == approx([0, 0])
+
+
+def test_regression_vif():
+    assert rg.vif(np.column_stack([[1, 2, 3, 4], [1, -1, -1, 1]])) == approx([1, 1])
+
+
+# ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
+def test_classification_sigmoid():
+    assert cl.sigmoid(0) == 0.5 and cl.sigmoid(LN3) == approx(0.75)
+
+
+def test_classification_log_loss():
+    assert cl.log_loss([1, 0], [0.5, 0.5]) == approx(math.log(2))
+
+
+def test_classification_logistic_fit():
+    beta = cl.logistic_fit([0, 0, 0, 0, 1, 1, 1, 1], [0, 0, 0, 1, 0, 1, 1, 1])
+    assert beta == approx([-LN3, 2 * LN3], abs=1e-4)
+
+
+def test_classification_logistic_predict_proba():
+    assert cl.logistic_predict_proba([1], [0, LN3]) == approx([0.75])
+
+
+def test_classification_knn_predict():
+    X, y = [0, 1, 10], [0, 0, 1]
+    assert cl.knn_predict(X, y, [2, 8], k=1).tolist() == [0, 1] and cl.knn_predict(X, y, [8], k=3).tolist() == [0]
+
+
+def test_classification_gini():
+    assert cl.gini([0, 0, 1, 1]) == 0.5 and cl.gini([1, 1]) == 0
+
+
+def test_classification_best_split():
+    assert cl.best_split([1, 2, 3, 4], [0, 0, 1, 1]) == (2.5, 0.0)
+
+
+def test_classification_gaussian_nb_fit():
+    m = cl.gaussian_nb_fit([0, 2, 4, 6], [0, 0, 1, 1])
+    assert m["means"] == approx(np.array([[1], [5]])) and m["vars"] == approx(np.array([[1], [1]])) and m["priors"] == approx([0.5, 0.5])
+
+
+def test_classification_gaussian_nb_predict_proba():
+    m = cl.gaussian_nb_fit([0, 2, 4, 6], [0, 0, 1, 1])
+    assert cl.gaussian_nb_predict_proba(m, [3]) == approx(np.array([[0.5, 0.5]]))
+
+
+def test_classification_perceptron():
+    X = [[0, 0], [0, 1], [1, 0], [1, 1]]
+    beta, mistakes = cl.perceptron(X, [0, 0, 0, 1])
+    assert mistakes[-1] == 0 and ((rg.add_intercept(X) @ beta) > 0).astype(int).tolist() == [0, 0, 0, 1]
+
+
+# ── ensembles ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_ensembles_bootstrap_sample():
+    idx = en.bootstrap_sample(10_000)
+    assert len(idx) == 10_000 and abs(len(np.unique(idx)) / 10_000 - (1 - math.exp(-1))) < 0.01
+
+
+def test_ensembles_majority_vote():
+    assert en.majority_vote([[1, 0, 1], [1, 1, 0], [0, 1, 1]]).tolist() == [1, 1, 1]
+
+
+def test_ensembles_soft_vote():
+    assert en.soft_vote([[0.9], [0.2], [0.4]]) == approx([0.5])
+
+
+def test_ensembles_fit_stump():
+    assert en.fit_stump([1, 2, 3, 4], [-1, -1, 1, 1]) == (0, 2.5, -1, 1)
+
+
+def test_ensembles_stump_predict():
+    assert en.stump_predict((0, 2.5, -1, 1), [1, 3]).tolist() == [-1, 1]
+
+
+def test_ensembles_adaboost_step():
+    alpha, w = en.adaboost_step([0.25] * 4, [1, 1, 1, -1], [1, 1, 1, 1])
+    assert alpha == approx(0.5 * LN3) and w == approx([1 / 6, 1 / 6, 1 / 6, 0.5])
+
+
+def test_ensembles_adaboost():
+    model = en.adaboost([1, 2, 3, 4], [0, 0, 1, 1])
+    assert en.adaboost_predict(model, [1, 2, 3, 4]).tolist() == [0, 0, 1, 1]
+
+
+def test_ensembles_adaboost_predict():
+    model = en.adaboost([1, 2, 3, 4], [0, 0, 1, 1])
+    assert en.adaboost_predict(model, [1.5, 3.5]).tolist() == [0, 1]
+
+
+def test_ensembles_gradient_boost():
+    model = en.gradient_boost([1, 2], [0, 2], n_rounds=1, lr=1)
+    assert model[0] == 1 and en.gradient_boost_predict(model, [1, 2]) == approx([0, 2])
+
+
+def test_ensembles_gradient_boost_predict():
+    assert en.gradient_boost_predict((1.0, []), [5]).tolist() == [1.0]
+
+
+# ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_evaluation_confusion():
+    assert ev.confusion([0, 0, 1, 1], [0, 1, 1, 0]) == (1, 1, 1, 1)
+
+
+def test_evaluation_diagnostic_metrics():
+    m = ev.diagnostic_metrics([1, 1, 1, 1, 0, 0, 0, 0, 0, 0], [1, 1, 1, 0, 1, 0, 0, 0, 0, 0])
+    assert m == approx({"sensitivity": 0.75, "specificity": 5 / 6, "ppv": 0.75, "npv": 5 / 6})
+
+
+def test_evaluation_predictive_values():
+    assert ev.predictive_values(0.9, 0.95, 0.01) == approx((0.009 / 0.0585, 0.9405 / 0.9415))
+
+
+def test_evaluation_roc_points():
+    fpr, tpr, _ = ev.roc_points([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8])
+    assert fpr.tolist() == [0, 0, 0.5, 0.5, 1] and tpr.tolist() == [0, 0.5, 0.5, 1, 1]
+
+
+def test_evaluation_auc_trapezoid():
+    assert ev.auc_trapezoid(*ev.roc_points([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8])[:2]) == approx(0.75)
+
+
+def test_evaluation_auc_rank():
+    assert ev.auc_rank([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8]) == approx(0.75)
+
+
+def test_evaluation_mcc():
+    assert ev.mcc(1, 1, 1, 1) == 0 and ev.mcc(5, 0, 0, 5) == 1
+
+
+def test_evaluation_cohens_kappa():
+    assert ev.cohens_kappa([1, 1, 0, 0], [1, 0, 0, 0]) == approx(0.5)
+
+
+def test_evaluation_brier_score():
+    assert ev.brier_score([1, 0], [0.8, 0.3]) == approx(0.065)
+
+
+def test_evaluation_kfold_indices():
+    folds = ev.kfold_indices(10, 5)
+    tests = [t for _, t in folds]
+    assert len(folds) == 5 and all(len(t) == 2 for t in tests) and sorted(np.concatenate(tests).tolist()) == list(range(10))
+    assert all(set(tr).isdisjoint(te) for tr, te in folds)

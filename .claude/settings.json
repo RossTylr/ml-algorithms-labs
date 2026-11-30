@@ -1,4 +1,9 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(python scripts/ledger.py clear-halt*)"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {

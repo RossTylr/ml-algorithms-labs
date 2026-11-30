@@ -44,7 +44,9 @@ def revise_topics() -> set[str]:
     last = {}
     for ln in LEDGER.read_text().splitlines():
         if ln.strip():
-            rec = json.loads(ln); last[rec["id"][:5]] = rec.get("skeptic", "")
+            rec = json.loads(ln)
+            if "id" in rec:  # a halt_cleared row is an event, not a notebook
+                last[rec["id"][:5]] = rec.get("skeptic", "")
     return {k for k, v in last.items() if v.startswith("REVISE")}
 
 

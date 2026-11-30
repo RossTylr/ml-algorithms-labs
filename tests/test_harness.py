@@ -32,9 +32,14 @@ def test_should_halt_on_the_last_two_rows_of_any_run(tmp_path):
     from ledger import should_halt
     path = tmp_path / "ledger.jsonl"
     def ledger(*verdicts):
-        path.write_text("".join(json.dumps({"id": f"00.01.{i:02d}", "verdict": v}) + "\n" for i, v in enumerate(verdicts)))
+        rows = [{"kind": v, "by": "human", "reason": "test"} if v == "halt_cleared" else {"id": f"00.01.{i:02d}", "verdict": v}
+                for i, v in enumerate(verdicts)]
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
         return path
     assert should_halt(ledger("BUILT", "BLOCKED", "BLOCKED"))
     assert not should_halt(ledger("BLOCKED", "BUILT", "BLOCKED"))
     assert not should_halt(ledger("BLOCKED"))
     assert not should_halt(tmp_path / "no_ledger.jsonl")
+    # clearing resets the window: only rows after the last halt_cleared count
+    assert not should_halt(ledger("BLOCKED", "BLOCKED", "halt_cleared", "BLOCKED"))
+    assert should_halt(ledger("BLOCKED", "halt_cleared", "BLOCKED", "BLOCKED"))

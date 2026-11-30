@@ -5,12 +5,14 @@
         --gates "G1..G11 pass" --skeptic PASS --tokens 91000 --seconds 540
     python scripts/ledger.py summary
     python scripts/ledger.py digest     # each named check, by distinct notebooks raised against (D-10); edits no file
+    python scripts/ledger.py clear-halt "<what you did>"   # a person, after reading learn/HALT; records, removes, commits
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +22,7 @@ LEDGER = ROOT / "ledger.jsonl"
 MD = ROOT / "LEDGER.md"
 DIGEST = ROOT / "learn" / "digest.md"
 HALT = ROOT / "learn" / "HALT"
+CLEARED = "halt_cleared"  # the one row kind that is an event, not a notebook
 # A finding names its check first: "F1: GOAL — …" from the reviewer, "- F1 GOAL …" in older entries. U-lines are not findings.
 FINDING = re.compile(r"\s*(?:[-*]\s+)?F\d+:?\s+(G-gate|[A-Z][A-Z0-9-]+|🔬|🗣)")
 # /build-next heads an entry with the id, /skeptic with the path; both name the same notebook.
@@ -32,18 +35,42 @@ def read_rows(path) -> list[dict]:
 
 
 def should_halt(path) -> bool:
-    """True when the last two rows of the ledger at `path` are BLOCKED, whichever runs wrote them."""
-    last = read_rows(path)[-2:]
-    return len(last) == 2 and all(r["verdict"] == "BLOCKED" for r in last)
+    """True when the last two rows of the ledger at `path` are BLOCKED, whichever runs wrote them. A halt_cleared row
+    resets the window: only rows after the last one count."""
+    rows = read_rows(path)
+    start = max((i + 1 for i, r in enumerate(rows) if r.get("kind") == CLEARED), default=0)
+    last = rows[start:][-2:]
+    return len(last) == 2 and all(r.get("verdict") == "BLOCKED" for r in last)
 
 
 def write_halt() -> None:
-    """learn/HALT names what stopped the build. /build-next and loop.sh will not start while it exists; only a person removes it."""
+    """learn/HALT names what stopped the build. /build-next and loop.sh will not start while it exists; only a person clears it."""
     ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
     lines = [f"HALT {ts} — the last two ledger rows are BLOCKED"]
     lines += [f"{r['id']} — gates {r['gates']} — skeptic {r['skeptic']} — {r['findings'] or 'no failure recorded'}" for r in read_rows(LEDGER)[-2:]]
-    lines.append("Fix or accept what this names, then: rm learn/HALT")
+    lines.append('Fix or accept what this names, then: python scripts/ledger.py clear-halt "<what you did>"')
     HALT.write_text("\n".join(lines) + "\n")
+
+
+def clear_halt(reason: str) -> None:
+    """A person has dealt with learn/HALT: record it as a ledger row, remove the file, and commit those alone."""
+    reason = reason.strip()
+    if not HALT.exists():
+        sys.exit("ledger: there is no learn/HALT to clear")
+    if not reason:
+        sys.exit('ledger: say what you did: python scripts/ledger.py clear-halt "<what you did>"')
+    rec = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": CLEARED, "by": "human", "reason": reason}
+    with LEDGER.open("a") as f:
+        f.write(json.dumps(rec) + "\n")
+    summary()
+    git = lambda *args: subprocess.run(["git", *args], cwd=ROOT, check=True)
+    tracked = subprocess.run(["git", "ls-files", "--error-unmatch", "learn/HALT"], cwd=ROOT, capture_output=True).returncode == 0
+    if tracked:
+        git("rm", "-q", "-f", "learn/HALT")
+    else:
+        HALT.unlink()  # written but never committed: nothing for git to remove
+    # these paths only, so nothing else that happens to be staged rides along under this subject
+    git("commit", "-q", "-m", f"halt cleared: {reason}", "--", "ledger.jsonl", "LEDGER.md", *(["learn/HALT"] if tracked else []))
 
 
 def add(a) -> None:
@@ -64,7 +91,9 @@ def add(a) -> None:
 
 
 def summary() -> list[str]:
-    recs = read_rows(LEDGER)
+    rows = read_rows(LEDGER)
+    cleared = [r for r in rows if r.get("kind") == CLEARED]  # a person's event, never counted as a notebook
+    recs = [r for r in rows if "kind" not in r]
     built = [r for r in recs if r["verdict"] == "BUILT"]
     latest = {r["id"]: r for r in recs}
     blocked = [r for r in latest.values() if r["verdict"] == "BLOCKED"]  # a later ACCEPTED row (human PASS) lifts it
@@ -88,6 +117,7 @@ def summary() -> list[str]:
         f"**pass^1** {rate(first)} — BUILT at the first attempt, over notebooks with any row  ",
         f"**pass@3** {rate(ever)} — BUILT within three attempts, over the same notebooks  ",
         f"**Median usd/built** {med(usd)} ({len(usd)} of {len(built)} BUILT rows carry usd)", "",
+        f"**Halts cleared** {len(cleared)}" + (f" — last {cleared[-1]['ts'][:16]}, by a person: {cleared[-1]['reason']}" if cleared else ""), "",
     ]
     lines = head + [
         "| ts | id | attempt | verdict | gates | skeptic | abst | expl | tokens | usd | s | understood |",
@@ -99,6 +129,9 @@ def summary() -> list[str]:
     if blocked:
         lines += ["", "## Blocked — do not retry without a manifest change", ""]
         lines += [f"- `{r['id']}` — {r['findings']}" for r in blocked]
+    if cleared:
+        lines += ["", "## Halts cleared — by a person; the halt window restarts after each", ""]
+        lines += [f"- {r['ts'][:16]} — {r['reason']}" for r in cleared]
     MD.write_text("\n".join(lines) + "\n")
     return head
 
@@ -128,11 +161,15 @@ def main() -> int:
     p.add_argument("--by", default="builder", help="builder, or human for a hand-edited notebook /skeptic passed")
     sub.add_parser("summary")
     sub.add_parser("digest", help="recurrence report from learn/digest.md, for the D-10 decision; edits no file")
+    c = sub.add_parser("clear-halt", help="a person has dealt with learn/HALT: record it, remove the file, commit both")
+    c.add_argument("reason", help="what you did")
     a = ap.parse_args()
     if a.cmd == "add":
         add(a)
     elif a.cmd == "digest":
         digest()
+    elif a.cmd == "clear-halt":
+        clear_halt(a.reason)
     else:
         print("\n".join(summary()))
     return 0

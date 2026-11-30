@@ -8,7 +8,7 @@ Run this loop N times (default 1). Every notebook attempted counts toward N, wha
 
 Stop rules:
 - With N given, BLOCKED does not stop the run: the notebook is committed (step 10) and the loop moves to the next stub.
-- `learn/HALT` stops this run and every later one until a person removes it. Never remove it yourself.
+- `learn/HALT` stops this run and every later one until a person clears it with `ledger.py clear-halt`. Never clear or remove it yourself.
 
 0. If `learn/HALT` exists, print its contents and stop.
 1. `python scripts/next.py --json` → path, id, title, teachback.

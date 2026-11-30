@@ -70,7 +70,7 @@ claude -p "Read AGENTS.md. Build 04_regression/04_regularised/02_lasso.ipynb in 
 
 | Step | Where | Do |
 |---|---|---|
-| E1 | Terminal | if `learn/HALT` exists, read it, fix or accept what it names, then `rm learn/HALT`; nothing builds until it is gone |
+| E1 | Terminal | if `learn/HALT` exists, read it, fix or accept what it names, then `python scripts/ledger.py clear-halt "<what you did>"` — it records the clearing in the ledger and commits it; nothing builds until then |
 | E2 | Terminal | `cat LEDGER.md` — what was built, what the reviewer said |
 | E3 | Terminal | `ls learn/queue/` then open the newest quiz; answer before opening the notebook; note the score |
 | E4 | Terminal | `cat learn/digest.md` — the reviewer's findings, newest first |
@@ -88,7 +88,7 @@ terminal 1:   caffeinate -is -w $(pgrep -n claude)
 Claude Code:  /loop 90m /build-next 2
 ```
 
-`/loop` needs the session open and expires after seven days. The halt file is what stops a bad night: when the last two ledger rows, from any run, are BLOCKED, `learn/HALT` is written and committed, and every later firing prints it and stops without building. It stays until you remove it (E1). To end the loop itself, close the session. The morning check is Part E.
+`/loop` needs the session open and expires after seven days. The halt file is what stops a bad night: when the last two ledger rows, from any run, are BLOCKED, `learn/HALT` is written and committed, and every later firing prints it and stops without building. It stays until you clear it (E1). To end the loop itself, close the session. The morning check is Part E.
 
 ## The complete prompt set
 

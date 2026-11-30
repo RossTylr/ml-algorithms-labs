@@ -3,7 +3,7 @@
 # Usage: scripts/loop.sh [N] [--execute]
 # Same stop rules as /build-next: learn/HALT stops it before a notebook starts. BLOCKED is committed; with N given the
 # run moves on, unless that row wrote learn/HALT (ledger.py add does, when the last two rows of any run are BLOCKED).
-# Only a person removes the file.
+# Only a person clears it: python scripts/ledger.py clear-halt "<what you did>".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 N=1; COUNT=""; EXEC=""

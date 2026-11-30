@@ -25,6 +25,6 @@
 
 ## Conventions
 
-Every notebook carries three explanation registers (plain, developer, technical), a minimum visual count, a failure-modes
-section, a results / findings / implications / considerations block, and a clinical reading. Experiments are the manifest's
-pre-registered list. `python scripts/validate.py 27_explainability` gates the module.
+Every notebook has seven parts, in order: hook · explainer (🗣️ plain, 💻 developer, 🔬 technical, once) · by hand on
+ten patients or fewer · one block per pre-registered experiment · where it breaks · clinical reading · references.
+Every number in the prose is one the code printed. `python scripts/validate.py 27_explainability` gates the module.

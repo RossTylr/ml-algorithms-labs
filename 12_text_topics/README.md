@@ -1,6 +1,6 @@
 # Module 12 — Topic Modelling & Text
 
-**Tier** 3 · **Notebooks** 5 · **Prerequisites** 08
+**Tier** 3 · **Notebooks** 2 · **Prerequisites** 08
 
 > Structure in clinical free text.
 
@@ -8,11 +8,8 @@
 
 | # | Notebook | Band | Goal | Dataset | Study | Clinical problem |
 |---|----------|------|------|---------|-------|------------------|
-| 01.01 | [LSA](01_topic_models/01_lsa.ipynb) | P1 | predict | `notes` |  | Triage notes — TF-IDF + SVD |
-| 01.02 | [LDA](01_topic_models/02_lda.ipynb) | P1 | predict | `notes` |  | Discharge summaries — Dirichlet priors |
-| 01.03 | [NMF, CTM & BERTopic](01_topic_models/03_nmf_ctm_bertopic.ipynb) | P1 | predict | `notes` |  | Parts-based; correlated complaint topics; transformer-based |
-| 02.01 | [Word2Vec](02_embeddings/01_word2vec.ipynb) | P1 | predict | `notes` |  | Clinical vocabulary geometry |
-| 02.02 | [GloVe & FastText](02_embeddings/02_glove_fasttext.ipynb) | P1 | predict | `notes` |  | Co-occurrence; subwords for misspelt drug names |
+| 01.01 | [Topic Models — LSA, LDA & NMF](01_topic_models/01_topic_models_lsa_lda_nmf.ipynb) | P1 | predict | `notes` |  | Triage notes — TF-IDF + SVD |
+| 02.01 | [Word Embeddings — Word2Vec, GloVe & FastText](02_embeddings/01_word_embeddings_word2vec_glove_fasttext.ipynb) | P1 | predict | `notes` |  | Clinical vocabulary geometry |
 
 ## Priority bands
 
@@ -24,6 +21,6 @@
 
 ## Conventions
 
-Every notebook carries three explanation registers (plain, developer, technical), a minimum visual count, a failure-modes
-section, a results / findings / implications / considerations block, and a clinical reading. Experiments are the manifest's
-pre-registered list. `python scripts/validate.py 12_text_topics` gates the module.
+Every notebook has seven parts, in order: hook · explainer (🗣️ plain, 💻 developer, 🔬 technical, once) · by hand on
+ten patients or fewer · one block per pre-registered experiment · where it breaks · clinical reading · references.
+Every number in the prose is one the code printed. `python scripts/validate.py 12_text_topics` gates the module.

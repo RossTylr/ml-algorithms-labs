@@ -1,6 +1,6 @@
 # Module 09 — Association Rules
 
-**Tier** 2 · **Notebooks** 5 · **Prerequisites** 02
+**Tier** 2 · **Notebooks** 4 · **Prerequisites** 02
 
 > Which drugs are co-prescribed, which comorbidities cluster, which combinations flag adverse events.
 
@@ -8,8 +8,7 @@
 
 | # | Notebook | Band | Goal | Dataset | Study | Clinical problem |
 |---|----------|------|------|---------|-------|------------------|
-| 01.01 | [Support, Confidence & Lift](01_apriori/01_support_confidence_lift.ipynb) | P2 | explain | `prescribing` |  | Co-prescription patterns across 10k patients — in the spirit of FAERS-style pharmacovigilance signals |
-| 01.02 | [Frequent Itemset Generation](01_apriori/02_frequent_itemset_generation.ipynb) | P2 | explain | `prescribing` |  | The lattice |
+| 01.01 | [Apriori — Support, Confidence, Lift & Itemsets](01_apriori/01_apriori_support_confidence_lift_itemsets.ipynb) | P2 | explain | `prescribing` |  | Co-prescription patterns across 10k patients — in the spirit of FAERS-style pharmacovigilance signals |
 | 02.01 | [FP-Tree & Vertical Formats](02_fp_eclat/01_fp_tree_vertical_formats.ipynb) | P2 | decide | `prescribing` |  | Same, no candidate generation |
 | 03.01 | [Conviction, Leverage & Zhang](03_metrics_sequential/01_conviction_leverage_zhang.ipynb) | P2 | decide | `prescribing` |  | Ranking adverse-event rules |
 | 03.02 | [GSP & PrefixSpan](03_metrics_sequential/02_gsp_prefixspan.ipynb) | P2 | decide | `prescribing` |  | Prescription sequences over time — escalation patterns |
@@ -24,6 +23,6 @@
 
 ## Conventions
 
-Every notebook carries three explanation registers (plain, developer, technical), a minimum visual count, a failure-modes
-section, a results / findings / implications / considerations block, and a clinical reading. Experiments are the manifest's
-pre-registered list. `python scripts/validate.py 09_association_rules` gates the module.
+Every notebook has seven parts, in order: hook · explainer (🗣️ plain, 💻 developer, 🔬 technical, once) · by hand on
+ten patients or fewer · one block per pre-registered experiment · where it breaks · clinical reading · references.
+Every number in the prose is one the code printed. `python scripts/validate.py 09_association_rules` gates the module.

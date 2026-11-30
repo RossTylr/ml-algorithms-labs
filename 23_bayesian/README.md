@@ -1,6 +1,6 @@
 # Module 23 — Bayesian Methods
 
-**Tier** 3 · **Notebooks** 9 · **Prerequisites** 00, 02
+**Tier** 3 · **Notebooks** 7 · **Prerequisites** 00, 02
 
 > Uncertainty as a first-class clinical output.
 
@@ -8,9 +8,7 @@
 
 | # | Notebook | Band | Goal | Dataset | Study | Clinical problem |
 |---|----------|------|------|---------|-------|------------------|
-| 01.01 | [Bayesian Inference Fundamentals](01_inference/01_bayesian_inference_fundamentals.ipynb) | P1 | predict | `screening` |  | A test's true positive rate — full posterior |
-| 01.02 | [MCMC — Metropolis-Hastings & Gibbs](01_inference/02_mcmc_metropolis_hastings_gibbs.ipynb) | P3 | explain | `trial` |  | Trial effect and variance jointly |
-| 01.03 | [HMC, NUTS & Variational Inference](01_inference/03_hmc_nuts_variational_inference.ipynb) | P3 | explain | `trial` |  | A hierarchical multi-site trial |
+| 01.01 | [Bayesian Inference — Conjugacy, MCMC, HMC & Variational Inference](01_inference/01_bayesian_inference_conjugacy_mcmc_hmc_variational_inference.ipynb) | P1 | predict | `screening` |  | A test's true positive rate — full posterior |
 | 02.01 | [Bayesian Neural Networks](02_models/01_bayesian_neural_networks.ipynb) | P1 | predict | `imaging` |  | Lesion classifier that knows when it doesn't know |
 | 02.02 | [Gaussian Processes (Deep Dive)](02_models/02_gaussian_processes_deep_dive.ipynb) | P4 | predict | `vitals` |  | Vitals — kernels, posterior, forecasting |
 | 02.03 | [Bayesian Optimisation](02_models/03_bayesian_optimisation.ipynb) | P2 | decide | `admissions` |  | Tuning a readmission model; dose finding |
@@ -28,6 +26,6 @@
 
 ## Conventions
 
-Every notebook carries three explanation registers (plain, developer, technical), a minimum visual count, a failure-modes
-section, a results / findings / implications / considerations block, and a clinical reading. Experiments are the manifest's
-pre-registered list. `python scripts/validate.py 23_bayesian` gates the module.
+Every notebook has seven parts, in order: hook · explainer (🗣️ plain, 💻 developer, 🔬 technical, once) · by hand on
+ten patients or fewer · one block per pre-registered experiment · where it breaks · clinical reading · references.
+Every number in the prose is one the code printed. `python scripts/validate.py 23_bayesian` gates the module.

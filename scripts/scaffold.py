@@ -5,6 +5,7 @@ scaffold.py — Generate the repo tree, module READMEs and notebook stubs from c
 Idempotent: re-running never overwrites a notebook that already exists (built work is safe).
 READMEs and INDEX.md are regenerated every run (they are derived artefacts).
 The manifest is read through scripts/manifest.py, which refuses unknown or invalid fields rather than defaulting them.
+Stubs follow the seven-part contract in scripts/contract.py; every cell is tagged with its part.
 
 Usage:
     python scripts/scaffold.py            # scaffold everything
@@ -17,6 +18,7 @@ import argparse
 import sys
 from pathlib import Path
 
+import contract as C
 import nbformat
 import yaml
 from manifest import ManifestError, load_manifest
@@ -57,8 +59,14 @@ def load_library() -> dict:
     return yaml.safe_load(LIBRARY.read_text()) if LIBRARY.exists() else {}
 
 
+def tagged(cell, tag: str):
+    """Tag a cell with its part of the seven-part contract (scripts/contract.py)."""
+    cell.metadata["tags"] = [tag]
+    return cell
+
+
 def stub_notebook(m: dict, t: dict, nb: dict, meta: dict, bands: dict, lib: dict | None = None) -> nbformat.NotebookNode:
-    """The stub carries every gate-checked section with placeholders. Claude Code fills; validate.py checks."""
+    """The seven-part stub (scripts/contract.py): every cell tagged with its part. The builder fills; validate.py checks."""
     band = nb["band"]
     band_name = bands[band]["name"]
     band_q = bands[band]["question"]
@@ -81,21 +89,17 @@ def stub_notebook(m: dict, t: dict, nb: dict, meta: dict, bands: dict, lib: dict
     ref_lines = "\n".join(f"- {lib[k]['authors']} ({lib[k]['year']}). *{lib[k]['title']}*. `library:{k}`" for k in refs) or "- "
 
     cells = [
-        new_markdown_cell(
+        tagged(new_markdown_cell(
             f"# {nb['title']}\n\n"
             f"**Module**: {m['id']} {m['title']} · **Topic**: {t['title']} · **Notebook**: {nb['n']:02d}  \n"
             f"**Prerequisites**: {prereqs} · **Estimated time**: 60 min  \n"
             f"**Priority band**: {band} {band_name} — *{band_q}*  \n"
             f"{goal_line}"
             f"{study_line}"
-            f"**Dataset**: `{nb['dataset']}`"
-        ),
-        new_markdown_cell(
-            "## Learning Objectives\n\n"
-            "By the end of this notebook you will be able to:\n\n"
-            "1. _objective_\n2. _objective_\n3. _objective_"
-        ),
-        new_code_cell(
+            f"**Dataset**: `{nb['dataset']}`\n\n"
+            f"{C.HOOK_Q} {nb['subject']}_"
+        ), "hook"),
+        tagged(new_code_cell(
             "import numpy as np\n"
             "import pandas as pd\n"
             "import matplotlib.pyplot as plt\n"
@@ -103,60 +107,42 @@ def stub_notebook(m: dict, t: dict, nb: dict, meta: dict, bands: dict, lib: dict
             "import warnings\n"
             "warnings.filterwarnings('ignore')\n\n"
             "from shared.plotting import set_style, PALETTE\n"
-            "from shared.explanation import rfi, clinical_reading, three_registers\n"
             f"from datasets import {meta_loader(nb['dataset'])}\n\n"
             "set_style()\n"
             f"SEED = {meta['seed']}\n"
-            "np.random.seed(SEED)"
-        ),
-        new_markdown_cell(
-            "---\n## 1. The Clinical Problem\n\n"
-            f"🗣️ **Plain** — _{nb['subject']}_\n\n"
-            "_Show the data before naming the method. Plot it. Let the reader see the problem._"
-        ),
-        new_code_cell("# VISUAL 1 — the raw clinical data\n"),
-        new_markdown_cell(
-            f"---\n## 2. What Is {nb['title']}?\n\n"
-            "🗣️ **Plain**\n\n_analogy, no jargon_\n\n"
-            "💻 **Developer**\n\n_pseudocode, API, complexity_\n\n"
-            "🔬 **Technical**\n\n_formal definition, objective, assumptions_"
-        ),
-        new_markdown_cell("---\n## 3. Visual Intuition"),
-        new_code_cell("# VISUAL 2 — concept diagram or step-through animation\n"),
-        new_markdown_cell("---\n## 4. Implementation from Scratch"),
-        new_code_cell("# NumPy implementation, heavily commented\n"),
-        new_markdown_cell("---\n## 5. Library Implementation"),
-        new_code_cell("# sklearn / torch / library version\n"),
-        new_markdown_cell(
-            "---\n## 6. Experiments & Variations\n\n"
-            + "\n".join(f"### Experiment {i + 1}: {e}" for i, e in enumerate(experiments))
-        ),
+            "np.random.seed(SEED)\n"
+            "print(f'SEED = {SEED}')"
+        ), C.SETUP),
+        tagged(new_markdown_cell(
+            f"## The method — {nb['title']}\n\n"
+            f"🗣️ **Plain**\n\n{C.PLAIN}\n\n"
+            f"💻 **Developer**\n\n{C.DEVELOPER}\n\n"
+            f"🔬 **Technical**\n\n{C.TECHNICAL}"
+        ), "explainer"),
+        tagged(new_markdown_cell(
+            "## By hand — ten patients or fewer\n\n"
+            f"{C.BY_HAND} Every number here is printed by the code cell below._"
+        ), "by-hand"),
+        tagged(new_code_cell("# BY HAND — the method on ≤ 10 patients; print every number the cell above uses\n"), "by-hand"),
     ]
-    for i, e in enumerate(experiments):
-        cells.append(new_code_cell(f"# VISUAL {3 + i} — Experiment {i + 1}: {e}\n"))
-        cells.append(new_markdown_cell("🗣️ _what changed, in plain terms_  \n🔬 _why, mathematically_"))
+    for i, e in enumerate(experiments, 1):
+        cells += [
+            tagged(new_markdown_cell(f"### Experiment {i} — {e}"), "experiment"),
+            tagged(new_code_cell(f"# Experiment {i} — {e}\n"), "experiment"),
+            tagged(new_markdown_cell(C.RESULT), "experiment"),
+        ]
     cells += [
-        new_markdown_cell("---\n## 7. Failure Modes & Edge Cases"),
-        new_code_cell("# VISUAL — deliberately break the method; show what bad looks like and why\n"),
-        new_markdown_cell(
-            "---\n## 8. Results, Findings & Implications\n\n"
-            "### 📊 Results\n\n_table or figure summarising all experiments_\n\n"
-            "### 🔍 Findings\n\n_patterns, surprises_\n\n"
-            "### 💡 Implications\n\n_when to use, when to avoid_\n\n"
-            "### ⚠️ Considerations\n\n"
-            "- **Assumptions**: \n- **Computational cost**: \n- **Scaling**: \n- **Common mistakes**: \n- **Ethics / safety**: "
-        ),
-        new_markdown_cell(
-            "---\n## 9. Clinical Reading\n\n"
-            f"_{band_q}_\n\n"
-            "_What this result means at the bedside, in the clinic, or in the field. "
-            "What a clinician would do differently having seen it. What they must not conclude from it._"
-        ),
-        new_markdown_cell(
-            "---\n## 10. Connections\n\n- **Builds on**: \n- **Leads to**: \n- **Alternatives**: "
-        ),
-        new_markdown_cell("---\n## 11. Key Takeaways\n\n1. \n2. \n3. "),
-        new_markdown_cell("---\n## References\n\n" + ref_lines),
+        tagged(new_code_cell("# FAILURE — where the method breaks on this generator\n"), "failure"),
+        tagged(new_markdown_cell(f"## Where it breaks\n\n{C.FAILURE}"), "failure"),
+        tagged(new_markdown_cell(
+            "## Clinical Reading\n\n"
+            f"*{band_q}*\n\n"
+            f"### {C.CLINICAL_HEADINGS[0]}\n\n- {C.CLIN_RESULTS}\n\n"
+            f"### {C.CLINICAL_HEADINGS[1]}\n\n{C.CLIN_DO}\n\n"
+            f"### {C.CLINICAL_HEADINGS[2]}\n\n{C.CLIN_NOT}\n\n"
+            f"### {C.CLINICAL_HEADINGS[3]}\n\n{C.CLIN_RETRO}"
+        ), "clinical"),
+        tagged(new_markdown_cell("## References\n\n" + ref_lines), "references"),
     ]
     nbk = new_notebook(cells=cells)
     nbk.metadata["ml_mastery"] = {
@@ -208,9 +194,9 @@ def module_readme(m: dict, bands: dict) -> str:
 
 ## Conventions
 
-Every notebook carries three explanation registers (plain, developer, technical), a minimum visual count, a failure-modes
-section, a results / findings / implications / considerations block, and a clinical reading. Experiments are the manifest's
-pre-registered list. `python scripts/validate.py {m['id']}_{m['slug']}` gates the module.
+Every notebook has seven parts, in order: hook · explainer (🗣️ plain, 💻 developer, 🔬 technical, once) · by hand on
+ten patients or fewer · one block per pre-registered experiment · where it breaks · clinical reading · references.
+Every number in the prose is one the code printed. `python scripts/validate.py {m['id']}_{m['slug']}` gates the module.
 """
 
 

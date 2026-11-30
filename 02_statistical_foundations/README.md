@@ -1,6 +1,6 @@
 # Module 02 — Statistical Foundations
 
-**Tier** 1 · **Notebooks** 13 · **Prerequisites** 00, 01
+**Tier** 1 · **Notebooks** 10 · **Prerequisites** 00, 01
 
 > Recognise, test and handle the assumptions every clinical model makes.
 
@@ -9,11 +9,8 @@
 | # | Notebook | Band | Goal | Dataset | Study | Clinical problem |
 |---|----------|------|------|---------|-------|------------------|
 | 01.01 | [Central Tendency, Dispersion & Shape](01_descriptive/01_central_tendency_dispersion_shape.ipynb) | P2 | decide | `admissions` |  | Length of stay across five departments — skewed, normal, bimodal |
-| 02.01 | [Hypothesis Testing Fundamentals](02_inferential/01_hypothesis_testing_fundamentals.ipynb) | P3 | explain | `admissions` | `wasserstein2016` | Did the new discharge protocol cut LOS? Null, p-value, power |
-| 02.02 | [Common Parametric Tests](02_inferential/02_common_parametric_tests.ipynb) | P3 | explain | `trial` |  | Three analgesia regimens; defect rates across three labs |
-| 02.03 | [Non-Parametric & Exact Tests](02_inferential/03_non_parametric_exact_tests.ipynb) | P3 | explain | `trial` | `ramdas2024` | Ordinal pain scores across sites; rare-event 2×2 |
-| 03.01 | [Discrete Distributions](03_distributions/01_discrete_distributions.ipynb) | P4 | predict | `admissions` |  | Arrivals, test positives, trials to first readmission |
-| 03.02 | [Continuous Distributions](03_distributions/02_continuous_distributions.ipynb) | P2 | decide | `admissions` |  | LOS (log-normal), time to event (exponential/Weibull), lab values (Normal), dosing (Gamma) |
+| 02.01 | [Hypothesis Testing — Parametric, Non-Parametric & Exact](02_inferential/01_hypothesis_testing_parametric_non_parametric_exact.ipynb) | P3 | explain | `admissions` | `wasserstein2016` | Did the new discharge protocol cut LOS? Null, p-value, power |
+| 03.01 | [Discrete & Continuous Distributions](03_distributions/01_discrete_continuous_distributions.ipynb) | P4 | predict | `admissions` |  | Arrivals, test positives, trials to first readmission |
 | 04.01 | [CLT Intuition & Implications](04_clt/01_clt_intuition_implications.ipynb) | P3 | explain | `trial` |  | Why trial mean outcomes are Normal even when individual outcomes aren't |
 | 05.01 | [Measuring Relationships](05_correlation/01_measuring_relationships.ipynb) | P1 | explain | `screening` |  | Biomarkers vs outcome — linear, monotonic, non-linear, spurious |
 | 06.01 | [Designing, Running & Interpreting Experiments](06_ab_testing/01_designing_running_interpreting_experiments.ipynb) | P4 | predict | `synthetic` |  | Appointment-reminder redesign — DNA rate |
@@ -32,6 +29,6 @@
 
 ## Conventions
 
-Every notebook carries three explanation registers (plain, developer, technical), a minimum visual count, a failure-modes
-section, a results / findings / implications / considerations block, and a clinical reading. Experiments are the manifest's
-pre-registered list. `python scripts/validate.py 02_statistical_foundations` gates the module.
+Every notebook has seven parts, in order: hook · explainer (🗣️ plain, 💻 developer, 🔬 technical, once) · by hand on
+ten patients or fewer · one block per pre-registered experiment · where it breaks · clinical reading · references.
+Every number in the prose is one the code printed. `python scripts/validate.py 02_statistical_foundations` gates the module.

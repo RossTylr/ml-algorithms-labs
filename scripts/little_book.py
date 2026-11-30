@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""little_book.py — stitch every built notebook's 🗣️ Plain paragraph (section 2) and its # CENTRAL figure caption
+"""little_book.py — stitch every built notebook's 🗣️ Plain paragraph (the explainer) and its # CENTRAL figure caption
 into LITTLE_BOOK.md, in manifest build order. One idea, one figure per page (Fleuret, 2024).
 Runs on an empty repo (produces a valid, short book). Regenerate after every build."""
 from __future__ import annotations
@@ -16,9 +16,11 @@ OUT = ROOT / "LITTLE_BOOK.md"
 
 
 def plain_paragraph(nb) -> str | None:
-    """The 🗣️ paragraph of section 2 (first markdown cell headed '## 2.')."""
+    """The 🗣️ paragraph of the explainer: the cell tagged `explainer`, or in a notebook built before the seven-part
+    contract, the first markdown cell headed '## 2.'."""
     for c in nb.cells:
-        if c.cell_type == "markdown" and re.search(r"^##\s*2\.", c.source, re.M):
+        if c.cell_type == "markdown" and ("explainer" in c.get("metadata", {}).get("tags", [])
+                                          or re.search(r"^##\s*2\.", c.source, re.M)):
             m = re.search(r"🗣️\s*\*\*Plain\*\*\s*\n+(.+?)(?=\n\s*💻|\Z)", c.source, re.S)
             if m:
                 txt = m.group(1).strip()

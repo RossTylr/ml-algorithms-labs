@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 1 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 2 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -11,3 +11,11 @@ Think of a lab report as a set of coordinates. A patient with twelve test result
 > 📈 *Multiplying one biomarker by ten or a hundred\nlowers the AUC of both measures*
 
 <sub>P1 · predict · `00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb`</sub>
+
+### SVD & Low-Rank Approximation
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Rank 4 keeps {np.median(ret_k[4]):.0%} of lesion contrast at {store_patch[3]:.0%} of the storage; above rank {kb-1} per-patch SVD costs more than raw*
+
+<sub>P1 · predict · `00_mathematical_foundations/01_linear_algebra/03_svd_low_rank_approximation.ipynb`</sub>

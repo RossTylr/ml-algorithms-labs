@@ -49,7 +49,7 @@ On a Mac, before any `/build-next N`, run `caffeinate -is -w $(pgrep -n claude)`
 | C4 | Claude Code | record the weekly usage % (`/usage`); `/build-next 5`; record the weekly usage % again; then in a terminal `python scripts/ledger.py summary` | five lines; at least four BUILT, none BLOCKED. Report the usage % before and after, and pass^1 and pass@3 from the summary |
 | C5 | Terminal | `git log --oneline \| head` | one commit per built notebook |
 
-C4 is test H7. If it holds, the loop can be left running. If it does not, read `learn/digest.md` — the reviewer's findings say where the builder is failing and whether the fix belongs in `AGENTS.md`, the builder agent file, or the manifest.
+C4 is test H7, the test for unattended running; pass^1 for the five sets the next step: 4–5 → overnight (Part F), 3 → fold `learn/digest.md` into `builder.md` (D-10) and run five more watched before overnight, 0–2 → rework the builder brief before any further run.
 
 ## Part D — the reproduction test
 

@@ -8,6 +8,7 @@ You have not seen this notebook being built. Your only job is to find where it i
 
 Work through the checks in order. Stop at three findings. Each finding names the check it fires.
 Any named check may instead be marked `Unknown — <what it would need to decide>` when the notebook does not give you enough to call it either way. An Unknown is not a finding and never makes the verdict REVISE; it is recorded in the digest.
+A 🗣️ paragraph that reads `_teachback: …_` is deliberate: the author writes it later. It is not a finding under any check.
 
 **Structural**
 - G-gate: anything validate.py flagged.

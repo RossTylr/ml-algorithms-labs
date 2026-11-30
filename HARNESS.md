@@ -110,7 +110,7 @@ If a sixth kind of prompt becomes necessary, the need belongs in the manifest or
 | H4 | the ledger holds one line with attempt 1 and token and time fields populated | T0 |
 | H5 | `/build-next` runs builder, validator, reviewer and commit with no human input | T1 |
 | H6 | the reviewer, given a notebook with a planted false technical claim, returns REVISE naming it | T1 |
-| H7 | `/build-next 5` over module 00 yields at least four BUILT and no BLOCKED | T1 |
+| H7 | `/build-next 5` over module 00 yields at least four of five BUILT, none BLOCKED: the test for unattended running. Beside it, pass^1 for the five: — (not yet run) | T1 |
 | H8 | median tokens per BUILT notebook under 150k; median wall time under twelve minutes | T1 |
 | H9 | two worktree seats on modules 04 and 05 complete three each and merge cleanly | T2 |
 | H10 | the overnight `/loop` produces at least three BUILT lines by morning | unattended |
@@ -118,6 +118,8 @@ If a sixth kind of prompt becomes necessary, the need belongs in the manifest or
 | H12 | every gate fails on its planted defect, and the built 00.01.01 passes them all | `tests/test_gates_detect.py` |
 
 H1, H11 and H12 are automated. H2–H4 are the first evening's work; H5–H8 the first week; H9–H10 only if H7 holds.
+
+**pass^1 beside H7.** H7 decides whether the loop may run unattended; pass^1 for the same five, from `python scripts/ledger.py summary`, decides what comes next. 4–5 → the overnight loop (GETTING_STARTED Part F); 3 → fold the digest into `builder.md` (D-10), five more watched, then overnight; 0–2 → rework the builder brief before any further run. Overnight still needs H7, which pass^1 alone does not give: four first-time passes and one BLOCKED is pass^1 4 but fails H7. The summary counts pass^1 over every notebook with a row, so the five's figure is its BUILT-at-first-attempt count after the run less the count before it.
 
 ## 7. Components
 

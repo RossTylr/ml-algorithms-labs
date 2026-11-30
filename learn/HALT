@@ -1,4 +1,4 @@
-HALT 2026-11-30T16:36:11+00:00 — the last two ledger rows are BLOCKED
-00.01.02 — gates 13/13 pass — skeptic REVISE — F1 near-zero direction called least determined, but gap 0.817 makes it well identified;F2 eigenvalue sum 12.01 called trace of correlation (ddof mismatch, exact 12);F3 |cos| and AUC undefined in Plain/Clinical Reading
+HALT 2026-11-30T22:44:05+00:00 — the last two ledger rows are BLOCKED
 00.01.03 — gates 14/14 pass — skeptic REVISE — F1 cell 14 title 'singular values fall off fast' false: sigma1/sigma256=12.1, 12 components for 50% and 124 for 90% of variation;F2 untested cause 'lesion aligns with early singular directions' contradicted: energy kept ahead of contrast at every rank;F3 Plain cell 33 uses 'basis' and a bare MSE undefined, and 'whole archive' is wrong (3000 noisy training patches)
+00.01.01 — gates 13/13 pass — skeptic REVISE — F1 centring and rescaling mixed in the CENTRAL comparison; breaks blamed on units, untested;F2 by-hand heatmap narration picks D1-H1, while D2-H3 (0.82) beats every diseased pair;F3 cosine gain from noise columns read as a wider panel carrying direction
 Fix or accept what this names, then: python scripts/ledger.py clear-halt "<what you did>"

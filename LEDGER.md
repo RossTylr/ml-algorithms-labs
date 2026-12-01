@@ -8,7 +8,7 @@ Rows before 2026-10-29 record tokens under the earlier single-field definition; 
 **pass@3** 1/3 (33%) — BUILT within three attempts, over the same notebooks  
 **Median usd/built** — (0 of 1 BUILT rows carry usd)
 
-**Halts cleared** 0
+**Halts cleared** 1 — last 2026-12-01T19:42, by a person: verdict contract changed V9–V11; 00.01.03 reset; loop may build
 
 | ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -22,3 +22,7 @@ Rows before 2026-10-29 record tokens under the earlier single-field definition; 
 ## Blocked — do not retry without a manifest change
 
 - `00.01.02` — F1 near-zero direction called least determined, but gap 0.817 makes it well identified;F2 eigenvalue sum 12.01 called trace of correlation (ddof mismatch, exact 12);F3 |cos| and AUC undefined in Plain/Clinical Reading
+
+## Halts cleared — by a person; the halt window restarts after each
+
+- 2026-12-01T19:42 — verdict contract changed V9–V11; 00.01.03 reset; loop may build

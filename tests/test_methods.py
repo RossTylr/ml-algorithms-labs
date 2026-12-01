@@ -78,6 +78,15 @@ def test_linalg_low_rank():
     assert la.low_rank([[4, 0], [0, 3]], 1) == approx(np.array([[4, 0], [0, 0]]), abs=1e-12)
 
 
+def test_linalg_low_rank_stack():
+    s, rec = la.low_rank_stack([[[4, 0], [0, 3]], [[1, 1], [1, 1]]], [1])
+    assert s == approx(np.array([[4, 3], [2, 0]]), abs=1e-12)
+    assert rec[1] == approx(np.array([[[4, 0], [0, 0]], [[1, 1], [1, 1]]]), abs=1e-12)
+    A = np.random.default_rng(0).normal(size=(5, 4))  # agrees with the from-scratch route on a full-rank matrix
+    _, rec = la.low_rank_stack(A, [2])
+    assert rec[2][0] == approx(la.low_rank(A, 2), abs=1e-10)
+
+
 # ── probability ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_probability_posterior_positive():
     assert pr.posterior_positive(0.01, 0.9, 0.95) == approx(0.009 / 0.0585)

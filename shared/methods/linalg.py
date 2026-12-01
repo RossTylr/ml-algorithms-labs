@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["dot", "norm", "cosine_similarity", "matmul", "rank", "power_iteration", "eigh_jacobi", "svd_via_eigh", "low_rank"]
+__all__ = ["dot", "norm", "cosine_similarity", "matmul", "rank", "power_iteration", "eigh_jacobi", "svd_via_eigh", "low_rank",
+           "low_rank_stack"]
 
 
 def _vec(a) -> np.ndarray:
@@ -196,3 +197,31 @@ def low_rank(A, k: int) -> np.ndarray:
     """
     U, s, Vt = svd_via_eigh(A)
     return (U[:, :k] * s[:k]) @ Vt[:k]
+
+
+def low_rank_stack(X, ks) -> tuple[np.ndarray, dict[int, np.ndarray]]:
+    """Singular values and best rank-k copies of every matrix in a stack (one image patch per patient), for several k.
+
+    🗣️ Plain: do what low_rank does to one patch for a whole archive of patches at once, and for several numbers of
+    layers, so the archive can be compared at rank 1, 2, 4 … without splitting each patch again.
+    💻 Developer: one batched SVD of the (n, m, d) stack (LAPACK via np.linalg.svd; low_rank's from-scratch route gives
+    the same answer and is used for checking); then for each k, Σᵢ≤ₖ sᵢ uᵢ vᵢᵀ per patch. Returns (s, {k: (n, m, d)}),
+    s of shape (n, min(m, d)), descending. O(n·m·d·min(m, d)) for the SVDs plus O(n·m·d·k) per k; memory n·m·d per k.
+    Storing a rank-k copy of an m×d patch costs k(m + d + 1) numbers, against m·d raw.
+    🔬 Technical: Xᵢ = UᵢΣᵢVᵢᵀ for each i; the copy Xᵢ,ₖ = Uᵢ[:, :k]Σᵢ[:k, :k]Vᵢ[:, :k]ᵀ minimises ‖Xᵢ − B‖_F over
+    rank(B) ≤ k (Eckart–Young), with ‖Xᵢ − Xᵢ,ₖ‖_F² = Σ_{j>k} σᵢⱼ². A k above min(m, d) returns the matrix itself.
+
+    Hand-derived: low_rank_stack([[[4, 0], [0, 3]], [[1, 1], [1, 1]]], [1]) → s = [[4, 3], [2, 0]];
+    rank-1 copies [[4, 0], [0, 0]] and [[1, 1], [1, 1]] (the second matrix already has rank 1).
+    """
+    A = np.asarray(X, dtype=float)
+    if A.ndim == 2:
+        A = A[None]
+    U, s, Vt = np.linalg.svd(A, full_matrices=False)
+    out = {}
+    for k in ks:
+        k = int(k)
+        if k < 1:
+            raise ValueError("rank k must be at least 1")
+        out[k] = np.einsum("nik,nk,nkj->nij", U[..., :k], s[:, :k], Vt[:, :k])
+    return s, out

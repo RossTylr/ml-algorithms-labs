@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 3 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 4 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -27,3 +27,11 @@ Picture walking a hill path in thick fog, with only your feet to tell you about 
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `00_mathematical_foundations/02_calculus/01_derivatives_chain_rule_jacobians_hessians.ipynb`</sub>
+
+### Probability Fundamentals & Bayes
+
+Think of a smoke alarm in a large block of flats where real fires are rare. It rings for most real fires, but now and then it also rings for burnt toast. Toast burns far more often than flats catch fire, so most rings are toast. A screening test works the same way. Four terms carry the sums. *Prevalence* is the share of the people screened who have the disease. *Sensitivity* is the share of people with the disease whom the test calls positive. *Specificity* is the share of people without the disease whom the test calls negative. The *positive predictive value* (PPV) is what a patient with a positive result wants to know: of everyone who tests positive, the share who really have the disease. *Bayes' rule* is the sum that turns the first three into the fourth. The same sum can be done with counts of people, which the psychologist Gerd Gigerenzer calls *natural frequencies*. This notebook's patients are not real. A *generator*, a computer program, makes them up by fixed rules, so the truth about every patient is known. In one simulated clinic of 10,000 made-up patients at prevalence 0.01, 86 had the disease and the test caught 68 of them; it also flagged 2,161 of the 9,914 who were well. So 68 of the 2,229 positives were ill, 1 in 33, although the generator's rules make the test right for 0.788 of the ill and 0.788 of the well. The chance of disease before a test is the *prior*; the chance after it is the *posterior*. A second result updates the posterior again. Each positive multiplies the *odds* (the chance of having the disease divided by the chance of not having it) by 3.72, and each negative multiplies them by 0.269. That holds only if the second result can make its own mistakes, independently of the first; the same blood sample run twice mostly repeats the first result's mistakes.
+
+> 📈 *(central figure)*
+
+<sub>P1 · explain · `00_mathematical_foundations/03_probability/01_probability_fundamentals_bayes.ipynb`</sub>

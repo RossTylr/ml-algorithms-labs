@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["sigmoid", "log_loss", "logistic_fit", "logistic_predict_proba", "knn_predict", "gini", "best_split",
-           "gaussian_nb_fit", "gaussian_nb_predict_proba", "perceptron"]
+__all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logistic_fit", "logistic_predict_proba",
+           "knn_predict", "gini", "best_split", "gaussian_nb_fit", "gaussian_nb_predict_proba", "perceptron"]
 
 
 def _X(X) -> np.ndarray:
@@ -48,6 +48,42 @@ def log_loss(y, p, eps: float = 1e-15) -> float:
     """
     y, p = np.asarray(y, float), np.clip(np.asarray(p, float), eps, 1 - eps)
     return float(-(y * np.log(p) + (1 - y) * np.log(1 - p)).mean())
+
+
+def log_loss_gradient(X, y, beta, per_patient: bool = False) -> np.ndarray:
+    """Gradient of the average log loss of a logistic model: the direction in which the fitting error rises fastest.
+
+    🗣️ Plain: for each weight in the risk score, how much the average penalty for wrong predictions would grow if that
+    weight were nudged up. Each patient pushes in proportion to how wrong their predicted risk is.
+    💻 Developer: A = [1 | X]; r = sigmoid(A @ beta) − y; mean gradient Aᵀr / n, O(n·d) time; per_patient=True returns
+    the n×(d + 1) rows rᵢ·aᵢ instead (their column means are the mean gradient), O(n·d) memory.
+    🔬 Technical: ℓᵢ(β) = −yᵢ log σ(aᵢᵀβ) − (1 − yᵢ) log(1 − σ(aᵢᵀβ)); ∇ℓᵢ = (σ(aᵢᵀβ) − yᵢ) aᵢ, since σ′ = σ(1 − σ).
+    ‖∇ℓᵢ‖ ≤ ‖aᵢ‖, so the gradient is bounded whatever β is.
+
+    Hand-derived: x = [0, 1], y = [0, 1], beta = [0, 0]: both risks 0.5; rows 0.5·[1, 0] = [0.5, 0] and
+    −0.5·[1, 1] = [−0.5, −0.5]; mean [0, −0.25].
+    """
+    A, y = _A(X), np.asarray(y, float)
+    G = (sigmoid(A @ np.asarray(beta, float)) - y)[:, None] * A
+    return G if per_patient else G.mean(0)
+
+
+def log_loss_hessian(X, beta) -> np.ndarray:
+    """Hessian of the average log loss of a logistic model: how fast its gradient changes as the weights move.
+
+    🗣️ Plain: how sharply the fitting error curves around the current weights. Patients whose predicted risk is near
+    0.5 add the most curve; patients predicted near 0 or 1 add almost none.
+    💻 Developer: A = [1 | X]; w = p(1 − p) with p = sigmoid(A @ beta); Aᵀ diag(w) A / n; O(n·d²) time, O(d²) memory.
+    🔬 Technical: ∇²L(β) = (1/n) Σᵢ σᵢ(1 − σᵢ) aᵢaᵢᵀ, positive semi-definite (L is convex) and ⪯ AᵀA/(4n), since
+    σ(1 − σ) ≤ ¼. Its largest eigenvalue at the minimiser sets the largest step size at which gradient descent can
+    settle there (2/λ_max).
+
+    Hand-derived: x = [0, 1], beta = [0, 0]: w = [¼, ¼]; (1/2)·¼·([[1, 0], [0, 0]] + [[1, 1], [1, 1]])
+    = [[0.25, 0.125], [0.125, 0.125]].
+    """
+    A = _A(X)
+    p = sigmoid(A @ np.asarray(beta, float))
+    return A.T @ (A * (p * (1 - p))[:, None]) / len(A)
 
 
 def logistic_fit(X, y, lr: float = 0.5, n_iter: int = 20000, l2: float = 0.0) -> np.ndarray:

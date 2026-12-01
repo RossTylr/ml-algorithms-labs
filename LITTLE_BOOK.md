@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 6 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 7 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -51,3 +51,13 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `00_mathematical_foundations/03_probability/03_mle_map_estimation.ipynb`</sub>
+
+### Gradient Descent Variants
+
+A *risk score* adds up a patient's age and test results, each multiplied by a weight, and turns the total into a chance between 0 and 1 of being high-need (in the complex or frail group). Fitting the score means finding the weights. The *loss* is the score's average penalty over the patients it is fitted to: small when it gives high chances to the patients who were high-need and low chances to the rest, and largest for confident wrong answers. Picture the loss as a valley floor in fog, with the best weights at its lowest point. You cannot see the bottom, but you can feel the slope underfoot. That slope is the *gradient*: which way the penalty rises fastest, and how steeply. *Gradient descent* takes a step the other way, downhill, and repeats. The length of each stride is the *learning rate*.
+
+The variants differ in how many patients' records you read before each step. *Batch* gradient descent reads all 8,000 and takes one careful step: an exact direction, but only one step per *epoch* (one pass through every patient). *Stochastic* gradient descent (*SGD*) reads one patient and steps at once: 8,000 quick steps per epoch, but one patient's direction can point the wrong way for everyone else. *Mini-batch* reads a handful, here 64, and steps: a compromise. Too long a stride overshoots the valley floor and the fit bounces from side to side instead of settling. With a fixed stride the one-patient and handful versions never stop moving; they jitter near the bottom. A patient whose chance sits near the review cut-off (the chance at or above which a review is offered) can then be in or out of the review list depending on when the fitting stopped.
+
+> 📈 *Same rate {LR1}, same {EP1} passes through the patients*
+
+<sub>P2 · decide · `00_mathematical_foundations/04_optimisation/01_gradient_descent_variants.ipynb`</sub>

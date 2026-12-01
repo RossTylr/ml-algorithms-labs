@@ -16,6 +16,7 @@ from shared.methods import classification as cl  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
 from shared.methods import linalg as la  # noqa: E402
+from shared.methods import optimisation as op  # noqa: E402
 from shared.methods import probability as pr  # noqa: E402
 from shared.methods import regression as rg  # noqa: E402
 from shared.methods import statistics as st  # noqa: E402
@@ -129,6 +130,30 @@ def test_calculus_mse_hessian():
 def test_calculus_gradient_ascent():
     path = ca.gradient_ascent(lambda x: -2 * (x - 2), 0.0, lr=0.25, n_steps=3)
     assert path.tolist() == [0, 1, 1.5, 1.75]
+
+
+# ── optimisation ────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_optimisation_minibatch_descent():
+    c = np.array([0.0, 2.0])
+    grad = lambda idx, b: b - c[idx].mean()
+    assert op.minibatch_descent(grad, 2, [4.0], lr=0.5, batch_size=2, n_epochs=2)[:, 0] == approx([4, 2.5, 1.75])
+    path = op.minibatch_descent(grad, 2, [4.0], lr=1.0, batch_size=1, n_epochs=3)[:, 0]
+    assert len(path) == 7 and all(sorted(path[1 + 2 * e: 3 + 2 * e]) == [0, 2] for e in range(3))
+
+
+def test_optimisation_minibatch_gradient_noise():
+    assert op.minibatch_gradient_noise([[0.0], [3.0], [6.0]], 2) == approx(1.5)
+    assert op.minibatch_gradient_noise([[0.0], [3.0], [6.0]], 3) == approx(0.0)
+    assert op.minibatch_gradient_noise([0.0, 2.0], 1) == approx(1.0)
+
+
+def test_optimisation_stable_rate_limit():
+    assert op.stable_rate_limit(np.diag([4.0, 1.0])) == approx(0.5)
+
+
+def test_optimisation_constant_rate_floor():
+    assert op.constant_rate_floor(0.1, 1.0) == approx(0.025)
+    assert abs(op.constant_rate_floor(0.1, 1.0) - 0.1 / 3.8) < 0.002
 
 
 # ── probability ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -342,6 +367,15 @@ def test_classification_sigmoid():
 
 def test_classification_log_loss():
     assert cl.log_loss([1, 0], [0.5, 0.5]) == approx(math.log(2))
+
+
+def test_classification_log_loss_gradient():
+    assert cl.log_loss_gradient([0, 1], [0, 1], [0, 0]) == approx([0, -0.25])
+    assert cl.log_loss_gradient([0, 1], [0, 1], [0, 0], per_patient=True) == approx(np.array([[0.5, 0], [-0.5, -0.5]]))
+
+
+def test_classification_log_loss_hessian():
+    assert cl.log_loss_hessian([0, 1], [0, 0]) == approx(np.array([[0.25, 0.125], [0.125, 0.125]]))
 
 
 def test_classification_logistic_fit():

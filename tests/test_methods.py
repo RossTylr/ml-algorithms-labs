@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import shared.methods as M  # noqa: E402
+from shared.methods import calculus as ca  # noqa: E402
 from shared.methods import classification as cl  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
@@ -85,6 +86,49 @@ def test_linalg_low_rank_stack():
     A = np.random.default_rng(0).normal(size=(5, 4))  # agrees with the from-scratch route on a full-rank matrix
     _, rec = la.low_rank_stack(A, [2])
     assert rec[2][0] == approx(la.low_rank(A, 2), abs=1e-10)
+
+
+# ── calculus ────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_calculus_derivative():
+    sq = lambda x: x ** 2
+    assert ca.derivative(sq, 3, h=0.1, scheme="forward") == approx(6.1)
+    assert ca.derivative(sq, 3, h=0.1) == approx(6.0)
+    assert ca.derivative(sq, [3, -1]) == approx([6, -2])
+    with pytest.raises(ValueError):
+        ca.derivative(sq, 3, scheme="backward")
+
+
+def test_calculus_gradient():
+    f = lambda v: v[0] ** 2 + 3 * v[1]
+    assert ca.gradient(f, [1, 2]) == approx([2, 3])
+    assert ca.gradient(f, [1, 2], scheme="forward") == approx([2, 3], abs=1e-4)
+
+
+def test_calculus_jacobian():
+    F = lambda v: np.array([v[0] * v[1], v[0] + v[1]])
+    assert ca.jacobian(F, [2, 3]) == approx(np.array([[3, 2], [1, 1]]))
+
+
+def test_calculus_hessian():
+    assert ca.hessian(lambda v: v[0] ** 2 * v[1], [1, 2]) == approx(np.array([[4, 2], [2, 0]]), abs=1e-6)
+
+
+def test_calculus_polynomial_derivative():
+    assert ca.polynomial_derivative([1, 2, 3], 2) == approx(14)
+    assert ca.polynomial_derivative([1, 2, 3], 2, order=2) == approx(6)
+
+
+def test_calculus_mse_gradient():
+    assert ca.mse_gradient([[1, 0], [1, 1]], [1, 3], [0, 0]) == approx([-4, -3])
+
+
+def test_calculus_mse_hessian():
+    assert ca.mse_hessian([[1, 0], [1, 1]]) == approx(np.array([[2, 1], [1, 1]]))
+
+
+def test_calculus_gradient_ascent():
+    path = ca.gradient_ascent(lambda x: -2 * (x - 2), 0.0, lr=0.25, n_steps=3)
+    assert path.tolist() == [0, 1, 1.5, 1.75]
 
 
 # ── probability ─────────────────────────────────────────────────────────────────────────────────────────────────────

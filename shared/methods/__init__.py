@@ -5,10 +5,10 @@ Every public function carries the three registers in its docstring (🗣️ Plai
 "Hand-derived:" example that tests/test_methods.py asserts. A builder may add a function when a notebook needs one,
 with its docstring and its test, in the same commit.
 
-    from shared.methods import linalg, probability, statistics, regression, classification, ensembles, evaluation
+    from shared.methods import linalg, calculus, probability, statistics, regression, classification, ensembles, evaluation
     linalg.cosine_similarity([1, 0], [1, 1])      # 0.7071…
 """
-from . import classification, ensembles, evaluation, linalg, probability, regression, statistics
+from . import calculus, classification, ensembles, evaluation, linalg, probability, regression, statistics
 
-__all__ = ["linalg", "probability", "statistics", "regression", "classification", "ensembles", "evaluation"]
+__all__ = ["linalg", "calculus", "probability", "statistics", "regression", "classification", "ensembles", "evaluation"]
 FAMILIES = tuple(__all__)

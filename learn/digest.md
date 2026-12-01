@@ -2,6 +2,17 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 00.03.03
+
+BUILT — skeptic PASS, 0 findings standing (attempt 2; teachback on, 🗣️ not judged). Round 1's F1–F2 were revised; round 2 passed.
+
+Round 2:
+PASS — no findings.
+
+Round 1:
+F1: DOMINGOS — cell 16 (clinical, "What a clinician would do differently") — The advice "where detection may vary with something visible, such as age, predict from the patient's own group (Experiment 3)" has no sample-size condition. It sits in a paragraph about small local samples. The notebook's own Experiment 3 shows the per-band model loses at those sizes: it has higher variance, and its gain appears only with more data. — Cell 12 output, RMS gap, 3 bands vs one rate: 0.3445 vs 0.2347 at 5 patients, 0.2711 vs 0.1807 at 10, 0.1998 vs 0.1474 at 20, 0.1266 vs 0.1265 at 50. The bands win only from 100 (0.0937 vs 0.1174). Cell 13 itself says "One rate per age band was worse at small sizes", but the clinical cell drops that condition.
+F2: 🔬 — cell 16 (clinical, Results, Experiment 3 bullet), from the cell 12 column "held-out inside 1-rate Wald" — "at 1000 patients only 0.2098 of patients had their true chance inside its 95% range" reads as a coverage failure, but it is not one. The same cell defines the term as "95% range: should hold the truth in 95 of every 100 samples". That is a share of samples. 0.2098 is a share of patients, so the two numbers measure different things. The one-rate Wald interval is a range for the average chance (0.6492), not for each patient. — The explainer's 🔬 Misspecification paragraph says the one-rate model is "exact for the marginal P(X=1)" and that "its Wald interval shrinks around θ*". So its coverage of 0.6492 should be near 0.95, and no cell measures it. Any interval for an average that narrows as n grows will hold a falling share of patients when chances vary between patients, misspecified or not. That is the 0.9666 → 0.2098 fall in cell 12.
+
 ## 00.03.02
 
 BUILT — 1 reviewer finding standing (attempt 2; teachback on, 🗣️ not judged). Round 2's F1 stands in the notebook's review cell; round 1's F1–F2 were revised.

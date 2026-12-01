@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 5 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 6 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -43,3 +43,11 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `00_mathematical_foundations/03_probability/02_distributions_sampling.ipynb`</sub>
+
+### MLE & MAP Estimation
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `00_mathematical_foundations/03_probability/03_mle_map_estimation.ipynb`</sub>

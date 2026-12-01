@@ -5,10 +5,10 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy.special import ndtr, ndtri
+from scipy.special import betaincinv, ndtr, ndtri
 
 __all__ = ["posterior_positive", "natural_frequencies", "sequential_posterior", "binomial_pmf", "poisson_pmf",
-           "entropy", "kl_divergence", "mutual_information", "mle_bernoulli", "map_bernoulli",
+           "entropy", "kl_divergence", "mutual_information", "mle_bernoulli", "map_bernoulli", "wald_interval", "beta_interval",
            "fit_distribution", "dist_pdf", "dist_cdf", "dist_ppf", "dist_sample", "ks_statistic", "ks_two_sample", "ks_bootstrap",
            "dkw_bound", "total_variation", "binomial_poisson_tv", "dispersion_index"]
 
@@ -158,6 +158,42 @@ def map_bernoulli(x, a: float, b: float) -> float:
     """
     x = np.asarray(x, float)
     return float((x.sum() + a - 1) / (len(x) + a + b - 2))
+
+
+def wald_interval(k: int, n: int, z: float = 1.959964) -> tuple[float, float]:
+    """The usual "estimate plus or minus about two standard errors" range for a rate seen in k of n patients.
+
+    🗣️ Plain: take the share caught, then widen it either side by how much that share would wobble between samples
+    of the same size. The wobble is worked out from the share itself, so if every patient was caught (or none was) the
+    range shrinks to a single point.
+    💻 Developer: p = k/n; h = z·√(p(1 − p)/n); return (p − h, p + h). O(1). Not clipped to [0, 1].
+    🔬 Technical: θ̂ ± z·I(θ̂)^(−1/2), with I(θ) = n/(θ(1 − θ)) the Fisher information of n Bernoulli trials; coverage
+    tends to 1 − α as n → ∞ for fixed 0 < θ < 1; zero width at k ∈ {0, n}.
+
+    Hand-derived: wald_interval(3, 4) = 0.75 ± 1.959964·√(0.1875/4) = 0.75 ± 0.42434465 = (0.32565535, 1.17434465);
+    wald_interval(4, 4) = (1, 1).
+    """
+    p = k / n
+    h = z * math.sqrt(p * (1 - p) / n)
+    return p - h, p + h
+
+
+def beta_interval(a: float, b: float, level: float = 0.95) -> tuple[float, float]:
+    """Equal-tailed credible interval of a Beta(a, b) distribution: after a prior and some patients, the range that
+    holds the true rate with probability `level`.
+
+    🗣️ Plain: once earlier evidence and the new patients are combined into one curve of belief about the true rate,
+    this is the range that holds the rate with the stated chance, cutting equal chances off each end. It stays wide
+    when few patients were seen, even if every one was caught.
+    💻 Developer: (betaincinv(a, b, (1 − level)/2), betaincinv(a, b, (1 + level)/2)) via scipy.special. O(1). With a
+    Beta(a₀, b₀) prior and k of n caught, call beta_interval(a₀ + k, b₀ + n − k).
+    🔬 Technical: (I⁻¹(α/2; a, b), I⁻¹(1 − α/2; a, b)), α = 1 − level, I the regularised incomplete beta function (the
+    Beta CDF); the posterior of a Bernoulli rate under a Beta(a₀, b₀) prior is Beta(a₀ + k, b₀ + n − k).
+
+    Hand-derived: beta_interval(1, 1, 0.9) = (0.05, 0.95); Beta(2, 1) has CDF x², so beta_interval(2, 1) =
+    (√0.025, √0.975) = (0.15811388, 0.98742088).
+    """
+    return float(betaincinv(a, b, (1 - level) / 2)), float(betaincinv(a, b, (1 + level) / 2))
 
 
 # ── distributions and sampling (00.03.02) ──────────────────────────────────────────────────────────────────────────

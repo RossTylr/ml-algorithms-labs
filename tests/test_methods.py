@@ -173,6 +173,16 @@ def test_probability_map_bernoulli():
     assert pr.map_bernoulli([1, 0, 1, 1], 2, 2) == approx(4 / 6)
 
 
+def test_probability_wald_interval():
+    assert pr.wald_interval(3, 4) == approx((0.32565535, 1.17434465))
+    assert pr.wald_interval(4, 4) == approx((1, 1))
+
+
+def test_probability_beta_interval():
+    assert pr.beta_interval(1, 1, 0.9) == approx((0.05, 0.95))
+    assert pr.beta_interval(2, 1) == approx((math.sqrt(0.025), math.sqrt(0.975)))
+
+
 def test_probability_fit_distribution():
     assert pr.fit_distribution([1, math.e ** 2], "lognormal") == approx((1, 1))
     assert pr.fit_distribution([2, 4], "exponential") == approx((1 / 3,))

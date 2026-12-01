@@ -5,9 +5,12 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from scipy.special import ndtr, ndtri
 
 __all__ = ["posterior_positive", "natural_frequencies", "sequential_posterior", "binomial_pmf", "poisson_pmf",
-           "entropy", "kl_divergence", "mutual_information", "mle_bernoulli", "map_bernoulli"]
+           "entropy", "kl_divergence", "mutual_information", "mle_bernoulli", "map_bernoulli",
+           "fit_distribution", "dist_pdf", "dist_cdf", "dist_ppf", "dist_sample", "ks_statistic", "ks_two_sample", "ks_bootstrap",
+           "dkw_bound", "total_variation", "binomial_poisson_tv", "dispersion_index"]
 
 
 def posterior_positive(prevalence: float, sensitivity: float, specificity: float) -> float:
@@ -155,3 +158,258 @@ def map_bernoulli(x, a: float, b: float) -> float:
     """
     x = np.asarray(x, float)
     return float((x.sum() + a - 1) / (len(x) + a + b - 2))
+
+
+# ── distributions and sampling (00.03.02) ──────────────────────────────────────────────────────────────────────────
+DISTRIBUTIONS = ("lognormal", "exponential")
+
+
+def fit_distribution(x, family: str) -> tuple[float, ...]:
+    """Maximum-likelihood parameters of a named distribution fitted to positive values such as lengths of stay.
+
+    🗣️ Plain: pick, from all curves of one shape, the one under which the stays we saw were most likely. For the
+    log-normal that is the average and the spread of the logged stays; for the exponential it is one over the average
+    stay.
+    💻 Developer: "lognormal" → (mean(log x), std(log x, ddof=0)); "exponential" → (1 / mean(x),); O(n), O(1) memory
+    beyond the logs.
+    🔬 Technical: log-normal MLE μ̂ = (1/n)Σ ln xᵢ, σ̂² = (1/n)Σ(ln xᵢ − μ̂)² (biased, ddof 0); exponential MLE
+    λ̂ = n / Σxᵢ. Both assume the xᵢ are independent draws from one member of the family.
+
+    Hand-derived: fit_distribution([1, e²], "lognormal") = (1, 1) (logs 0 and 2); fit_distribution([2, 4],
+    "exponential") = (1/3,) = (0.33333333,).
+    """
+    x = np.asarray(x, float)
+    if family == "lognormal":
+        lx = np.log(x)
+        return float(lx.mean()), float(lx.std())
+    if family == "exponential":
+        return (float(1 / x.mean()),)
+    raise ValueError(f"family must be one of {DISTRIBUTIONS}")
+
+
+def dist_pdf(x, family: str, params) -> np.ndarray:
+    """Density of the fitted distribution at x: how crowded the stays are around each value.
+
+    🗣️ Plain: the height of the fitted curve; the area under it between two days is the share of patients whose stay
+    ends between them.
+    💻 Developer: lognormal φ((ln x − μ)/σ) / (xσ); exponential λe^{−λx}; vectorised, O(len(x)); x ≤ 0 gives 0.
+    🔬 Technical: f = F′; for LN(μ, σ²), f(x) = exp(−(ln x − μ)²/(2σ²)) / (xσ√(2π)); for Exp(λ), f(x) = λe^{−λx}.
+
+    Hand-derived: dist_pdf(1, "lognormal", (0, 1)) = 1/√(2π) = 0.39894228; dist_pdf(0, "exponential", (2,)) = 0 (x ≤ 0)
+    and dist_pdf(1, "exponential", (2,)) = 2e⁻² = 0.27067057.
+    """
+    x = np.asarray(x, float)
+    pos = x > 0
+    safe = np.where(pos, x, 1.0)
+    if family == "lognormal":
+        mu, sigma = params
+        out = np.exp(-((np.log(safe) - mu) ** 2) / (2 * sigma ** 2)) / (safe * sigma * math.sqrt(2 * math.pi))
+    elif family == "exponential":
+        out = params[0] * np.exp(-params[0] * safe)
+    else:
+        raise ValueError(f"family must be one of {DISTRIBUTIONS}")
+    return np.where(pos, out, 0.0)
+
+
+def dist_cdf(x, family: str, params) -> np.ndarray:
+    """Share of the fitted distribution at or below x: the cumulative distribution function (CDF).
+
+    🗣️ Plain: under the fitted curve, the share of patients discharged by day x; one minus it is the share still in
+    hospital after x days.
+    💻 Developer: lognormal Φ((ln x − μ)/σ); exponential 1 − exp(−λx); vectorised, O(len(x)); x ≤ 0 gives 0.
+    🔬 Technical: F(x) = Φ((ln x − μ)/σ) for LN(μ, σ²); F(x) = 1 − e^{−λx} for Exp(λ); both continuous on (0, ∞).
+
+    Hand-derived: dist_cdf(1, "lognormal", (0, 1)) = Φ(0) = 0.5; dist_cdf(ln 2, "exponential", (1,)) = 1 − 1/2 = 0.5.
+    """
+    x = np.asarray(x, float)
+    pos = x > 0
+    safe = np.where(pos, x, 1.0)
+    if family == "lognormal":
+        mu, sigma = params
+        out = ndtr((np.log(safe) - mu) / sigma)
+    elif family == "exponential":
+        out = 1 - np.exp(-params[0] * safe)
+    else:
+        raise ValueError(f"family must be one of {DISTRIBUTIONS}")
+    return np.where(pos, out, 0.0)
+
+
+def dist_ppf(q, family: str, params) -> np.ndarray:
+    """The value below which a share q of the fitted distribution lies: the inverse of dist_cdf (the quantile).
+
+    🗣️ Plain: the stay within which a share q of patients go home; q = 0.9 gives the stay that only one patient in ten
+    exceeds. Fed random shares between 0 and 1, it makes up stays with the fitted shape: that is sampling.
+    💻 Developer: lognormal exp(μ + σ·Φ⁻¹(q)); exponential −ln(1 − q)/λ; vectorised, O(len(q)).
+    🔬 Technical: F⁻¹(q) = inf{x : F(x) ≥ q}; if U ~ Uniform(0, 1) then F⁻¹(U) ~ F (inverse-transform sampling).
+
+    Hand-derived: dist_ppf(0.5, "lognormal", (0, 1)) = e⁰ = 1; dist_ppf(0.5, "exponential", (1,)) = ln 2 = 0.69314718.
+    """
+    q = np.asarray(q, float)
+    if family == "lognormal":
+        mu, sigma = params
+        return np.exp(mu + sigma * ndtri(q))
+    if family == "exponential":
+        return -np.log1p(-q) / params[0]
+    raise ValueError(f"family must be one of {DISTRIBUTIONS}")
+
+
+def dist_sample(n: int, family: str, params, seed: int = 42, decimals: int | None = None) -> np.ndarray:
+    """n made-up values from the fitted distribution by inverse-transform sampling, optionally rounded like the records.
+
+    🗣️ Plain: draw n random shares between 0 and 1 and read off the stay each one corresponds to on the fitted curve;
+    with decimals=1 the made-up stays are rounded to a tenth of a day, as the admission records are.
+    💻 Developer: dist_ppf(default_rng(seed).random(n)), then np.round(·, decimals) if given; O(n) time and memory.
+    🔬 Technical: Xᵢ = F⁻¹(Uᵢ) with Uᵢ i.i.d. Uniform(0, 1), so Xᵢ i.i.d. ~ F; rounding maps F to its discretisation.
+
+    Hand-derived: dist_sample(3, "exponential", (1,), seed=0) = −ln(1 − u) for the first three u of
+    np.random.default_rng(0).random(); the mean of 200,000 draws from exponential rate 2 is 0.5 to within 0.005.
+    """
+    u = np.random.default_rng(seed).random(n)
+    x = dist_ppf(u, family, params)
+    return np.round(x, decimals) if decimals is not None else x
+
+
+def ks_statistic(x, cdf) -> float:
+    """Largest vertical gap between a sample's empirical CDF and a model's CDF (the Kolmogorov–Smirnov distance).
+
+    🗣️ Plain: line the patients up by length of stay. At each one, compare the share of patients seen so far with the
+    share the model says should have gone home by then. Report the worst gap: 0 is a perfect match, 1 the worst.
+    💻 Developer: sort x, F = cdf(x); D = max(max(i/n − Fᵢ), max(Fᵢ − (i − 1)/n)), i = 1..n; ties need no special case;
+    O(n log n) time, O(n) memory.
+    🔬 Technical: Dₙ = sup_x |Fₙ(x) − F(x)|; for continuous F the supremum is attained at a jump of Fₙ, from one side.
+
+    Hand-derived: against Uniform(0, 1) (cdf t ↦ t), ks_statistic([0.5]) = max(1 − 0.5, 0.5 − 0) = 0.5 and
+    ks_statistic([0.25, 0.75]) = max(0.5 − 0.25, 1 − 0.75, 0.25 − 0, 0.75 − 0.5) = 0.25.
+    """
+    x = np.sort(np.asarray(x, float))
+    n = len(x)
+    F = np.asarray(cdf(x), float)
+    i = np.arange(1, n + 1)
+    return float(max((i / n - F).max(), (F - (i - 1) / n).max()))
+
+
+def ks_two_sample(x, y) -> float:
+    """Largest gap between the empirical CDFs of two samples (two-sample Kolmogorov–Smirnov distance).
+
+    🗣️ Plain: for every possible stay, compare the share of each group of patients who had gone home by then; report the
+    worst difference. Used here to ask how far a sample of n stays is from a very large reference sample.
+    💻 Developer: between two neighbouring distinct values u_j < u_{j+1} of x the curve F_x is flat, so the gap there is
+    largest at F_y(u_j) or just before u_{j+1}; both come from searchsorted into sorted y. O(m log m) to sort y (skipped
+    when y is already sorted) plus O(n log m); pass the small sample as x and a large reference as y.
+    🔬 Technical: D = sup_t |F_x(t) − F_y(t)|; both are right-continuous step functions, so D is the larger of
+    |F_x(u_j) − F_y(u_j)|, |F_x(u_j) − F_y(u_{j+1}−)|, F_y(u_1−) and 1 − F_y(u_k). Exact with ties.
+
+    Hand-derived: ks_two_sample([1, 2], [2, 3]) = 0.5 (at 1: 0.5 against 0; at 2: 1 against 0.5; at 3: 1 against 1);
+    ks_two_sample([1, 1], [1]) = 0.
+    """
+    x = np.sort(np.asarray(x, float))
+    y = np.asarray(y, float)
+    if np.any(np.diff(y) < 0):
+        y = np.sort(y)
+    u = np.unique(x)
+    fx = np.searchsorted(x, u, side="right") / len(x)
+    fy = np.searchsorted(y, u, side="right") / len(y)
+    fy_left = np.searchsorted(y, u, side="left") / len(y)
+    gaps = [np.abs(fx - fy).max(), np.abs(fx[:-1] - fy_left[1:]).max() if len(u) > 1 else 0.0, fy_left[0], 1 - fy[-1]]
+    return float(max(gaps))
+
+
+def ks_bootstrap(x, family: str, n_boot: int = 500, seed: int = 42, decimals: int | None = None):
+    """Goodness of fit by parametric bootstrap: the KS distance of x from its own fitted family, and how often samples
+    truly drawn from that fit, refitted the same way, land at least as far from their own fit.
+
+    🗣️ Plain: suppose the stays really did come from the fitted curve. Make up many hospitals of the same size from it,
+    fit each one the same way, and see how often a made-up hospital looks as unlike its curve as the real one does. A
+    small share says the shape is wrong; a large share says this many patients cannot tell.
+    💻 Developer: θ̂ = fit(x); D = ks(x, cdf(θ̂)); for b in 1..B: x_b = sample(n, θ̂, seed + b, decimals),
+    D_b = ks(x_b, cdf(fit(x_b))); p = (1 + #{D_b ≥ D}) / (B + 1). Returns (D, p, D_b array). O(B·n log n) time,
+    O(n + B) memory.
+    🔬 Technical: with θ estimated from the same data the Kolmogorov null distribution of D is wrong (too wide:
+    Lilliefors); refitting each replicate approximates the null law of D under H₀: X ~ F_θ for some θ. Rounding the
+    replicates to the records' precision (decimals) keeps the null matched to discretised data.
+
+    Hand-derived: ks_bootstrap([1, 1, 1, 1], "exponential"): fitted rate 1, F(1) = 1 − e⁻¹, the empirical CDF jumps from
+    0 to 1 at 1, so D = max(1 − 0.63212056, 0.63212056 − 0) = 0.63212056; four equal stays are rare under an exponential,
+    so p < 0.05.
+    """
+    x = np.asarray(x, float)
+    theta = fit_distribution(x, family)
+    d = ks_statistic(x, lambda t: dist_cdf(t, family, theta))
+    null = np.empty(n_boot)
+    for b in range(n_boot):
+        xb = dist_sample(len(x), family, theta, seed=seed + b + 1, decimals=decimals)
+        tb = fit_distribution(xb, family)
+        null[b] = ks_statistic(xb, lambda t: dist_cdf(t, family, tb))
+    return d, float((1 + (null >= d).sum()) / (n_boot + 1)), null
+
+
+def dkw_bound(n: int, alpha: float = 0.05) -> float:
+    """Distribution-free width ε such that a sample's empirical CDF stays within ε of the truth everywhere, with
+    probability at least 1 − alpha (the Dvoretzky–Kiefer–Wolfowitz inequality).
+
+    🗣️ Plain: whatever the shape of the stays, with n patients the share discharged by any day is off by at most this
+    much in 95 hospitals out of 100. Four times the patients halves it.
+    💻 Developer: sqrt(ln(2/alpha) / (2n)); O(1).
+    🔬 Technical: P(sup_x |Fₙ(x) − F(x)| > ε) ≤ 2e^{−2nε²} (Massart's constant), so ε = √(ln(2/α)/(2n)); holds for
+    every F, exact for none.
+
+    Hand-derived: dkw_bound(1, 0.05) = √(ln 40 / 2) = √1.84443973 = 1.35810152; dkw_bound(4) = 0.67905076.
+    """
+    return math.sqrt(math.log(2 / alpha) / (2 * n))
+
+
+def total_variation(p, q) -> float:
+    """Total variation distance: the largest difference two distributions can give the probability of any one event.
+
+    🗣️ Plain: compare two forecasts of the same count, bar by bar; half the total mismatch is the most they can
+    disagree on the chance of anything, such as "a day with nine or more admissions".
+    💻 Developer: 0.5 · Σ|p − q| over a shared support; both must sum to 1; O(k).
+    🔬 Technical: d_TV(P, Q) = sup_A |P(A) − Q(A)| = ½ Σₖ |pₖ − qₖ| ∈ [0, 1].
+
+    Hand-derived: total_variation([0.5, 0.5], [0.25, 0.75]) = 0.5 · (0.25 + 0.25) = 0.25.
+    """
+    p, q = np.asarray(p, float), np.asarray(q, float)
+    return float(0.5 * np.abs(p - q).sum())
+
+
+def binomial_poisson_tv(n: int, p: float) -> tuple[float, float]:
+    """Total variation distance between Binomial(n, p) and Poisson(np), with Le Cam's upper bound np².
+
+    🗣️ Plain: count events among n chances, each with the same small probability p. The Poisson forecast of that count
+    needs only the average np; this says how far it can be from the exact count's forecast. The rarer each event, the
+    closer.
+    💻 Developer: pmfs in log space (lgamma) for k = 0..K, K = min(n, ⌈np + 20√(np) + 20⌉); TV = ½(Σ|bₖ − πₖ| + both
+    tails beyond K); returns (tv, n·p²). O(K) time and memory.
+    🔬 Technical: d_TV(Bin(n, p), Poi(np)) ≤ np² (Le Cam 1960); with λ = np fixed the bound is λ²/n → 0 as n → ∞, which
+    is the Poisson limit of the binomial.
+
+    Hand-derived: binomial_poisson_tv(1, 0.5): Binomial {0.5, 0.5}; Poisson(0.5) {0.60653066, 0.30326533, rest
+    0.09020401}; TV = ½(0.10653066 + 0.19673467 + 0.09020401) = 0.19673467; bound 0.25.
+    """
+    lam = n * p
+    K = int(min(n, math.ceil(lam + 20 * math.sqrt(lam) + 20)))
+    k = np.arange(K + 1)
+    lg = np.vectorize(math.lgamma)
+    if p >= 1:
+        b = (k == n).astype(float)
+    else:
+        b = np.exp(lg(n + 1) - lg(k + 1) - lg(n - k + 1) + k * math.log(p) + (n - k) * math.log1p(-p)) if p > 0 \
+            else (k == 0).astype(float)
+    pi = np.exp(-lam + k * math.log(lam) - lg(k + 1)) if lam > 0 else (k == 0).astype(float)
+    tv = 0.5 * (np.abs(b - pi).sum() + max(0.0, 1 - b.sum()) + max(0.0, 1 - pi.sum()))
+    return float(tv), float(n * p * p)
+
+
+def dispersion_index(counts) -> float:
+    """Variance of a set of counts divided by their mean: 1 for a Poisson count, above 1 when the rate itself varies.
+
+    🗣️ Plain: if admissions arrive independently at one steady rate, the day-to-day spread in counts is fixed by the
+    average; a ratio well above 1 means some days run at a higher rate than others.
+    💻 Developer: var(counts, ddof=1) / mean(counts); O(n).
+    🔬 Technical: D = s²/x̄; for i.i.d. Poisson counts E[s²] = E[x̄] = λ, and (n − 1)D is approximately χ²ₙ₋₁; a
+    mixture of Poisson rates gives Var = E[λ] + Var(λ) > E[λ].
+
+    Hand-derived: dispersion_index([2, 4, 6]) = 4 / 4 = 1; dispersion_index([0, 0, 6]) = 12 / 2 = 6.
+    """
+    c = np.asarray(counts, float)
+    return float(c.var(ddof=1) / c.mean())

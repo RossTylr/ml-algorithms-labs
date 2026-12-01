@@ -173,6 +173,82 @@ def test_probability_map_bernoulli():
     assert pr.map_bernoulli([1, 0, 1, 1], 2, 2) == approx(4 / 6)
 
 
+def test_probability_fit_distribution():
+    assert pr.fit_distribution([1, math.e ** 2], "lognormal") == approx((1, 1))
+    assert pr.fit_distribution([2, 4], "exponential") == approx((1 / 3,))
+    with pytest.raises(ValueError):
+        pr.fit_distribution([1, 2], "gamma")
+
+
+def test_probability_dist_pdf():
+    assert pr.dist_pdf(1, "lognormal", (0, 1)) == approx(1 / math.sqrt(2 * math.pi))
+    assert pr.dist_pdf(0, "exponential", (2,)) == 0 and pr.dist_pdf(1, "exponential", (2,)) == approx(2 * math.exp(-2))
+    x = np.linspace(0.01, 60, 200_001)  # the density integrates to the CDF
+    assert np.trapezoid(pr.dist_pdf(x, "lognormal", (1.8, 0.6)), x) == approx(pr.dist_cdf(60, "lognormal", (1.8, 0.6)), abs=1e-4)
+
+
+def test_probability_dist_cdf():
+    assert pr.dist_cdf(1, "lognormal", (0, 1)) == approx(0.5)
+    assert pr.dist_cdf(math.log(2), "exponential", (1,)) == approx(0.5)
+    assert pr.dist_cdf([0, -1], "lognormal", (0, 1)).tolist() == [0, 0]
+
+
+def test_probability_dist_ppf():
+    assert pr.dist_ppf(0.5, "lognormal", (0, 1)) == approx(1)
+    assert pr.dist_ppf(0.5, "exponential", (1,)) == approx(math.log(2))
+    q = np.array([0.1, 0.9])
+    assert pr.dist_cdf(pr.dist_ppf(q, "lognormal", (1.8, 0.6)), "lognormal", (1.8, 0.6)) == approx(q)
+
+
+def test_probability_dist_sample():
+    u = np.random.default_rng(0).random(3)
+    assert pr.dist_sample(3, "exponential", (1,), seed=0) == approx(-np.log(1 - u))
+    assert pr.dist_sample(200_000, "exponential", (2,)).mean() == approx(0.5, abs=0.005)
+    assert np.all(pr.dist_sample(50, "lognormal", (1.8, 0.6), decimals=1) * 10 % 1 == approx(0, abs=1e-9))
+
+
+def test_probability_ks_statistic():
+    assert pr.ks_statistic([0.5], lambda t: t) == approx(0.5)
+    assert pr.ks_statistic([0.25, 0.75], lambda t: t) == approx(0.25)
+
+
+def test_probability_ks_two_sample():
+    assert pr.ks_two_sample([1, 2], [2, 3]) == approx(0.5)
+    assert pr.ks_two_sample([1, 2, 3], [1, 2, 3]) == 0 and pr.ks_two_sample([1, 1], [1]) == 0
+    x, y = np.random.default_rng(1).normal(size=40).round(1), np.random.default_rng(2).normal(size=300).round(1)
+    t = np.concatenate([x, y])  # brute force over every jump point of either curve
+    brute = np.abs((x[:, None] <= t).mean(0) - (y[:, None] <= t).mean(0)).max()
+    assert pr.ks_two_sample(x, y) == approx(brute) == approx(pr.ks_two_sample(y, x))
+
+
+def test_probability_ks_bootstrap():
+    d, p, null = pr.ks_bootstrap([1, 1, 1, 1], "exponential")
+    assert d == approx(1 - math.exp(-1)) and p < 0.05 and len(null) == 500
+    x = pr.dist_sample(300, "lognormal", (1.8, 0.6), seed=7)
+    assert pr.ks_bootstrap(x, "lognormal", n_boot=200)[1] > 0.05
+
+
+def test_probability_dkw_bound():
+    assert pr.dkw_bound(1, 0.05) == approx(math.sqrt(math.log(40) / 2))
+    assert pr.dkw_bound(4) == approx(0.67905076)
+
+
+def test_probability_total_variation():
+    assert pr.total_variation([0.5, 0.5], [0.25, 0.75]) == approx(0.25)
+
+
+def test_probability_binomial_poisson_tv():
+    tv, bound = pr.binomial_poisson_tv(1, 0.5)
+    assert tv == approx(0.19673467) and bound == approx(0.25)
+    tvs = [pr.binomial_poisson_tv(n, 4 / n)[0] for n in (10, 100, 1000)]
+    assert tvs[0] > tvs[1] > tvs[2] and all(t <= 16 / n for t, n in zip(tvs, (10, 100, 1000)))
+
+
+def test_probability_dispersion_index():
+    assert pr.dispersion_index([2, 4, 6]) == approx(1)
+    assert pr.dispersion_index([0, 0, 6]) == approx(6)
+
+
 # ── statistics ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_statistics_mean():
     assert st.mean([1, 2, 3, 4]) == 2.5

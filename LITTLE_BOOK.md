@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 4 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 5 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -35,3 +35,11 @@ Think of a smoke alarm in a large block of flats where real fires are rare. It r
 > 📈 *(central figure)*
 
 <sub>P1 · explain · `00_mathematical_foundations/03_probability/01_probability_fundamentals_bayes.ipynb`</sub>
+
+### Distributions & Sampling
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `00_mathematical_foundations/03_probability/02_distributions_sampling.ipynb`</sub>

@@ -456,6 +456,30 @@ def test_statistics_describe():
     assert d["sd"] == approx(math.sqrt(1902.5))
 
 
+def test_statistics_welch_test():
+    r = st.welch_test([1, 2, 3], [4, 5, 6])
+    assert (r["diff"], r["se"], r["t"], r["df"]) == (approx(-3), approx(math.sqrt(2 / 3)), approx(-3.67423461), approx(4))
+    assert r["p"] == approx(0.02131164, abs=1e-8)
+    assert (r["lo"], r["hi"]) == (approx(-5.26695794), approx(-0.73304206))
+    from scipy import stats
+    x, y = np.random.default_rng(1).lognormal(size=(2, 25))
+    assert r["p"] == approx(stats.ttest_ind([1, 2, 3], [4, 5, 6], equal_var=False).pvalue)
+    assert st.welch_test(x, y)["p"] == approx(stats.ttest_ind(x, y, equal_var=False).pvalue)
+
+
+def test_statistics_mann_whitney():
+    r = st.mann_whitney([1, 2, 3], [4, 5, 6])
+    assert (r["U"], r["auc"], r["p"], r["method"]) == (0, 0, approx(0.1), "exact")
+    assert st.mann_whitney([1, 2], [3, 4])["p"] == approx(1 / 3)
+    r = st.mann_whitney([1, 1, 2, 3], [2, 4, 5, 5], exact=False)
+    assert (r["U"], r["p"], r["method"]) == (1.5, approx(0.07775990, abs=1e-8), "normal")
+    from scipy import stats
+    x, y = np.random.default_rng(2).lognormal(size=(2, 6))
+    assert st.mann_whitney(x, y)["p"] == approx(stats.mannwhitneyu(x, y, method="exact").pvalue)
+    x, y = np.random.default_rng(3).lognormal(size=(2, 40)).round(1)
+    assert st.mann_whitney(x, y)["p"] == approx(stats.mannwhitneyu(x, y, method="asymptotic").pvalue)
+
+
 # ── regression ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_regression_add_intercept():
     assert rg.add_intercept([[2], [3]]).tolist() == [[1, 2], [1, 3]]

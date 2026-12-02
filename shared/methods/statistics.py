@@ -8,7 +8,7 @@ import numpy as np
 
 __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bootstrap_ci", "cohens_d",
            "pearson_r", "spearman_rho", "median", "quantile", "iqr", "mad", "trimmed_mean", "skewness",
-           "excess_kurtosis", "describe"]
+           "excess_kurtosis", "describe", "welch_test", "mann_whitney"]
 
 
 def mean(x) -> float:
@@ -310,3 +310,85 @@ def describe(x, prop: float = 0.1) -> dict:
     return {"n": len(x), "mean": mean(x), "median": median(x), "trimmed_mean": trimmed_mean(x, prop),
             "sd": math.sqrt(variance(x)), "iqr": iqr(x), "mad": mad(x), "skewness": skewness(x),
             "excess_kurtosis": excess_kurtosis(x)}
+
+
+# ── hypothesis tests: parametric, rank-based, exact (02.02.01) ──────────────────────────────────────────────────────
+def welch_test(a, b, level: float = 0.95) -> dict:
+    """Welch's two-sample t-test: the gap in means, its confidence interval and a two-sided p-value.
+
+    🗣️ Plain: how far apart the two groups' average stays are, a range of gaps the data are compatible with, and how
+    often a gap at least this many standard errors from zero would turn up if the two groups really had the same
+    average. A small p says the data sit badly with "no difference"; it does not say how big the difference is.
+    💻 Developer: (t, df) from welch_t; p = 2·T_df(−|t|) with scipy.special.stdtr; interval diff ± T_df⁻¹((1 + level)/2)·se
+    with stdtrit. Returns {"diff", "se", "t", "df", "p", "lo", "hi"}; O(n) time, O(1) extra memory.
+    🔬 Technical: diff = ā − b̄, se = √(s_a²/n_a + s_b²/n_b), t = diff/se referred to Student's t with Welch–Satterthwaite
+    df; exact only for Normal data, otherwise justified by the central limit theorem as n grows; H₀: μ_a = μ_b.
+
+    Hand-derived: welch_test([1, 2, 3], [4, 5, 6]): diff −3, se √(2/3) = 0.81649658, t −3.67423461, df 4,
+    p = 2·T₄(−3.674) = 0.02131164, interval −3 ± 2.77644511 × 0.81649658 = (−5.26695794, −0.73304206).
+    """
+    from scipy.special import stdtr, stdtrit
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    t, df = welch_t(a, b)
+    diff = float(a.mean() - b.mean())
+    se = math.sqrt(variance(a) / len(a) + variance(b) / len(b))
+    q = float(stdtrit(df, (1 + level) / 2))
+    return {"diff": diff, "se": se, "t": t, "df": df, "p": float(2 * stdtr(df, -abs(t))),
+            "lo": diff - q * se, "hi": diff + q * se}
+
+
+def _midranks(x) -> tuple[np.ndarray, np.ndarray]:
+    """Ranks 1..n with ties given their average rank, and the size of each tie group; O(n log n)."""
+    _, inv, counts = np.unique(np.asarray(x, float), return_inverse=True, return_counts=True)
+    top = np.cumsum(counts)
+    return (top - (counts - 1) / 2)[inv], counts
+
+
+_SPLITS: dict = {}
+
+
+def _splits(n: int, k: int) -> np.ndarray:
+    """Every way to choose k of n positions, as a (C(n, k), k) index array; cached."""
+    if (n, k) not in _SPLITS:
+        _SPLITS[(n, k)] = np.array(list(itertools.combinations(range(n), k)), dtype=np.int64).reshape(-1, k)
+    return _SPLITS[(n, k)]
+
+
+def mann_whitney(a, b, exact: bool | None = None, max_exact: int = 20000) -> dict:
+    """Mann–Whitney U (Wilcoxon rank-sum) test: does a patient from one group tend to sit above one from the other?
+
+    🗣️ Plain: line every patient up from shortest stay to longest, forget the stays and keep only the places in the
+    line. If the protocol did nothing, its patients' places would be scattered at random; the test asks how often a
+    random scatter gives places as lopsided as these. A 90-day stay counts only as "last in line", so one extreme
+    patient cannot swamp it.
+    💻 Developer: midranks of the pooled values; U = R_a − n_a(n_a + 1)/2; auc = U/(n_a·n_b). Exact (default when
+    C(n, n_a) ≤ max_exact): enumerate every split of the ranks, p = share with |R − E R| ≥ |R_obs − E R|. Otherwise
+    Normal approximation with tie and continuity corrections (as scipy's 'asymptotic'). Returns {"U", "auc", "p",
+    "method"}; exact is O(C(n, n_a)·n_a) time and memory, the approximation O(n log n).
+    🔬 Technical: U counts pairs (aᵢ, bⱼ) with aᵢ > bⱼ, ties ½, so U/(n_a n_b) estimates P(A > B) + ½P(A = B). Under H₀
+    (the two samples are exchangeable) the permutation distribution of R_a is exact for any distribution;
+    Var(U) = n_a n_b/12 · [(n + 1) − Σ(t³ − t)/(n(n − 1))] over tie groups t. It tests stochastic ordering, not
+    equality of means or of medians.
+
+    Hand-derived: mann_whitney([1, 2, 3], [4, 5, 6]): U 0, auc 0; exact over C(6, 3) = 20 splits, 2 as extreme → p 0.1.
+    mann_whitney([1, 1, 2, 3], [2, 4, 5, 5], exact=False): R_a = 1.5 + 1.5 + 3.5 + 5 = 11.5, U 1.5; Var(U) = 16/12 ×
+    (9 − 18/56) = 11.5714; z = (6.5 − 0.5)/3.4017 = 1.7638; p 0.07775990.
+    """
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    na, nb = len(a), len(b)
+    n = na + nb
+    r, counts = _midranks(np.concatenate([a, b]))
+    ra = float(r[:na].sum())
+    u = ra - na * (na + 1) / 2
+    if exact is None:
+        exact = math.comb(n, na) <= max_exact
+    if exact:
+        sums = r[_splits(n, na)].sum(axis=1)
+        centre = na * (n + 1) / 2
+        p = float(np.mean(np.abs(sums - centre) >= abs(ra - centre) - 1e-9))
+    else:
+        from scipy.special import ndtr
+        var = na * nb / 12 * ((n + 1) - float((counts ** 3 - counts).sum()) / (n * (n - 1)))
+        z = (abs(u - na * nb / 2) - 0.5) / math.sqrt(var) if var > 0 else 0.0
+        p = float(min(1.0, 2 * ndtr(-max(z, 0.0))))
+    return {"U": float(u), "auc": float(u / (na * nb)), "p": p, "method": "exact" if exact else "normal"}

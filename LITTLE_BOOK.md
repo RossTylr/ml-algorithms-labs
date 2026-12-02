@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 19 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 20 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -161,3 +161,11 @@ Picture a year of one ward's discharges written on cards, one card per patient, 
 > 📈 *Mean stay exceeded the median in all 5 departments by {E1[*
 
 <sub>P2 · decide · `02_statistical_foundations/01_descriptive/01_central_tendency_dispersion_shape.ipynb`</sub>
+
+### Hypothesis Testing — Parametric, Non-Parametric & Exact
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Same protocol, same true cut ({TRUE_CUT:.2f} days): p < 0.05 in {E2.iloc[0, 0]:.3f} of {T:,} trials at 10 per arm, {E2.iloc[-1, 0]:.3f} at 300*
+
+<sub>P3 · explain · `02_statistical_foundations/02_inferential/01_hypothesis_testing_parametric_non_parametric_exact.ipynb`</sub>

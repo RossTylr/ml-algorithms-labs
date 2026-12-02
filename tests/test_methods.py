@@ -1003,3 +1003,76 @@ def test_wrangling_tukey_fence():
 
 def test_wrangling_cap():
     assert wr.cap([-5, 3, 100], -3.5, 14.5).tolist() == [-3.5, 3, 14.5]
+
+
+# ── queries ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import queries as qy  # noqa: E402
+
+EIGHT = {  # patient: (split, adverse event, drugs) — the by-hand eight of 01.06.01
+    1: ("derivation", 1, ["nsaid", "warfarin"]), 2: ("derivation", 1, ["doac", "nsaid", "opioid"]),
+    3: ("derivation", 0, ["nsaid", "opioid"]), 4: ("derivation", 0, ["nsaid", "opioid", "paracetamol"]),
+    5: ("derivation", 0, ["paracetamol", "warfarin"]), 6: ("held_out", 1, ["doac", "nsaid", "opioid"]),
+    7: ("held_out", 0, ["nsaid", "opioid"]), 8: ("held_out", 0, ["doac", "warfarin"])}
+
+
+def _eight():
+    pt = pd.DataFrame([(k, "40-64", y, s) for k, (s, y, _) in EIGHT.items()], columns=["patient_id", "age_band", "adverse_event", "split"])
+    rx = pd.DataFrame([(k, d) for k, (_, _, ds) in EIGHT.items() for d in ds], columns=["patient_id", "drug"])
+    return {"patients": pt, "prescriptions": rx}
+
+
+def test_queries_prescribing_tables():
+    long = pd.DataFrame([(0, "18-39", "nsaid", "drug", 0), (0, "18-39", "cond:pain", "condition", 0),
+                         (1, "80+", "doac", "drug", 1), (1, "80+", "nsaid", "drug", 1)],
+                        columns=["patient_id", "age_band", "item", "kind", "adverse_event"])
+    t = qy.prescribing_tables(long)
+    assert len(t["patients"]) == 2 and len(t["prescriptions"]) == 3 and t["conditions"]["condition"].tolist() == ["pain"]
+    assert t["patients"]["adverse_event"].tolist() == [0, 1] and set(t["patients"]["split"]) <= {"derivation", "held_out"}
+
+
+def test_queries_connect():
+    con = qy.connect({"t": pd.DataFrame({"a": [1, 2]})})
+    assert con.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 2
+
+
+def test_queries_pipeline_sql():
+    con = qy.connect(_eight())
+    r = pd.read_sql_query(qy.pipeline_sql("rates", min_n=1), con).set_index(["drug_a", "drug_b"])
+    assert len(r) == 7 and r.loc[("nsaid", "opioid"), "n"] == 3 and r.loc[("nsaid", "opioid"), "ae_rate"] == approx(1 / 3)
+    s = pd.read_sql_query(qy.pipeline_sql(min_n=1), con).set_index("patient_id")
+    assert s.score.tolist() == approx([1.0, 1 / 3, 0.0]) and (s.loc[6, "drug_a"], s.loc[6, "drug_b"]) == ("doac", "nsaid")
+    assert pd.isna(s.loc[8, "drug_a"])
+    d = pd.read_sql_query(qy.pipeline_sql(min_n=1, tiebreak="desc"), con).set_index("patient_id")
+    assert (d.loc[6, "drug_a"], d.loc[6, "drug_b"]) == ("doac", "opioid") and d.score.tolist() == s.score.tolist()
+
+
+def test_queries_stage_counts():
+    c = qy.stage_counts(qy.connect(_eight()), min_n=1).set_index("stage")
+    assert c.rows.tolist() == [12, 9, 7, 5, 4, 3]
+    assert c.patients.drop("rates").tolist() == [5, 5, 3, 2, 3] and np.isnan(c.loc["rates", "patients"])
+
+
+def test_queries_pipeline_pandas():
+    p = qy.pipeline_pandas(_eight(), min_n=1)
+    r = p["rates"].set_index(["drug_a", "drug_b"])
+    assert len(r) == 7 and r.loc[("nsaid", "opioid"), "n_ae"] == 1 and r.loc[("nsaid", "opioid"), "ae_rate"] == approx(1 / 3)
+    s = p["scores"].set_index("patient_id")
+    assert s.score.tolist() == approx([1.0, 1 / 3, 0.0]) and s.loc[6, "drug_b"] == "nsaid"
+    assert qy.pipeline_pandas(_eight(), min_n=1, tiebreak="desc")["scores"].set_index("patient_id").loc[6, "drug_b"] == "opioid"
+
+
+def test_queries_pair_rates_python():
+    t = _eight()
+    r = qy.pair_rates_python(t["patients"].itertuples(index=False), t["prescriptions"].itertuples(index=False), min_n=1)
+    assert len(r) == 7 and r[("nsaid", "opioid")] == (3, 1) and r[("doac", "nsaid")] == (1, 1)
+    assert qy.pair_rates_python(t["patients"].itertuples(index=False), t["prescriptions"].itertuples(index=False), min_n=2) == {("nsaid", "opioid"): (3, 1)}
+
+
+def test_queries_generator_risk():
+    assert qy.generator_risk({"nsaid", "warfarin"}) == 1.0 and qy.generator_risk(["ssri", "mirtazapine"]) == 0.6
+    assert qy.generator_risk({"ssri", "mirtazapine", "opioid", "benzodiazepine"}) == 1.0 and qy.generator_risk({"nsaid", "paracetamol"}) == 0.0
+    from datasets import load_prescribing
+    t = qy.prescribing_tables(load_prescribing(n_patients=2000, as_frame=True))
+    risk = t["prescriptions"].groupby("patient_id").drug.agg(qy.generator_risk)
+    ae = t["patients"].set_index("patient_id").adverse_event.loc[risk.index]
+    assert (ae[risk == 1.0] == 1).all() and (ae[risk == 0.0] == 0).all() and 0.4 < ae[risk == 0.6].mean() < 0.8

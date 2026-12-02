@@ -2,6 +2,10 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 01.06.01
+
+BLOCKED — a dependency could not be installed (attempt 1). `duckdb` is listed in requirements/dev.txt but is not in the project venv; the builder's `pip install "duckdb>=0.10"` was refused by the permission system, so Experiment 2 (DuckDB vs SQLite) is a ⛔ Abstention. Every gate passed (G5 4/5 with one abstained); no skeptic round was run. Nothing stands in a review cell.
+
 ## 01.05.01
 
 BUILT — 2 reviewer findings standing (attempt 2; teachback on, the explainer's 🗣️ paragraph not judged). Round 2's F1 and F2 stand in the notebook's review cell; round 1's F1–F3 were revised (round 1's U1 on the 1:1 and 10:1 rankings became round 2's F1).

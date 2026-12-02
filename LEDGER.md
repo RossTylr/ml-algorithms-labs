@@ -2,16 +2,17 @@
 
 Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four usage fields (input, output, cache read, cache creation).
 
-**Built** 15 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 1 · **Findings standing** 29 · **Median tokens/built** 18047927 · **Median seconds/built** 2659
+**Built** 15 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 2 · **Findings standing** 29 · **Median tokens/built** 18047927 · **Median seconds/built** 2659
 
-**pass^1** 1/16 (6%) — BUILT at the first attempt, over notebooks with any row  
-**pass@3** 15/16 (94%) — BUILT within three attempts, over the same notebooks  
+**pass^1** 1/17 (6%) — BUILT at the first attempt, over notebooks with any row  
+**pass@3** 15/17 (88%) — BUILT within three attempts, over the same notebooks  
 **Median usd/built** — (0 of 15 BUILT rows carry usd)
 
 **Halts cleared** 1 — last 2026-12-01T19:42, by a person: verdict contract changed V9–V11; 00.01.03 reset; loop may build
 
 | ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-02T15:39 | 01.06.01 | 1 | **BLOCKED** | 14/14 pass | n/a | 0 | 0 | 0 | 8912399 |  | 1504 |  |
 | 2026-12-02T15:14 | 01.05.01 | 2 | **BUILT** | 14/14 pass | REVISE | 2 | 0 | 0 | 21499897 |  | 3538 |  |
 | 2026-12-02T14:14 | 01.04.01 | 2 | **BUILT** | 15/15 pass | REVISE | 3 | 0 | 0 | 18047927 |  | 2879 |  |
 | 2026-12-02T13:26 | 01.03.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 23246872 |  | 2766 |  |
@@ -36,6 +37,7 @@ Rows before 2026-10-29 record tokens under the earlier single-field definition; 
 ## Blocked — do not retry without a manifest change
 
 - `00.01.02` — F1 near-zero direction called least determined, but gap 0.817 makes it well identified;F2 eigenvalue sum 12.01 called trace of correlation (ddof mismatch, exact 12);F3 |cos| and AUC undefined in Plain/Clinical Reading
+- `01.06.01` — dependency: duckdb could not be installed (pip install into .venv refused by the permission system); Experiment 2 DuckDB vs SQLite abstained; all gates pass
 
 ## Halts cleared — by a person; the halt window restarts after each
 

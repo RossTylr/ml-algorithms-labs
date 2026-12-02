@@ -632,3 +632,128 @@ def test_numerics_least_squares():
 def test_numerics_least_squares_exact():
     assert nu.least_squares_exact([0, 1, 2], [1, 3, 5]).tolist() == [1, 2]
     assert nu.least_squares_exact([-1, 1], [-1, 1], alpha=2).tolist() == [0, 0.5]
+
+
+# ── streams ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import streams as sm  # noqa: E402
+
+OBX_HR131 = "OBX|NM|8867-4^HR|P1|202403010000|131|/min"
+OBX_SPO2_BLANK = "OBX|NM|59408-5^SPO2|P1|202403010000||%"
+OBX_SBP90 = "OBX|NM|8480-6^SBP|P2|202403010000|90|mm[Hg]"
+MONO_OUT = {"readings": [1, 0, 1, 1, 0], "dropouts": [0, 0, 1, 0, 0], "red_flags": [1, 0, 0, 1, 0],
+            "score_total": [3, 0, 0, 3, 0], "red_by_patient": {"P1": 1, "P2": 1}}
+FLAG_CASE = ([0, 1, 2, 3], [131, 16, 91, 120])
+
+
+def test_streams_feed_arrays():
+    a = sm.feed_arrays(7, beds=1)
+    assert a["round"].tolist() == [0, 0, 0, 0, 0, 1, 1] and a["code"].tolist() == [0, 1, 2, 3, 4, 0, 1]
+    assert a["patient"][:5].tolist() == [0] * 5 and len(a["value"]) == 7
+
+
+def test_streams_vitals_feed():
+    lines = list(sm.vitals_feed(12, beds=2))
+    assert len(lines) == 12 and all(len(line.split("|")) == 7 for line in lines)
+    assert lines[0].startswith("OBX|NM|8867-4^HR|P0000000|202403010000|") and lines[0].endswith("|/min")
+    assert {line.split("|")[3] for line in lines[:5]} == {"P0000000"}
+    assert {line.split("|")[3] for line in lines[5:10]} == {"P0000001"} and lines[10].split("|")[4] == "202403010400"
+    a = sm.feed_arrays(5000)
+    got = [sm.parse_obx(line)[2] for line in sm.vitals_feed(5000)]
+    assert all((g is None and np.isnan(x)) or g == x for g, x in zip(got, a["value"]))
+
+
+def test_streams_feed_truth():
+    t, s = sm.feed_truth(20_000), sm.summarise(sm.vitals_feed(20_000))
+    assert {k: t[k] for k in s} == s and sum(t["readings"]) == 20_000
+
+
+def test_streams_parse_obx():
+    assert sm.parse_obx("OBX|NM|8867-4^HR|P0000001|202403010000|84|/min") == ("P0000001", 0, 84.0)
+    assert sm.parse_obx(OBX_SPO2_BLANK) == ("P1", 2, None)
+
+
+def test_streams_read_columns():
+    lines = [OBX_HR131, OBX_SPO2_BLANK]
+    assert sm.read_columns(lines, drop_missing=False) == ([0, 2], [131.0, None])
+    assert sm.read_columns(lines) == ([0], [131.0])
+    c, v = sm.read_columns(lines, "pandas", drop_missing=False)
+    assert c.tolist() == [0, 2] and v[0] == 131.0 and np.isnan(v[1])
+    c, v = sm.read_columns(list(sm.vitals_feed(5000)), "pandas")
+    assert (c.tolist(), v.tolist()) == sm.read_columns(list(sm.vitals_feed(5000)))
+    with pytest.raises(ValueError):
+        sm.read_columns(lines, "csv")
+
+
+def test_streams_news2_subscore():
+    f = sm.news2_subscore
+    assert [f(0, v) for v in (40, 41, 130, 131)] == [3, 1, 2, 3]
+    assert [f(2, 91), f(2, 96), f(4, 35.0), f(4, 39.1), f(1, 25), f(3, 220)] == [3, 0, 3, 2, 3, 3]
+    assert f(2, math.nan) == 3  # every comparison with NaN is false: band 0
+
+
+def test_streams_news2_subscores():
+    assert sm.news2_subscores([0, 2, 4], [131, 92, 38.1]).tolist() == [3, 2, 1]
+    assert sm.news2_subscores([0, 2], [math.nan, math.nan]).tolist() == [3, 0]  # NaN sorts last: the last band
+    codes = [k for k in range(5) for _ in range(301)]
+    values = [v if k < 4 else 30 + v / 20 for k in range(5) for v in range(301)]
+    assert sm.news2_subscores(codes, values).tolist() == [sm.news2_subscore(c, v) for c, v in zip(codes, values)]
+
+
+def test_streams_summarise():
+    lines = [OBX_HR131, OBX_SPO2_BLANK]
+    assert sm.summarise(lines) == {"readings": [1, 0, 1, 0, 0], "dropouts": [0, 0, 1, 0, 0],
+                                   "red_flags": [1, 0, 0, 0, 0], "score_total": [3, 0, 0, 0, 0]}
+    assert sm.summarise(iter(lines)) == sm.summarise(lines)
+
+
+def test_streams_red_flags_loop():
+    assert sm.red_flags_loop(*FLAG_CASE) == (2, 6)
+
+
+def test_streams_red_flags_comprehension():
+    assert sm.red_flags_comprehension(*FLAG_CASE) == (2, 6)
+
+
+def test_streams_red_flags_numpy():
+    assert sm.red_flags_numpy(*FLAG_CASE) == (2, 6)
+    assert sm.red_flags_numpy(np.array(FLAG_CASE[0]), np.array(FLAG_CASE[1], float)) == (2, 6)
+
+
+def test_streams_summarise_monolith():
+    assert sm.summarise_monolith([OBX_HR131, OBX_SPO2_BLANK, OBX_SBP90]) == MONO_OUT
+    # the inline limits are NEWS2_EDGES written out: every whole value 0–300 (temperature 30.0–45.0) scores alike
+    for k, (lo, name) in enumerate(zip(sm.LOINC, sm.CODES)):
+        vals = [f"{30 + v / 10:.1f}" for v in range(151)] if k == 4 else [str(v) for v in range(301)]
+        lines = [f"OBX|NM|{lo}^{name}|P1|t|{v}|u" for v in vals]
+        expect = sum(sm.news2_subscore(k, float(v)) for v in vals)
+        assert sm.summarise_monolith(lines)["score_total"][k] == expect
+
+
+def test_streams_Observation():
+    o = sm.Observation.from_hl7("OBX|NM|8867-4^HR|P0000001|202403010000|131|/min")
+    assert (o.patient, o.time, o.code, o.value, o.subscore) == ("P0000001", "202403010000", 0, 131.0, 3)
+    e = sm.Observation.from_hl7(OBX_SPO2_BLANK)
+    assert e.value is None and e.subscore is None
+    with pytest.raises(ValueError):
+        sm.Observation("P1", "t", 0, float("nan"))
+    with pytest.raises(ValueError):
+        sm.Observation("P1", "t", 5, 80.0)
+
+
+def test_streams_summarise_records():
+    lines = [OBX_HR131, OBX_SPO2_BLANK, OBX_SBP90]
+    assert sm.summarise_records(sm.Observation.from_hl7(x) for x in lines) == MONO_OUT
+    feed = list(sm.vitals_feed(20_000))
+    got = sm.summarise_records(sm.Observation.from_hl7(x) for x in feed)
+    t = sm.feed_truth(20_000)
+    assert got == sm.summarise_monolith(feed) and got["red_by_patient"] == t["red_by_patient"]
+
+
+def test_streams_peak_bytes():
+    out, peak = sm.peak_bytes(bytearray, 10 ** 6)
+    assert len(out) == 10 ** 6 and 10 ** 6 <= peak < 1.1e6
+
+
+def test_streams_time_call():
+    out, times = sm.time_call(sum, [1, 2, 3], repeat=2)
+    assert out == 6 and len(times) == 2 and all(t >= 0 for t in times)

@@ -6,10 +6,10 @@ Every public function carries the three registers in its docstring (🗣️ Plai
 with its docstring and its test, in the same commit.
 
     from shared.methods import linalg, calculus, optimisation, probability, statistics, regression, classification, ensembles, evaluation
-    from shared.methods import numerics
+    from shared.methods import numerics, streams
     linalg.cosine_similarity([1, 0], [1, 1])      # 0.7071…
 """
-from . import calculus, classification, ensembles, evaluation, linalg, numerics, optimisation, probability, regression, statistics
+from . import calculus, classification, ensembles, evaluation, linalg, numerics, optimisation, probability, regression, statistics, streams
 
-__all__ = ["linalg", "calculus", "optimisation", "probability", "statistics", "regression", "classification", "ensembles", "evaluation", "numerics"]
+__all__ = ["linalg", "calculus", "optimisation", "probability", "statistics", "regression", "classification", "ensembles", "evaluation", "numerics", "streams"]
 FAMILIES = tuple(__all__)

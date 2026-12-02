@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 10 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 11 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -85,3 +85,13 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `00_mathematical_foundations/06_numerical_methods/01_stability_precision_solvers.ipynb`</sub>
+
+## 01 — Programming & Data Foundations
+
+### Python Patterns for Health Data
+
+The job is to count a feed of observation lines, pick out the red flags and add up the points. NEWS2 gives each vital sign 0 to 3 points by the band its value falls in, and a 3 on any single vital is a red flag that calls for urgent review. Think of a nurse asked to do this for the whole hospital. She could photocopy every chart onto a trolley first and count from the trolley: that is a **list**, everything held at once, and the trolley gets heavier with every chart. Or she could walk the wards, read each chart at the bedside, add it to a tally sheet and move on: that is a **generator**, each item made only when it is wanted, so all she carries is the tally and the sheet for the round she is on. Both give the same count. Writing "for each chart, do this" as a **loop** or as a **comprehension** (the same instruction squeezed onto one line) is a choice of wording, not of method. **NumPy** is like the lab analyser that takes a whole rack of samples at once instead of pipetting one tube at a time: very fast once the rack is loaded, but loading the rack is work too. A **dataclass** is a pre-printed chart with labelled boxes, instead of a blank sheet where everyone must remember that the sixth item on the line is the value. And a box the monitor left blank must be counted as missing, never given points: a computer that has not been told what a blank means may still produce an answer, and a wrong one.
+
+> 📈 *Same counts in all {len(OK)} runs; the list held {MEM[*
+
+<sub>P4 · predict · `01_programming_data_foundations/01_python_patterns/01_python_patterns_for_health_data.ipynb`</sub>

@@ -1253,3 +1253,133 @@ def test_reproducibility_run_cells():
 
 def test_reproducibility_in_order():
     assert rp.in_order([1, 2, 3]) and not rp.in_order([1, 4, 3, 5]) and not rp.in_order([1, None])
+
+
+# ── engineering ─────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import engineering as eg  # noqa: E402
+
+
+def _row(age=70.0, hr=80.0, albumin=35.0, unit="g/L"):
+    return pd.DataFrame({"age": [age], "hr": [hr], "albumin": [albumin], "albumin_unit": [unit]})
+
+
+def _five():
+    raw = pd.DataFrame({"age": [55.0, 65, 75, 60, 70], "hr": [90.0, 80, 100, 95, 85],
+                        "albumin": [35.0, 30, 40, 38, 33], "albumin_unit": ["g/L"] * 5})
+    y = 5 + 0.25 * (raw.age - 65) + 0.1 * (raw.hr - 90) - 0.4 * (raw.albumin - 35)
+    return raw, y.to_numpy()
+
+
+def test_engineering_raw_extract():
+    raw, truth = eg.raw_extract([[0, 0, 0]], gdl=0, missing_hr=0, age_999=0)
+    assert raw.iloc[0].tolist() == [65, 90, 35.0, "g/L"] and truth.tolist() == [[65, 90, 35]]
+    assert eg.raw_extract([[0, 0, 0]], gdl=1, missing_hr=0, age_999=0)[0].iloc[0].tolist() == [65, 90, 3.5, "g/dL"]
+    assert eg.raw_extract([[1, -1, 0.5]], gdl=0, missing_hr=0, age_999=0)[0].iloc[0].tolist() == [77, 75, 37.5, "g/L"]
+    raw, _ = eg.raw_extract(np.zeros((4000, 3)), seed=1)
+    assert raw.hr.isna().mean() == approx(0.1, abs=0.02) and (raw.age == 999).mean() == approx(0.03, abs=0.01)
+
+
+def test_engineering_clean():
+    out = eg.clean(pd.concat([_row(999, 80, 3.5, "g/dL"), _row(70, np.nan, 35), _row(18, 250, 61)]))
+    assert np.array_equal(out, [[np.nan, 80, 35], [70, np.nan, 35], [18, 250, np.nan]], equal_nan=True)
+
+
+def test_engineering_fit_scaler():
+    m, s = eg.fit_scaler(np.array([[1.0], [2.0], [3.0]]))
+    assert m.tolist() == [2] and s.tolist() == [1]
+    m, s = eg.fit_scaler(np.array([[5.0, 1.0], [5.0, 3.0]]))
+    assert m.tolist() == [5, 2] and s == approx([1, math.sqrt(2)])
+    assert eg.fit_scaler(np.array([[4.0, 2.0]]))[1].tolist() == [1, 1]
+    X = np.full((3, 1), 0.1)
+    assert eg.fit_scaler(X)[1].tolist() == [1] and abs(eg.scale(X, *eg.fit_scaler(X))).max() < 1e-16
+
+
+def test_engineering_fit_scaler_draft():
+    X = np.full((3, 1), 0.1)
+    m, s = eg.fit_scaler_draft(X)
+    assert 0 < s[0] < 1e-16 and eg.scale(X, m, s).ravel() == approx([-1 / math.sqrt(1.5)] * 3, abs=1e-4)
+    assert eg.fit_scaler_draft(np.array([[5.0], [5.0]]))[1].tolist() == [1]
+
+
+def test_engineering_scale():
+    assert eg.scale(np.array([[1.0], [3.0]]), np.array([2.0]), np.array([1.0])).tolist() == [[-1], [1]]
+    assert eg.scale(np.array([[4.0]]), np.array([2.0]), np.array([2.0])).tolist() == [[1]]
+
+
+def test_engineering_Model():
+    m = eg.Model(np.zeros(3), np.zeros(3), np.ones(3), np.array([7.0, 1, 0, 0]))
+    assert m.beta[0] == 7 and m._fields == ("median", "mean", "sd", "beta")
+
+
+def test_engineering_fit():
+    raw, y = _five()
+    m = eg.fit(raw, y)
+    assert (m.beta[1:] / m.sd) == approx([0.25, 0.1, -0.4]) and m.median.tolist() == [65, 90, 35]
+
+
+def test_engineering_score():
+    raw, y = _five()
+    assert eg.score(raw, eg.fit(raw, y)) == approx(y)
+    assert eg.score(raw.iloc[[2]], eg.fit(raw, y)) == approx(y[[2]])
+
+
+def test_engineering_ship():
+    raw, y = _five()
+    assert eg.ship(raw, y, raw) == approx(y)
+
+
+def test_engineering_legacy_risk_script():
+    raw, y = _five()
+    assert eg.legacy_risk_script(raw, y, raw) == approx(y)
+    assert np.isnan(eg.legacy_risk_script(raw, y, raw.iloc[[2]])).all()
+
+
+def test_engineering_validate():
+    good = _row()
+    assert eg.validate(good) is good
+    with pytest.raises(ValueError, match=r"albumin_unit: 1 row\(s\) not in \('g/L', 'g/dL'\): \['g/dl'\]"):
+        eg.validate(pd.concat([good, _row(unit="g/dl")]))
+    with pytest.raises(TypeError):
+        eg.validate(_row(hr="88"))
+
+
+def test_engineering_function_source():
+    assert eg.function_source(eg.scale) == "def scale(X, mean, sd):\n    return (X - mean) / sd"
+
+
+def test_engineering_mutants():
+    ms = eg.mutants("def f(x):\n    return x + 1")
+    assert [m["source"].splitlines()[1].strip() for m in ms] == ["return x - 1", "return x + 2", "return x + 0"]
+    assert [m["fn"](1) for m in ms] == [0, 3, 1] and ms[0]["change"] == "x + 1 → x - 1" and ms[0]["line"] == 1
+
+
+def test_engineering_run_pytest():
+    files = {"m.py": "def f(x):\n    return x + 1\n",
+             "test_m.py": "from m import f\ndef test_one():\n    assert f(1) == 2\ndef test_two():\n    assert f(2) == 4\n"}
+    assert eg.run_pytest(files) == {"test_one": "passed", "test_two": "failed"}
+
+
+def test_engineering_hunt():
+    from hypothesis import strategies as hs
+
+    def below_100(x):
+        assert x < 100
+    for s in range(3):
+        r = eg.hunt(below_100, hs.integers(0, 1000), seed=s)
+        assert r["failed"] and r["shrunk"] == 100 and r["first"] >= 1
+    ok = eg.hunt(lambda x: None, hs.integers(0, 10), max_examples=20)
+    assert not ok["failed"] and ok["first"] is None and ok["shrunk"] is None and 1 <= ok["calls"] <= 20
+
+
+def test_engineering_batches():
+    def shape_ok(X):
+        assert X.ndim == 2 and 1 <= X.shape[0] <= 30 and X.shape[1] == 3
+        assert np.allclose(X * 10, np.round(X * 10), atol=1e-9) and np.abs(X).max() <= 100
+    assert not eg.hunt(shape_ok, eg.batches(), max_examples=100)["failed"]
+
+
+def test_engineering_scaler_promises():
+    eg.scaler_promises(eg.fit_scaler, eg.scale)(np.array([[1.0, 2, 3], [4, 5, 6]]))
+    with pytest.raises(AssertionError, match="identical values: z ≠ 0"):
+        eg.scaler_promises(eg.fit_scaler_draft, eg.scale)(np.full((3, 3), 0.1))
+    assert not eg.hunt(eg.scaler_promises(eg.fit_scaler, eg.scale), eg.batches(), max_examples=100)["failed"]

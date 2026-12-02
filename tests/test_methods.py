@@ -1204,3 +1204,52 @@ def test_versioning_run_isolated():
         "error": "ModuleNotFoundError: No module named 'shared'"}
     cfg, data = b"features: lactate\nweight_positive: 1\nthreshold: 0.5\n", _small_extract()
     assert np.array_equal(vc.run_isolated(vc.TRAIN_PY, cfg, data)["p"], vc.run_config(cfg, data)["p"])
+
+
+# ── reproducibility ─────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import reproducibility as rp  # noqa: E402
+
+REPO_ROOT = os.path.join(os.path.dirname(__file__), "..")
+
+
+def test_reproducibility_monte_carlo_se():
+    assert rp.monte_carlo_se(0.05, 2000) == approx(0.0048734, abs=1e-7)
+    assert rp.monte_carlo_se(0.5, 100) == approx(0.05) and rp.monte_carlo_se(0, 100) == 0
+    assert rp.monte_carlo_se([0.5, 0.05], 100) == approx([0.05, math.sqrt(0.0475 / 100)])
+
+
+def test_reproducibility_generator_effect():
+    assert rp.generator_effect(0, 1) == approx(-0.35) and rp.generator_effect(1, 0.5) == approx(-0.245)
+    assert rp.generator_effect(-2.5, 1) == approx(0.0, abs=1e-12)
+    assert rp.generator_effect([0, 1], [1, 0.5], true_effect=-1, slope=1) == approx([-1, -1])
+
+
+def _four_patients() -> bytes:
+    return (b"arm,baseline_score,site,outcome_12w\ntreatment,-1,A,1\ntreatment,1,A,2\n"
+            b"control,-1,A,3\ncontrol,1,A,4\n")
+
+
+def test_reproducibility_trial_script():
+    src = rp.trial_script("rng = 42", "sorted(set(df.site))")
+    assert "rng = 42" in src and "for site in sorted(set(df.site)):" in src and ", 2000, seed=rng)" in src
+    out = rp.run_fresh(src, _four_patients(), cwd=REPO_ROOT)
+    assert out == {"all patients": approx(1 / 3), "milder": 1.0, "more severe": 1.0, "A": approx(1 / 3)}
+
+
+def test_reproducibility_run_fresh():
+    assert rp.run_fresh("import json, sys; print(json.dumps(len(sys.stdin.buffer.read())))", b"abc") == 3
+    src = "import json; print(json.dumps(list({'a', 'b', 'c', 'd', 'e'})))"
+    orders = [tuple(rp.run_fresh(src, hash_seed=k)) for k in range(8)]
+    assert orders[3] == tuple(rp.run_fresh(src, hash_seed=3)) and len(set(orders)) > 1
+    assert "error" in rp.run_fresh("raise ValueError('x')")
+
+
+def test_reproducibility_run_cells():
+    r = rp.run_cells(["x = 1", "x = x + 1", "print(x)"], [0, 1, 1, 2], probe="x")
+    assert r["counts"] == [1, 3, 4] and r["outputs"] == ["", "", "3"] and r["probe"] == ["1", "2", "3", "3"]
+    r = rp.run_cells(["x = 1", "x = x + 1", "print(x)"], [0, 1, 2])
+    assert r["counts"] == [1, 2, 3] and r["outputs"] == ["", "", "2"] and r["probe"] is None
+
+
+def test_reproducibility_in_order():
+    assert rp.in_order([1, 2, 3]) and not rp.in_order([1, 4, 3, 5]) and not rp.in_order([1, None])

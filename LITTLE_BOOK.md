@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 16 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 17 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -135,3 +135,11 @@ Think of git as a records office that never shreds anything. Each time an analys
 > 📈 *Code in git, data by its hash: {len(scan(RD.history_blobs()))} NHS numbers in git, and the week-26 score re-ran exactly {len(AUC[list(AUC)[1]])} times*
 
 <sub>P4 · predict · `01_programming_data_foundations/07_git/01_git_workflows_for_analysis.ipynb`</sub>
+
+### Reproducible Clinical Analysis
+
+An analysis is reproducible when anyone who runs it again on the same data gets the same numbers. Three things in this notebook stop that. *Chance inside the calculation.* The **effect** is the treated patients' average 12-week symptom score minus the control patients' (lower is better), in **SD**, the standard deviation: the typical spread of scores between patients. It uses no chance at all. The **p-value** comes from a **permutation test**: if the treatment did nothing, the labels "treatment" and "control" would be arbitrary, so the computer relabels the patients at random 2,000 times and counts the share of relabellings whose gap between the two averages is at least as large as the real one. That share is the p-value: how surprising the real gap would be if the treatment did nothing (small means surprising; it is not the chance the treatment works). Like a poll of 2,000 people, another 2,000 relabellings give a slightly different share; that wobble is the **Monte Carlo error**. The relabellings come from a **random-number generator**, a machine that deals numbers that look random, and its **seed** is its starting setting: the same seed, given to the generator that does the dealing, deals the same numbers every time. NumPy, the maths library used here, also keeps one shared generator, whose seed is the **global seed** (set by `np.random.seed`); the permutation test makes its own generator and never draws from the shared one, so setting the global seed alone leaves the test unseeded. *Memory.* A **notebook** (a document that mixes code with its results) runs in **cells**, boxes of code, and its **kernel** is its memory: a cell run again works on whatever the memory holds now, like recalculating yesterday's dose on a drug chart from today's weight: the line looks the same, but it now rests on a different number. Each cell shows a **run number** in square brackets; 1, 2, 3 … down the page means one run from the top. *Order.* A **process** is one fresh session of Python, the programming language the analysis is written in. Python lists the members of a **set** (an unordered collection, such as the codes of the trial's five **sites**, its recruiting centres) in an order scrambled by a hidden **hash seed**, drawn afresh for each session unless it is fixed; and a database can return the same 800 patients in a different row order. A seed deals the same numbers, but if the patients sit in a different order, the numbers land on different patients. An **md5 fingerprint**, a short code computed from a file's exact bytes, changes if even the row order changes. **ITT** (intention to treat) analyses every patient in the arm they were randomly assigned to; a **subgroup** analysis repeats it on a slice: **milder** patients (below-average severity at the start) and **more severe** ones. In all, the analysis reports eight p-values: all patients, milder, more severe, and each of the five sites on its own.
+
+> 📈 *(central figure)*
+
+<sub>P3 · explain · `01_programming_data_foundations/08_reproducibility/01_reproducible_clinical_analysis.ipynb`</sub>

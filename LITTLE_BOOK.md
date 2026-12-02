@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 12 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 13 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -103,3 +103,11 @@ Think of a patch as a tray of 256 tubes in 16 rows of 16, each tube holding one 
 > 📈 *Dropping keepdims: {OUTCOME[K[0][0]]} at batch 1;\n{OUTCOME[K[1][0]]} (by up to {K[1][2]:.4f}) at 16; {OUTCOME[K[2][0]]} at {BATCH[2]}*
 
 <sub>P1 · predict · `01_programming_data_foundations/02_numpy/01_numpy_arrays_broadcasting_linear_algebra_einsum.ipynb`</sub>
+
+### pandas — DataFrames, GroupBy, Merge & Reshape
+
+Picture the extract as a ward register: one line per admission, one column per kind of entry. pandas holds it as a **DataFrame**, a table in which every column has one **type**: whole numbers, decimals or text. Reading a file, pandas guesses each column's type from all of its entries, so one word such as "none" in a column of counts turns the whole column into text, and one blank box turns whole numbers into decimals. A blank is stored as **NaN**, "not a number". Three habits then decide what a blank does to a patient: an average leaves it out, as if the patient were not there; a question such as "are the points 7 or more?" asked of a blank gets the answer no; and a code such as 999 for "age unknown" is not a blank at all, just a very old patient. **Grouping** (`groupby`) sorts the lines into piles, one per department, and works something out for each pile: its **size** counts the lines, its **count** counts only the filled boxes, its **mean** averages the filled boxes. "cardiology" and "cardiology " with a trailing space make two piles, and a line whose label is blank goes in no pile unless pandas is told to keep it. A **left join** (`merge`) looks each admission's GP practice up in a second table, the directory of community nursing teams, and copies the team across. Every admission is kept: if the practice is not found, the team box stays blank; if it is listed twice, the admission is copied twice. **Reshaping** turns the long list into a grid (`pivot`, `pivot_table`), say one row per patient and one column per department, or a grid back into a list (`melt`); when two stays land in one square of the grid, `pivot` refuses, and `pivot_table` combines them, by averaging unless told otherwise. The admissions are made up by a program, a **generator**, that keeps the clean register, so every step can be checked against the list the register gives. Against that list, **sensitivity** is the share of patients due a call who get one, and **specificity** the share of the others who are not called.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `01_programming_data_foundations/03_pandas/01_pandas_dataframes_groupby_merge_reshape.ipynb`</sub>

@@ -820,3 +820,52 @@ def test_arrays_youden_cut():
 def test_arrays_true_contrast():
     assert am.true_contrast([[[1, 0], [0, 0]]], [[[1, 0], [0, 0]]]).tolist() == [1.0]
     assert np.isnan(am.true_contrast([[[1, 0], [0, 0]]], [[[0, 0], [0, 0]]])[0])
+
+
+# ── frames ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+import io  # noqa: E402
+
+import pandas as pd  # noqa: E402
+
+from shared.methods import frames as fr  # noqa: E402
+
+ZERO = {"blank_comorbidity": {"emergency": 0, "urgent": 0, "elective": 0}, "age_999": 0, "type_variant": 0,
+        "dept_variant": 0, "prior_none": 0, "los_unit": 0, "duplicate": 0}
+ROW = pd.DataFrame({"admit_date": pd.to_datetime(["2022-01-03"]), "age": [70], "department": ["general_medicine"],
+                    "admission_type": ["emergency"], "comorbidity_count": [2], "prior_admissions": [3], "los_days": [4.5]})
+
+
+def test_frames_messy_extract():
+    text, t = fr.messy_extract(ROW, rates=ZERO)
+    lines = text.strip().splitlines()
+    assert len(lines) == 2 and lines[1].split(",")[0] == "E00000" and t["prior_3plus"] == ["E00000"]
+    back = pd.read_csv(io.StringIO(text))
+    assert back.loc[0, "prior_admissions"] == "3+" and back.loc[0, "comorbidity_count"] == 2 and back.loc[0, "los_days"] == 4.5
+    every = {**ZERO, "blank_comorbidity": {"emergency": 1}, "age_999": 1, "duplicate": 1, "los_unit": 1}
+    back = pd.read_csv(io.StringIO(fr.messy_extract(ROW, rates=every)[0]))
+    assert len(back) == 2 and back["comorbidity_count"].isna().all() and (back["age"] == 999).all()
+    assert (back["los_days"] == "4.5 days").all() and back.duplicated().sum() == 1
+
+
+def test_frames_practice_teams():
+    lk, t = fr.practice_teams(["P001"], rates={"lower": 1, "missing": 0, "duplicate": 0, "blank": 0})
+    assert lk["practice_code"].tolist() == ["p001"] and t["lower"] == ["P001"] and t["team"]["P001"] in fr.TEAMS
+    lk, t = fr.practice_teams(["P001"], rates={"lower": 0, "missing": 0, "duplicate": 1, "blank": 0})
+    assert lk["practice_code"].tolist() == ["P001", "P001"] and lk["team"].nunique() == 2 and lk["team"].iloc[0] == t["team"]["P001"]
+    lk, _ = fr.practice_teams(["P001", "P002"], rates={"lower": 0, "missing": 1, "duplicate": 0, "blank": 0})
+    assert len(lk) == 0
+
+
+def test_frames_group_agg():
+    g = fr.group_agg(["a", "a", "b", None], [1, float("nan"), 4, 2])
+    assert list(g) == ["a", "b", None]
+    assert g["a"] == {"size": 2, "count": 1, "sum": 1.0, "mean": 1.0} and g["b"]["mean"] == 4.0 and g[None]["size"] == 1
+    p = pd.DataFrame({"k": ["a", "a", "b"], "v": [1, None, 4]}).groupby("k")["v"].agg(["size", "count", "sum", "mean"])
+    assert p.loc["a"].tolist() == [2, 1, 1.0, 1.0]
+
+
+def test_frames_left_join():
+    out = fr.left_join([{"k": 1}, {"k": 2}, {"k": 3}], [{"k": 1, "t": "A"}, {"k": 1, "t": "B"}, {"k": 2, "t": None}], "k")
+    assert [(r["k"], r["t"], r["_merge"]) for r in out] == [(1, "A", "both"), (1, "B", "both"), (2, None, "both"), (3, None, "left_only")]
+    p = pd.DataFrame({"k": [1, 2, 3]}).merge(pd.DataFrame({"k": [1, 1, 2], "t": ["A", "B", None]}), how="left", on="k", indicator=True)
+    assert p["_merge"].astype(str).tolist() == [r["_merge"] for r in out]

@@ -1496,3 +1496,36 @@ def test_engineering_scaler_promises():
     with pytest.raises(AssertionError, match="identical values: z ≠ 0"):
         eg.scaler_promises(eg.fit_scaler_draft, eg.scale)(np.full((3, 3), 0.1))
     assert not eg.hunt(eg.scaler_promises(eg.fit_scaler, eg.scale), eg.batches(), max_examples=100)["failed"]
+
+
+# ── statistics: the central limit theorem (02.04.01) ────────────────────────────────────────────────────────────────
+def test_statistics_sample_means():
+    assert list(st.sample_means([5, 5, 5], 4, 3)) == [5, 5, 5]
+    m = st.sample_means([0, 1], 2, 40_000, seed=3, chunk=1000)
+    assert set(np.unique(m)) <= {0.0, 0.5, 1.0}
+    assert m.mean() == approx(0.5, abs=0.01) and m.var() == approx(0.125, abs=0.01)
+
+
+def test_statistics_clt_moments():
+    r = st.clt_moments([0, 0, 3], 2)
+    assert (r["mean"], r["se"], r["skewness"], r["excess_kurtosis"]) == (approx(1), approx(1), approx(0.5), approx(-0.75))
+    pairs = np.array([(a + b) / 2 for a in (0, 0, 3) for b in (0, 0, 3)])          # enumerate the 9 pairs
+    assert st.skewness(pairs) == approx(0.5) and st.excess_kurtosis(pairs) == approx(-0.75)
+
+
+def test_statistics_berry_esseen():
+    assert st.berry_esseen([-1, 1], 4) == approx(0.2374)
+    assert st.berry_esseen([0, 0, 3], 1) == approx(0.55955716)
+
+
+def test_statistics_clt_interval():
+    r = st.clt_interval([1, 2, 3, 4])
+    assert (r["est"], r["se"], r["lo"], r["hi"]) == (approx(2.5), approx(0.64549722), approx(1.23484869), approx(3.76515131))
+    r = st.clt_interval([1, 2, 3], [4, 5, 6])
+    assert (r["est"], r["se"], r["lo"], r["hi"]) == (approx(-3), approx(0.81649658), approx(-4.60030389), approx(-1.39969611))
+    assert st.clt_interval([0, 0, 0])["hi"] == 0
+
+
+def test_statistics_median_se():
+    assert st.median_se(1 / math.pi, 100) == approx(0.15707963)
+    assert st.median_se(1 / math.sqrt(2 * math.pi), 100) == approx(0.12533141)

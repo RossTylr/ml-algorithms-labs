@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 21 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 22 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -181,3 +181,11 @@ To fit a shape, **maximum likelihood** picks the version of it under which the r
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `02_statistical_foundations/03_distributions/01_discrete_continuous_distributions.ipynb`</sub>
+
+### CLT Intuition & Implications
+
+Ask one patient in the trial how many days passed before their event and the answer could be 22 or 365: single patients' values are lopsided, come in only two values (event or not), or pile up at the end of follow-up. Now take the average of 30 patients, write it down, and repeat with another 30, many times over. Inside each average the big and small values partly cancel, so the averages crowd around the true average in the shape of a bell, the *Normal curve*, whatever shape single patients have. That is the *central limit theorem* (CLT). How widely those averages spread is the *standard error*: the spread of single patients divided by the square root of how many were averaged, so four times the patients halve it. A trial's *95% interval* is its average plus or minus about two standard errors, and it is only as good as the bell shape it assumes and the standard error it estimates. An outcome with only a few possible values, such as an event that most patients never have, needs many more patients before the bell arrives than a smooth score does: its averages can only move in steps, and the rarer the event, the bigger each step compared with their spread. Two conditions must hold. Patients must not lean on each other: patients at one hospital site who share that site's ways count for less than their number. And no value may be so extreme that it swamps all the rest: for the *Cauchy curve*, rare values are so huge that the average of ten thousand values is as unsettled as a single one.
+
+> 📈 *Single patients sat {K1.KS.min():.3f} to {K1.KS.max():.3f} from the Normal curve (KS); averages of 30 sat {K30.KS.min():.3f} to {K30.KS.max():.3f}, *
+
+<sub>P3 · explain · `02_statistical_foundations/04_clt/01_clt_intuition_implications.ipynb`</sub>

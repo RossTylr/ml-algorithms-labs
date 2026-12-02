@@ -8,7 +8,8 @@ import numpy as np
 
 __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bootstrap_ci", "cohens_d",
            "pearson_r", "spearman_rho", "median", "quantile", "iqr", "mad", "trimmed_mean", "skewness",
-           "excess_kurtosis", "describe", "welch_test", "mann_whitney"]
+           "excess_kurtosis", "describe", "welch_test", "mann_whitney", "sample_means", "clt_moments", "berry_esseen",
+           "clt_interval", "median_se"]
 
 
 def mean(x) -> float:
@@ -392,3 +393,115 @@ def mann_whitney(a, b, exact: bool | None = None, max_exact: int = 20000) -> dic
         z = (abs(u - na * nb / 2) - 0.5) / math.sqrt(var) if var > 0 else 0.0
         p = float(min(1.0, 2 * ndtr(-max(z, 0.0))))
     return {"U": float(u), "auc": float(u / (na * nb)), "p": p, "method": "exact" if exact else "normal"}
+
+
+# ── the central limit theorem: sampling distribution of a mean (02.04.01) ───────────────────────────────────────────
+def sample_means(x, n: int, reps: int, seed: int = 42, chunk: int = 2_000_000) -> np.ndarray:
+    """Means of `reps` samples of n values drawn at random, with replacement, from x: the sampling distribution of the
+    mean, by simulation.
+
+    🗣️ Plain: run the same small trial many times over, each time picking n patients at random from a very large
+    group, and write down each trial's average. How those averages spread, and their shape, is what one trial's
+    average could have turned out to be.
+    💻 Developer: rng = default_rng(seed); in blocks of at most `chunk` indices: idx = rng.integers(0, len(x),
+    (rows, n)); x[idx].mean(1). O(reps·n) time; O(reps + chunk) memory, so reps·n can far exceed RAM.
+    🔬 Technical: X̄*_r = n⁻¹ Σᵢ x_{I_ri}, I_ri i.i.d. uniform on {1, …, N}: n i.i.d. draws from the empirical
+    distribution F_N of x, so E X̄* = x̄ and Var X̄* = σ_N²/n exactly (σ_N² the ddof-0 variance of x). With N large,
+    F_N stands in for the population; draws from a finite x always have finite moments.
+
+    Hand-derived: sample_means([5, 5, 5], 4, 3) = [5, 5, 5]; from [0, 1] with n = 2 every mean is 0, 0.5 or 1, and
+    over 40,000 reps the mean of the means is 0.5 and their variance 0.25/2 = 0.125, each to within 0.01.
+    """
+    x = np.asarray(x, float)
+    rng = np.random.default_rng(seed)
+    out, rows = np.empty(reps), max(1, chunk // max(n, 1))
+    for s in range(0, reps, rows):
+        k = min(rows, reps - s)
+        out[s:s + k] = x[rng.integers(0, len(x), (k, n))].mean(1)
+    return out
+
+
+def clt_moments(x, n: int) -> dict:
+    """Mean, standard error, skewness and excess kurtosis of the average of n values drawn with replacement from x:
+    exact, not simulated.
+
+    🗣️ Plain: the average of n patients is centred where single patients are, but its spread (the standard error)
+    shrinks with the square root of n, its lopsidedness (skewness) with the square root of n, and its share of
+    far-out values (excess kurtosis) with n itself. Four times the patients halve the spread and the lopsidedness.
+    💻 Developer: μ, σ (ddof 0), g₁, g₂ of x via skewness/excess_kurtosis; return {"mean": μ, "se": σ/√n,
+    "skewness": g₁/√n, "excess_kurtosis": g₂/n}. O(len(x)).
+    🔬 Technical: cumulants of a sum of i.i.d. terms add, κ_r(ΣXᵢ) = nκ_r, so κ_r(X̄) = κ_r/n^{r−1}; standardising
+    gives γ₁(X̄) = γ₁/√n and γ₂(X̄) = γ₂/n. Exact for every n whenever the moments exist; the central limit theorem is
+    the statement that all of them (r ≥ 3) vanish in the limit.
+
+    Hand-derived: clt_moments([0, 0, 3], 2): the 9 equally likely pairs give means 0 (4 pairs), 1.5 (4) and 3 (1), so
+    mean 1, variance 4/9·1 + 4/9·0.25 + 1/9·4 = 1 (se 1), third moment −4/9 + 0.5/9 + 8/9 = 0.5 (skewness 0.5),
+    fourth 4/9 + 0.25/9 + 16/9 = 2.25 (excess kurtosis −0.75); g₁ = 0.70710678/√2 and g₂ = −1.5/2 agree.
+    """
+    x = np.asarray(x, float)
+    sd = math.sqrt(variance(x, ddof=0))
+    return {"mean": mean(x), "se": sd / math.sqrt(n), "skewness": skewness(x) / math.sqrt(n),
+            "excess_kurtosis": excess_kurtosis(x) / n}
+
+
+def berry_esseen(x, n: int, C: float = 0.4748) -> float:
+    """Berry–Esseen bound: the largest possible gap, at any value, between the distribution of the standardised mean
+    of n draws from x and the Normal curve.
+
+    🗣️ Plain: a guarantee, worked out before any simulation, of how far the averages of n patients can sit from the
+    bell curve at worst. Lopsided values with far-out patients make it large; it shrinks with the square root of n.
+    💻 Developer: ρ = mean(|x − μ|³), σ³ = variance(x, ddof=0)^1.5; return C·ρ/(σ³·√n). O(len(x)).
+    🔬 Technical: for i.i.d. Xᵢ with E|X − μ|³ = ρ < ∞, sup_z |P(√n(X̄ − μ)/σ ≤ z) − Φ(z)| ≤ C ρ/(σ³√n), with
+    C ≤ 0.4748 (Shevtsova 2011). The n^{−1/2} rate cannot be improved in general: lattice (discrete) X attain it.
+
+    Hand-derived: berry_esseen([−1, 1], 4) = 0.4748 × 1/(1 × 2) = 0.2374; berry_esseen([0, 0, 3], 1):
+    ρ = (1 + 1 + 8)/3 = 10/3, σ³ = 2^1.5, so 0.4748 × 1.17851130 = 0.55955716.
+    """
+    x = np.asarray(x, float)
+    d = x - x.mean()
+    return float(C * np.mean(np.abs(d) ** 3) / np.mean(d ** 2) ** 1.5 / math.sqrt(n))
+
+
+def clt_interval(x, y=None, level: float = 0.95) -> dict:
+    """Normal-approximation (central limit theorem) interval for a mean, or for a difference of two means.
+
+    🗣️ Plain: the average plus or minus about two standard errors. The standard error is the spread of single
+    patients divided by the square root of how many there are, so the interval narrows as patients are added, and
+    four times the patients halve its width. It is only as good as the bell-curve shape of the average.
+    💻 Developer: one sample: est = mean(x), se = s/√n; two: est = mean(x) − mean(y), se = √(s_x²/n_x + s_y²/n_y)
+    (s with ddof 1); z = Φ⁻¹((1 + level)/2); return {"est", "se", "lo", "hi"} = est ∓ z·se. O(n). If every value is
+    equal, se = 0 and the interval has no width.
+    🔬 Technical: by the CLT and Slutsky's lemma (X̄ − μ)/(s/√n) ⇒ N(0, 1), so P(lo ≤ μ ≤ hi) → level as n → ∞, for
+    i.i.d. data with finite variance. At finite n, for non-lattice data, a one-sided bound errs in coverage at order
+    n^{−1/2}, through the skewness, and the two-sided interval at order n^{−1}, through the squared skewness and the
+    kurtosis (Hall 1992); for lattice data (a yes/no outcome) coverage swings with n at order n^{−1/2} (Brown, Cai and
+    DasGupta 2001). Unlike welch_test it uses z, not Student's t.
+
+    Hand-derived: clt_interval([1, 2, 3, 4]): est 2.5, s² = 5/3, se 0.64549722, z 1.95996398, interval
+    2.5 ∓ 1.26515131 = (1.23484869, 3.76515131). clt_interval([1, 2, 3], [4, 5, 6]): est −3, se √(2/3) = 0.81649658,
+    interval −3 ∓ 1.60030389 = (−4.60030389, −1.39969611).
+    """
+    from scipy.special import ndtri
+    x = np.asarray(x, float)
+    est, v = mean(x), variance(x) / len(x)
+    if y is not None:
+        y = np.asarray(y, float)
+        est, v = est - mean(y), v + variance(y) / len(y)
+    se, z = math.sqrt(v), float(ndtri((1 + level) / 2))
+    return {"est": est, "se": se, "lo": est - z * se, "hi": est + z * se}
+
+
+def median_se(density_at_median: float, n: int) -> float:
+    """Large-sample standard error of the median of n values, from the height of their density curve at the median.
+
+    🗣️ Plain: the middle patient's value wobbles from trial to trial by less when many patients crowd near the
+    middle. It needs no average, so a few enormous values cannot drag it, which is why it settles where a mean
+    cannot.
+    💻 Developer: 1/(2·f(m)·√n); O(1). For a standard Normal f(0) = 1/√(2π); for a standard Cauchy f(0) = 1/π.
+    🔬 Technical: for i.i.d. X with density f continuous and positive at the median m, √n(med − m) ⇒ N(0, 1/(4f(m)²))
+    (Bahadur representation); no moment of X needs to exist.
+
+    Hand-derived: median_se(1/π, 100) = π/20 = 0.15707963 (Cauchy); median_se(1/√(2π), 100) = √(π/2)/10 = 0.12533141,
+    1.2533 times the Normal mean's standard error of 0.1.
+    """
+    return 1.0 / (2.0 * density_at_median * math.sqrt(n))

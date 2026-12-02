@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 14 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 15 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -119,3 +119,11 @@ A chart is a handover written in ink. Like a handover, it decides what to keep b
 > 📈 *The same {W.size} heart rates, ten charts: the four that keep each patient\*
 
 <sub>P4 · predict · `01_programming_data_foundations/04_visualisation/01_matplotlib_seaborn_plotly.ipynb`</sub>
+
+### Missing Values, Outliers & Coercion
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *{mech}: deletion and mean × {S1.loc[(mech, *
+
+<sub>P2 · decide · `01_programming_data_foundations/05_data_wrangling/01_missing_values_outliers_coercion.ipynb`</sub>

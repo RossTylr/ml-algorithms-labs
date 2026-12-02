@@ -944,3 +944,62 @@ def test_charts_misranked():
 def test_charts_steps_to_see_all():
     assert ch.steps_to_see_all([3, 1, 0, 2], {1, 2}) == 4
     assert ch.steps_to_see_all([3, 1], set()) == 0
+
+
+# ── wrangling ───────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import wrangling as wr  # noqa: E402
+
+
+def test_wrangling_admission_crp():
+    row = pd.DataFrame({"severity": [5.0], "admission_type": ["emergency"], "age": [62]})
+    assert wr.admission_crp(row, coef={"sd": 0})[0] == approx(16.4)
+    assert wr.admission_crp(row.assign(admission_type="elective"), coef={"sd": 0})[0] == approx(round(math.exp(2.3), 1))
+
+
+def test_wrangling_missing_mask():
+    x = [1, 2, 3, 4]
+    assert not wr.missing_mask(x, "MCAR", 0).any() and wr.missing_mask(x, "MCAR", 1).all()
+    assert wr.missing_mask(x, "MNAR", 0.5, strength=50).tolist() == [False, False, True, True]
+    assert wr.missing_mask(x, "MAR", 0.5, driver=[4, 3, 2, 1], strength=50).tolist() == [True, True, False, False]
+    big = wr.missing_mask(np.arange(20000), "MNAR", 0.3)
+    assert big.mean() == approx(0.3, abs=0.01) and big[10000:].mean() > big[:10000].mean()
+    with pytest.raises(ValueError):
+        wr.missing_mask(x, "MAR", 0.5)
+
+
+def test_wrangling_impute_mean():
+    nan = float("nan")
+    assert wr.impute_mean([[1, 2], [nan, 4], [3, nan]]).tolist() == [[1, 2], [2, 4], [3, 3]]
+    assert wr.impute_mean([[nan, 1]], ref=[[10, 0], [20, 0]]).tolist() == [[15, 1]]
+
+
+def test_wrangling_impute_knn():
+    nan = float("nan")
+    X = np.array([[0, 5], [1, 7], [10, 100], [0.9, nan]])
+    assert wr.impute_knn(X, k=2)[3, 1] == approx(6)
+    assert wr.impute_knn([[0.9, nan]], k=1, ref=X[:3])[0, 1] == approx(7)
+
+
+def test_wrangling_impute_chained():
+    nan = float("nan")
+    copies = wr.impute_chained([[0, 1], [1, 3], [2, 5], [3, nan]], m=3)
+    assert len(copies) == 3 and all(c[3, 1] == approx(7, abs=1e-3) for c in copies)
+    new = wr.impute_chained([[4, nan]], m=2, ref=[[0, 1], [1, 3], [2, 5]])
+    assert all(c[0, 1] == approx(9, abs=1e-3) for c in new)
+
+
+def test_wrangling_los_faults():
+    zero = {"reversed": 0, "hours": 0, "code_999": 0}
+    rec, key = wr.los_faults([2, 3, 4], rates={**zero, "reversed": 1})
+    assert rec.tolist() == [-2, -3, -4] and key["reversed"].all() and not key["hours"].any()
+    assert wr.los_faults([2, 3, 4], rates={**zero, "code_999": 1})[0].tolist() == [999, 999, 999]
+    assert wr.los_faults([2, 3, 4], rates={**zero, "hours": 1})[0].tolist() == [48, 72, 96]
+    assert wr.los_faults([2, 3, 4], rates=zero)[0].tolist() == [2, 3, 4]
+
+
+def test_wrangling_tukey_fence():
+    assert wr.tukey_fence([*range(1, 10), 100]) == approx((-3.5, 14.5))
+
+
+def test_wrangling_cap():
+    assert wr.cap([-5, 3, 100], -3.5, 14.5).tolist() == [-3.5, 3, 14.5]

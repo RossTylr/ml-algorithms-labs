@@ -6,6 +6,9 @@ Eligible: metadata.ml_mastery.status == "stub" and a stub placeholder still in i
 of the seven-part placeholders in scripts/contract.py. The status decides: "built", "accepted" (a human PASS) and
 "blocked" are never selected, and ledger history does not exclude an id — a notebook reset to stub is eligible again.
 
+Teach-back: when the previous notebook in the same topic has findings_standing >= 2 on its latest ledger row; else every
+fifth notebook built.
+
     python scripts/next.py                 # one path
     python scripts/next.py --n 5           # five paths
     python scripts/next.py --module 04     # restrict to a module
@@ -33,17 +36,18 @@ def unbuilt(nb) -> bool:
     return any("_objective_" in c.source or any(p in c.source for p in C.PLACEHOLDERS) for c in nb.cells)
 
 
-def revise_topics() -> set[str]:
-    """Topics (NN.MM) whose most recent ledger record carried a skeptic REVISE — teach-back targets (Dell'Acqua: the jagged edge)."""
+TEACHBACK_STANDING = 2  # findings standing on the previous notebook in the topic that call for a teach-back
+
+
+def standing() -> dict[str, int]:
+    """Each notebook's findings_standing on its latest ledger row (the jagged edge); a row without one counts 0."""
     if not LEDGER.exists():
-        return set()
+        return {}
     last = {}
-    for ln in LEDGER.read_text().splitlines():
-        if ln.strip():
-            rec = json.loads(ln)
-            if "id" in rec:  # a halt_cleared row is an event, not a notebook
-                last[rec["id"][:5]] = rec.get("skeptic", "")
-    return {k for k, v in last.items() if v.startswith("REVISE")}
+    for r in map(json.loads, filter(str.strip, LEDGER.read_text().splitlines())):
+        if "id" in r:  # a halt_cleared row is an event, not a notebook
+            last[r["id"]] = r.get("findings_standing") or 0
+    return last
 
 
 def built_count() -> int:
@@ -61,14 +65,16 @@ def candidates(manifest: dict, module: str | None):
         if module and m["id"] != module:
             continue
         mdir = ROOT / f"{m['id']}_{m['slug']}"
+        prev = {}  # topic folder → id of the notebook before this one in it
         for p in sorted(mdir.glob("*/*.ipynb")):
             nb = nbformat.read(p, as_version=4)
             meta = nb.metadata.get("ml_mastery", {})
+            before, prev[p.parent] = prev.get(p.parent), meta.get("id")
             if not unbuilt(nb):  # built, accepted, blocked: never selected; the status decides, not the ledger
                 continue
             if meta.get("build") == "last" and n_built < total - 1:
                 continue  # 29.meta.1 waits until everything else is BUILT
-            yield p, meta, nb.cells[0].source.splitlines()[0].lstrip("# ").strip()
+            yield p, meta, nb.cells[0].source.splitlines()[0].lstrip("# ").strip(), before
 
 
 def main() -> int:
@@ -82,13 +88,13 @@ def main() -> int:
     except ManifestError as e:
         print(e, file=sys.stderr); return 1
     base = built_count()
-    jagged = revise_topics()
+    last = standing()
     out = []
-    for i, (p, meta, title) in enumerate(candidates(manifest, a.module)):
+    for i, (p, meta, title, before) in enumerate(candidates(manifest, a.module)):
         if i >= a.n:
             break
         rel = str(p.relative_to(ROOT))
-        teachback = (meta["id"][:5] in jagged) or ((base + i + 1) % 5 == 0)
+        teachback = last.get(before, 0) >= TEACHBACK_STANDING or (base + i + 1) % 5 == 0
         out.append({"path": rel, "id": meta["id"], "title": title, "band": meta.get("band"), "visuals_min": meta.get("visuals_min"), "teachback": teachback})
     if not out:
         print("NONE", file=sys.stderr); return 1

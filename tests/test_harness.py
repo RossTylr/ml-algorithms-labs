@@ -120,3 +120,31 @@ def test_next_eligibility_is_status_not_ledger_history(tmp_path):
     p = tmp_path / "00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb"
     nb = json.loads(p.read_text()); nb["metadata"]["ml_mastery"]["status"] = "blocked"; p.write_text(json.dumps(nb))
     assert nxt().endswith("01_linear_algebra/02_eigenvalues_decomposition.ipynb")  # status blocked: skipped
+
+
+def test_next_teachback_previous_in_topic_then_every_fifth(tmp_path):
+    # a fresh scaffold of module 00; teach-back when the previous notebook in the topic has ≥ 2 findings standing, else every fifth
+    for d in ("scripts", "curriculum", "library", "datasets"):
+        shutil.copytree(os.path.join(ROOT, d), tmp_path / d, ignore=shutil.ignore_patterns("__pycache__"))
+    subprocess.run([sys.executable, "scripts/scaffold.py", "--module", "00"], capture_output=True, cwd=tmp_path, check=True)
+    la = tmp_path / "00_mathematical_foundations/01_linear_algebra"
+    def built(name):
+        p = la / name; nb = json.loads(p.read_text()); nb["metadata"]["ml_mastery"]["status"] = "built"; p.write_text(json.dumps(nb))
+    def ledger(*rows):  # (id, verdict, skeptic, findings_standing)
+        (tmp_path / "ledger.jsonl").write_text("".join(json.dumps(
+            {"id": i, "verdict": v, "skeptic": s, "findings_standing": n}) + "\n" for i, v, s, n in rows))
+    def nxt():
+        r = json.loads(subprocess.run([sys.executable, "scripts/next.py", "--json"], capture_output=True, text=True, cwd=tmp_path).stdout)
+        return r["id"], r["teachback"]
+    built("01_vectors_matrices_operations.ipynb")
+    ledger(("00.01.01", "BUILT", "REVISE", 2))
+    assert nxt() == ("00.01.02", True)   # previous in the topic: 2 standing
+    ledger(("00.01.01", "BUILT", "REVISE", 1))
+    assert nxt() == ("00.01.02", False)  # 1 standing: a REVISE alone no longer triggers
+    ledger(("00.01.01", "BUILT", "REVISE", 3), ("00.01.01", "ACCEPTED", "PASS", 0))
+    assert nxt() == ("00.01.02", False)  # its latest row counts: a human PASS cleared the findings
+    ledger(("00.01.01", "BUILT", "PASS", 0), *[(f"00.09.0{k}", "BUILT", "PASS", 0) for k in (1, 2, 3)])
+    assert nxt() == ("00.01.02", True)   # four built: the next is the fifth
+    built("02_eigenvalues_decomposition.ipynb"); built("03_svd_low_rank_approximation.ipynb")
+    ledger(("00.01.01", "BUILT", "PASS", 0), ("00.01.02", "BUILT", "PASS", 0), ("00.01.03", "BUILT", "REVISE", 3))
+    assert nxt() == ("00.02.01", False)  # first in its topic: another topic's findings do not carry over

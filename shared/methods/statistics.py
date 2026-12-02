@@ -7,7 +7,8 @@ import math
 import numpy as np
 
 __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bootstrap_ci", "cohens_d",
-           "pearson_r", "spearman_rho"]
+           "pearson_r", "spearman_rho", "median", "quantile", "iqr", "mad", "trimmed_mean", "skewness",
+           "excess_kurtosis", "describe"]
 
 
 def mean(x) -> float:
@@ -168,3 +169,144 @@ def spearman_rho(x, y) -> float:
     Hand-derived: spearman_rho([1, 2, 3, 4], [1, 4, 9, 16]) = 1 (monotone though not linear).
     """
     return pearson_r(_ranks(x), _ranks(y))
+
+
+# ── descriptive summaries: centre, spread, shape (02.01.01) ──────────────────────────────────────────────────────────
+def median(x) -> float:
+    """The middle value once the values are sorted; with an even count, halfway between the two middle values.
+
+    🗣️ Plain: line the patients up from shortest stay to longest and read off the stay of the one in the middle: half
+    stayed no longer, half no shorter. With an even number of patients two stand in the middle, and the median is
+    halfway between their stays, so it need not be anyone's actual stay.
+    💻 Developer: sort, then x[(n − 1)/2] for odd n, (x[n/2 − 1] + x[n/2])/2 for even n; O(n log n) time (a selection
+    algorithm such as np.partition gives O(n)), O(n) memory: unlike the mean it cannot be kept as a running total.
+    🔬 Technical: m with F̂(m⁻) ≤ ½ ≤ F̂(m), the midpoint convention for even n; it minimises Σ|xᵢ − m|. Breakdown
+    point ⌊(n − 1)/2⌋/n → ½; influence function sign(x − m)/(2f(m)), bounded.
+
+    Hand-derived: median([3, 1, 2]) = 2; median([4, 1, 3, 2]) = (2 + 3)/2 = 2.5.
+    """
+    x = np.sort(np.asarray(x, float))
+    n = len(x)
+    return float(x[n // 2]) if n % 2 else float((x[n // 2 - 1] + x[n // 2]) / 2)
+
+
+def quantile(x, q: float) -> float:
+    """The value below which a share q of the values lie, interpolating linearly between neighbours (numpy's default).
+
+    🗣️ Plain: with the patients lined up by stay, walk a share q of the way along the line and read off the stay
+    there; if the spot falls between two patients, take the stay that far between theirs. q = 0.5 is the median;
+    q = 0.25 and 0.75 are the quartiles, which fence off the middle half of patients.
+    💻 Developer: h = (n − 1)q; lo = ⌊h⌋; x₍lo₎ + (h − lo)(x₍lo+1₎ − x₍lo₎) on the sorted values; O(n log n). Equals
+    np.quantile(x, q) and pandas' .quantile(q); other software (R type 6, SAS, Excel's QUARTILE.EXC) can differ in
+    small samples.
+    🔬 Technical: Hyndman and Fan (1996) definition 7: Q(q) = x₍⌊h⌋+1₎ + (h − ⌊h⌋)(x₍⌊h⌋+2₎ − x₍⌊h⌋+1₎), h = (n − 1)q,
+    order statistics indexed from 1. Consistent for F⁻¹(q) where F is continuous and increasing at F⁻¹(q).
+
+    Hand-derived: quantile([1, 2, 3, 4], 0.25) = 1 + 0.75 × (2 − 1) = 1.75; quantile([1, 2, 3, 4], 0.5) = 2.5.
+    """
+    x = np.sort(np.asarray(x, float))
+    h = (len(x) - 1) * q
+    lo = int(math.floor(h))
+    hi = min(lo + 1, len(x) - 1)
+    return float(x[lo] + (h - lo) * (x[hi] - x[lo]))
+
+
+def iqr(x) -> float:
+    """Interquartile range: the width of the middle half of the values, upper quartile minus lower quartile.
+
+    🗣️ Plain: drop the quarter of patients with the shortest stays and the quarter with the longest; the IQR is how
+    far apart the shortest and longest of the half that is left are. A few extreme stays cannot stretch it.
+    💻 Developer: quantile(x, 0.75) − quantile(x, 0.25), linear interpolation; O(n log n).
+    🔬 Technical: IQR = Q(¾) − Q(¼); breakdown point ¼; for a Normal(μ, σ²) it is 2 × 0.6745σ ≈ 1.349σ.
+
+    Hand-derived: iqr([1, 2, 3, 4]) = 3.25 − 1.75 = 1.5.
+    """
+    return quantile(x, 0.75) - quantile(x, 0.25)
+
+
+def mad(x, scale: float = 1.0) -> float:
+    """Median absolute deviation: the median distance of the values from their median, times an optional scale.
+
+    🗣️ Plain: find the middle stay; for each patient note how many days their stay is from it, ignoring whether
+    longer or shorter; the MAD is the middle of those distances. Half the patients sit within one MAD of the median.
+    💻 Developer: median(|x − median(x)|) · scale; O(n log n). scale = 1.4826 makes it estimate σ for Normal data
+    (scipy.stats.median_abs_deviation(x, scale="normal")); the default 1 leaves it in days.
+    🔬 Technical: MAD = med|xᵢ − med x|; breakdown point ½, the highest possible; 1.4826 = 1/Φ⁻¹(¾) gives
+    consistency for σ under Normality only.
+
+    Hand-derived: mad([1, 2, 3, 4, 100]) = median(2, 1, 0, 1, 97) = 1; with scale=1.4826 it is 1.4826.
+    """
+    x = np.asarray(x, float)
+    return median(np.abs(x - median(x))) * scale
+
+
+def trimmed_mean(x, prop: float = 0.1) -> float:
+    """Mean after dropping the same number of values, ⌊prop·n⌋, from each end of the sorted values.
+
+    🗣️ Plain: set aside the shortest tenth and the longest tenth of stays, then average the rest. It sits between
+    the mean, which uses every stay, and the median, which uses only the middle one.
+    💻 Developer: k = ⌊prop·n⌋; mean(sorted(x)[k : n − k]); O(n log n). Matches scipy.stats.trim_mean(x, prop).
+    🔬 Technical: x̄_α = (n − 2k)⁻¹ Σ_{i=k+1}^{n−k} x₍ᵢ₎; breakdown point ≈ α; its influence function is bounded, so
+    values beyond the trimmed ends move it only through their rank, not their size.
+
+    Hand-derived: trimmed_mean([1, 2, 3, 4, 100], 0.2) = mean(2, 3, 4) = 3; with prop 0.1, k = 0 and it is the mean, 22.
+    """
+    x = np.sort(np.asarray(x, float))
+    k = int(math.floor(prop * len(x)))
+    return float(x[k:len(x) - k].mean())
+
+
+def skewness(x) -> float:
+    """Moment coefficient of skewness: the average cubed distance from the mean, in units of the SD cubed.
+
+    🗣️ Plain: a number for lopsidedness. 0 when long and short stays straggle out equally on both sides of the
+    average; positive when a tail of long stays stretches out to the right. Cubing makes the few patients furthest out
+    count most, so a handful of very long stays can set it almost on their own.
+    💻 Developer: m₂ = mean((x − x̄)²), m₃ = mean((x − x̄)³); m₃ / m₂^1.5; O(n). Equals scipy.stats.skew(x) (bias=True);
+    pandas' .skew() applies the small-sample adjustment √(n(n − 1))/(n − 2).
+    🔬 Technical: g₁ = m₃/m₂^{3/2}, the plug-in estimate of E[(X − μ)³]/σ³. Biased towards 0 for small n from
+    long-tailed parents; its variance is 6/n only for Normal data and is far larger when the fourth and sixth moments
+    are large. Its influence function is unbounded (cubic in the value), yet in a sample of n, |g₁| ≤ (n − 2)/√(n − 1):
+    k equal values far beyond the rest drive it towards (1 − 2p)/√(p(1 − p)), p = k/n, whatever the rest look like.
+
+    Hand-derived: skewness([0, 0, 3]) = 2 / 2^1.5 = 0.70710678 (mean 1, m₂ = 6/3 = 2, m₃ = 6/3 = 2);
+    skewness([1, 2, 3]) = 0.
+    """
+    x = np.asarray(x, float)
+    d = x - x.mean()
+    return float((d ** 3).mean() / (d ** 2).mean() ** 1.5)
+
+
+def excess_kurtosis(x) -> float:
+    """Moment coefficient of kurtosis minus 3: how much of the spread comes from rare, far-out values.
+
+    🗣️ Plain: a number for how heavy the tails are compared with the bell-shaped Normal curve, which scores 0. A
+    large positive value means a few patients far from the average account for much of the spread.
+    💻 Developer: mean((x − x̄)⁴) / mean((x − x̄)²)² − 3; O(n). Equals scipy.stats.kurtosis(x) (fisher=True, bias=True).
+    🔬 Technical: g₂ = m₄/m₂² − 3, the plug-in estimate of E[(X − μ)⁴]/σ⁴ − 3; ≥ −2 always; 0 for any Normal. Its
+    influence function is quartic in the value, so it is even more sensitive to the extremes than g₁; in a sample of n,
+    g₂ ≤ n − 5 + 1/(n − 1), reached with one value far beyond n − 1 equal ones.
+
+    Hand-derived: excess_kurtosis([0, 0, 3]) = 6/4 − 3 = −1.5 (m₂ = 2, m₄ = 18/3 = 6); excess_kurtosis([−1, 1]) = −2.
+    """
+    x = np.asarray(x, float)
+    d = x - x.mean()
+    return float((d ** 4).mean() / (d ** 2).mean() ** 2 - 3)
+
+
+def describe(x, prop: float = 0.1) -> dict:
+    """Centre, spread and shape in one dict: n, mean, median, trimmed mean, SD, IQR, MAD, skewness, excess kurtosis.
+
+    🗣️ Plain: the standard description of a group of stays: where the middle is (three ways), how spread out the
+    stays are (three ways) and how lopsided and heavy-tailed they are (two numbers).
+    💻 Developer: {"n", "mean", "median", "trimmed_mean", "sd", "iqr", "mad", "skewness", "excess_kurtosis"} from
+    this module's functions; sd uses n − 1; O(n log n) for the sorts.
+    🔬 Technical: (n, x̄, med, x̄_α, s, IQR, MAD, g₁, g₂) with s² = Σ(xᵢ − x̄)²/(n − 1) and α = prop; the first of each
+    group (x̄, s, g₁, g₂) has an unbounded influence function; med, x̄_α, IQR and MAD have bounded ones.
+
+    Hand-derived: describe([1, 2, 3, 4, 100]) has n 5, mean 22, median 3, iqr 2, mad 1, sd √1902.5 = 43.61765697.
+    """
+    x = np.asarray(x, float)
+    return {"n": len(x), "mean": mean(x), "median": median(x), "trimmed_mean": trimmed_mean(x, prop),
+            "sd": math.sqrt(variance(x)), "iqr": iqr(x), "mad": mad(x), "skewness": skewness(x),
+            "excess_kurtosis": excess_kurtosis(x)}

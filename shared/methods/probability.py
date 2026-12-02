@@ -11,7 +11,7 @@ __all__ = ["posterior_positive", "natural_frequencies", "sequential_posterior", 
            "entropy", "kl_divergence", "mutual_information", "binary_entropy", "bernoulli_kl", "gaussian_shift_posterior",
            "gaussian_shift_mi", "binned_mutual_information", "plugin_mi_bias", "mle_bernoulli", "map_bernoulli", "wald_interval", "beta_interval",
            "fit_distribution", "dist_pdf", "dist_cdf", "dist_ppf", "dist_sample", "ks_statistic", "ks_two_sample", "ks_bootstrap",
-           "dkw_bound", "total_variation", "binomial_poisson_tv", "dispersion_index"]
+           "dkw_bound", "total_variation", "binomial_poisson_tv", "dispersion_index", "normal_cdf", "normal_ppf"]
 
 
 def posterior_positive(prevalence: float, sensitivity: float, specificity: float) -> float:
@@ -571,3 +571,32 @@ def dispersion_index(counts) -> float:
     """
     c = np.asarray(counts, float)
     return float(c.var(ddof=1) / c.mean())
+
+
+# ── the Normal curve (02.01.01) ─────────────────────────────────────────────────────────────────────────────────────
+def normal_cdf(x, mu: float = 0.0, sd: float = 1.0):
+    """Share of a Normal(mu, sd²) curve at or below x — over the whole real line, negative values included.
+
+    🗣️ Plain: under the bell-shaped Normal curve with this average and spread, the share of patients whose value is x
+    or less. Fitted to stays in hospital, it gives a share for stays below 0 days too, which no patient can have.
+    💻 Developer: Φ((x − mu)/sd) via scipy.special.ndtr; vectorised, O(len(x)). Unlike dist_cdf it does not set
+    x ≤ 0 to 0, so a Normal fitted to stays shows the share it puts on impossible negative stays.
+    🔬 Technical: F(x) = Φ((x − μ)/σ), Φ(z) = ½[1 + erf(z/√2)]; support ℝ. 1 − F(x) is the upper-tail share.
+
+    Hand-derived: normal_cdf(0) = 0.5; normal_cdf(7, 7, 4) = 0.5; normal_cdf(1.959964) = 0.975 (to 6 places).
+    """
+    return ndtr((np.asarray(x, float) - mu) / sd)
+
+
+def normal_ppf(q, mu: float = 0.0, sd: float = 1.0):
+    """The value below which a share q of a Normal(mu, sd²) curve lies: the inverse of normal_cdf.
+
+    🗣️ Plain: the value that a share q of patients would fall at or below if the values followed the bell curve;
+    q = 0.95 gives the value only one patient in twenty would exceed.
+    💻 Developer: mu + sd · Φ⁻¹(q) via scipy.special.ndtri; vectorised, O(len(q)). Used for Normal Q-Q plots: sorted
+    values against normal_ppf((i − 0.5)/n).
+    🔬 Technical: F⁻¹(q) = μ + σΦ⁻¹(q); Φ⁻¹(0.975) = 1.959964, Φ⁻¹(0.95) = 1.644854.
+
+    Hand-derived: normal_ppf(0.5) = 0; normal_ppf(0.975) = 1.959964 (to 6 places); normal_ppf(0.5, 7, 4) = 7.
+    """
+    return mu + sd * ndtri(np.asarray(q, float))

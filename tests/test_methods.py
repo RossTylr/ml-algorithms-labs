@@ -372,6 +372,16 @@ def test_probability_dispersion_index():
     assert pr.dispersion_index([0, 0, 6]) == approx(6)
 
 
+def test_probability_normal_cdf():
+    assert pr.normal_cdf(0) == approx(0.5) and pr.normal_cdf(7, 7, 4) == approx(0.5)
+    assert pr.normal_cdf(1.959964) == approx(0.975, abs=1e-6)
+
+
+def test_probability_normal_ppf():
+    assert pr.normal_ppf(0.5) == approx(0) and pr.normal_ppf(0.5, 7, 4) == approx(7)
+    assert pr.normal_ppf(0.975) == approx(1.959964, abs=1e-6)
+
+
 # ── statistics ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_statistics_mean():
     assert st.mean([1, 2, 3, 4]) == 2.5
@@ -408,6 +418,42 @@ def test_statistics_pearson_r():
 
 def test_statistics_spearman_rho():
     assert st.spearman_rho([1, 2, 3, 4], [1, 4, 9, 16]) == approx(1)
+
+
+def test_statistics_median():
+    assert st.median([3, 1, 2]) == 2 and st.median([4, 1, 3, 2]) == 2.5
+
+
+def test_statistics_quantile():
+    assert st.quantile([1, 2, 3, 4], 0.25) == approx(1.75) and st.quantile([1, 2, 3, 4], 0.5) == approx(2.5)
+    x = np.random.default_rng(0).lognormal(size=101)
+    assert [st.quantile(x, q) for q in (0, 0.1, 0.25, 0.9, 1)] == approx(np.quantile(x, [0, 0.1, 0.25, 0.9, 1]))
+
+
+def test_statistics_iqr():
+    assert st.iqr([1, 2, 3, 4]) == approx(1.5)
+
+
+def test_statistics_mad():
+    assert st.mad([1, 2, 3, 4, 100]) == 1 and st.mad([1, 2, 3, 4, 100], scale=1.4826) == approx(1.4826)
+
+
+def test_statistics_trimmed_mean():
+    assert st.trimmed_mean([1, 2, 3, 4, 100], 0.2) == approx(3) and st.trimmed_mean([1, 2, 3, 4, 100], 0.1) == approx(22)
+
+
+def test_statistics_skewness():
+    assert st.skewness([0, 0, 3]) == approx(1 / math.sqrt(2)) and st.skewness([1, 2, 3]) == approx(0)
+
+
+def test_statistics_excess_kurtosis():
+    assert st.excess_kurtosis([0, 0, 3]) == approx(-1.5) and st.excess_kurtosis([-1, 1]) == approx(-2)
+
+
+def test_statistics_describe():
+    d = st.describe([1, 2, 3, 4, 100])
+    assert (d["n"], d["mean"], d["median"], d["iqr"], d["mad"]) == (5, approx(22), 3, approx(2), 1)
+    assert d["sd"] == approx(math.sqrt(1902.5))
 
 
 # ── regression ──────────────────────────────────────────────────────────────────────────────────────────────────────

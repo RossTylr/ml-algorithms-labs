@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 18 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 19 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -151,3 +151,13 @@ A hospital laboratory runs quality-control samples every morning: samples whose 
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `01_programming_data_foundations/09_software_engineering/01_testing_modular_code_packaging.ipynb`</sub>
+
+## 02 — Statistical Foundations
+
+### Central Tendency, Dispersion & Shape
+
+Picture a year of one ward's discharges written on cards, one card per patient, laid in a line from the shortest stay to the longest. The **median** is the stay on the middle card: half the patients went home no later, half no sooner (with an even number of cards, it is halfway between the two middle ones, so it need not be anyone's actual stay). The **mean**, or average, is what every patient would get if all the **bed-days** (one bed occupied for one day) were pooled and shared out equally. One patient who stays four months adds as much to that pool as twenty who stay six days, so a few long stays pull the mean along the line past the middle card. Spread, too, can be measured around the mean or around the middle card. The **standard deviation (SD)** is the typical distance of a stay from the mean, built from squared distances so that the cards furthest out count most. The **interquartile range (IQR)** is the width of the middle half of the line once the shortest quarter and the longest quarter are set aside, and the **median absolute deviation (MAD)** is the middle one of the cards' distances from the middle card. A **trimmed mean** averages what is left after setting aside the shortest tenth and the longest tenth. **Shape** is how the cards bunch up. **Skewness** measures lopsidedness: 0 when stays straggle out equally on both sides, positive when a tail of long stays stretches to the right. **Excess kurtosis** measures how much of the spread comes from a few cards very far out. The **Normal curve**, the symmetric bell, scores 0 on both, and describing stays as "mean ± SD" quietly assumes it. Measures built from the order of the cards (median, IQR, MAD, and the trimmed mean once the far cards are among those set aside) form one family: they barely notice when the longest stay is rewritten as months. The family built from distances (mean, SD, skewness, kurtosis) moves with it, the mean and SD without limit. Neither family is right in general: the mean is the one that adds up to bed-days, and the median is the one that tells a patient where the middle is.
+
+> 📈 *Mean stay exceeded the median in all 5 departments by {E1[*
+
+<sub>P2 · decide · `02_statistical_foundations/01_descriptive/01_central_tendency_dispersion_shape.ipynb`</sub>

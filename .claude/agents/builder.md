@@ -55,6 +55,10 @@ Work in this order. Write no prose before step 4.
 Rules:
 - One notebook. Every cell carries the part tag of where it sits (`metadata.tags`); never add a cell outside the seven parts.
   Touch no other notebook, generator or script — `shared/methods` additions with their tests are the one exception.
+- Scratch: `scratch/<id>/` (`<id>` is the notebook's `metadata.ml_mastery.id`) is the only place you write anything temporary —
+  probe scripts, copies, intermediate files, trial runs. Not /tmp, not the repo root, not the notebook's folder. It is created
+  before you start (make it if it is missing) and removed after the commit, so nothing the notebook, its quiz, a brief or
+  `shared/methods` needs may live there.
 - Experiments are the manifest's list, in that order, under the stub's headings. Anything extra is headed `(exploratory)` and
   is hypothesis-generating only.
 - An experiment that cannot be done on this generator is `⛔ Abstention — <experiment> — <specific reason>` in its result cell,

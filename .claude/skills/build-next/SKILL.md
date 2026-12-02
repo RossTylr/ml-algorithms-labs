@@ -16,7 +16,7 @@ Stop rules:
 
 0. If `learn/HALT` exists, print its contents and stop.
 1. `python scripts/next.py --json` → path, id, title, teachback.
-2. Launch the **builder** subagent with: "Build `<path>`. teachback=<flag>." — the agent's own model, for every tier. Wait for its gate ledger. That is builder attempt 1.
+2. `rm -rf scratch/<id> && mkdir -p scratch/<id>` — this run's scratch, created fresh before the builder starts. Launch the **builder** subagent with: "Build `<path>`. teachback=<flag>. Scratch: `scratch/<id>/`." — the agent's own model, for every tier. Wait for its gate ledger. That is builder attempt 1.
 3. Gates: `python scripts/validate.py <path> --execute`. If any ✗, send the ✗ lines to the SAME builder (SendMessage) once — builder attempt 2 — and validate again. If a gate still fails → BLOCKED (go to step 8). A dependency that cannot be installed → BLOCKED.
 4. Launch the **skeptic** subagent (fresh) with: "Skeptic review of `<path>`." Parse VERDICT. If PASS → step 7 with no findings standing.
 5. If REVISE: send F1–F3 verbatim (not U-lines — an Unknown is never a revision) to the same builder, with: "Fix each finding. Then re-audit every sentence in each part these findings touch against the saved outputs, not only the sentence named; change nothing in any other part; if code changed, execute again from the top." Then gates as in step 3: a gate failure gets one more builder pass; a second → BLOCKED.
@@ -29,6 +29,8 @@ Stop rules:
     - BUILT, none standing: `git commit -m "nb(<id>): built — PASS G1–G16, skeptic PASS"`
     - BUILT, N standing: `git commit -m "nb(<id>): built — <N> reviewer findings standing"`
     - BLOCKED: `git commit -m "nb(<id>): <title> — BLOCKED attempt <n>"` — a failed attempt is a result; the ledger row must point at a commit that holds it.
+
+    Then `rm -rf scratch/<id>`, whatever the verdict. Nothing in it is committed (`scratch/` is git-ignored).
 12. If `learn/HALT` now exists, print it and stop, whatever is left of N. Step 11 has already committed it with the notebook, so the halt is in `git log` too.
 
 Report one line per notebook: `<id> <verdict> attempts=<n> skeptic=<last verdict> standing=<N>`. If `learn/HALT` stops the run, one more line: `stopped: learn/HALT`. Nothing else. Do not summarise the notebook. Do not suggest what to build next.

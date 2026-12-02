@@ -16,6 +16,7 @@ from shared.methods import classification as cl  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
 from shared.methods import linalg as la  # noqa: E402
+from shared.methods import numerics as nu  # noqa: E402
 from shared.methods import optimisation as op  # noqa: E402
 from shared.methods import probability as pr  # noqa: E402
 from shared.methods import regression as rg  # noqa: E402
@@ -593,3 +594,41 @@ def test_evaluation_kfold_indices():
     tests = [t for _, t in folds]
     assert len(folds) == 5 and all(len(t) == 2 for t in tests) and sorted(np.concatenate(tests).tolist()) == list(range(10))
     assert all(set(tr).isdisjoint(te) for tr, te in folds)
+
+
+# ── numerics ────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_numerics_machine_epsilon():
+    assert nu.machine_epsilon(np.float16) == 2 ** -10 == 0.0009765625
+    assert nu.machine_epsilon(np.float32) == 2 ** -23 and nu.machine_epsilon(np.float64) == 2 ** -52
+
+
+def test_numerics_running_total():
+    doses = [2048, 1, 1, 1, 1]
+    assert nu.running_total(doses, np.float16).tolist() == [2048] * 5
+    assert nu.running_total(doses, np.float16, compensated=True).tolist() == [2048, 2048, 2050, 2052, 2052]
+    assert nu.running_total([0.5, 0.25], np.float64).tolist() == [0.5, 0.75]
+    assert nu.running_total(doses, np.float16).dtype == np.float16
+
+
+def test_numerics_cancellation_factor():
+    assert nu.cancellation_factor(1000.5, 1000) == approx(4001)
+    assert nu.cancellation_factor(3, 1) == approx(2) and nu.cancellation_factor(2, 2) == float("inf")
+
+
+def test_numerics_condition_number():
+    assert nu.condition_number(np.diag([1, 0.001])) == approx(1000)
+    assert nu.condition_number(np.eye(3)) == approx(1)
+
+
+def test_numerics_least_squares():
+    for method in ("normal", "qr"):
+        for dt, tol in ((np.float64, 1e-12), (np.float32, 1e-6)):
+            assert nu.least_squares([0, 1, 2], [1, 3, 5], method, dt) == approx([1, 2], abs=tol)
+            assert nu.least_squares([-1, 1], [-1, 1], method, dt, alpha=2) == approx([0, 0.5], abs=tol)
+    with pytest.raises(ValueError):
+        nu.least_squares([0, 1], [0, 1], method="lu")
+
+
+def test_numerics_least_squares_exact():
+    assert nu.least_squares_exact([0, 1, 2], [1, 3, 5]).tolist() == [1, 2]
+    assert nu.least_squares_exact([-1, 1], [-1, 1], alpha=2).tolist() == [0, 0.5]

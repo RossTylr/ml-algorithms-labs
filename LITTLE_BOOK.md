@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 9 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 10 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -77,3 +77,11 @@ Think of the question on a ward round: does this patient have the disease? Befor
 > 📈 *(central figure)*
 
 <sub>P1 · explain · `00_mathematical_foundations/05_information_theory/01_entropy_divergence_mutual_information.ipynb`</sub>
+
+### Stability, Precision & Solvers
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `00_mathematical_foundations/06_numerical_methods/01_stability_precision_solvers.ipynb`</sub>

@@ -869,3 +869,78 @@ def test_frames_left_join():
     assert [(r["k"], r["t"], r["_merge"]) for r in out] == [(1, "A", "both"), (1, "B", "both"), (2, None, "both"), (3, None, "left_only")]
     p = pd.DataFrame({"k": [1, 2, 3]}).merge(pd.DataFrame({"k": [1, 1, 2], "t": ["A", "B", None]}), how="left", on="k", indicator=True)
     assert p["_merge"].astype(str).tolist() == [r["_merge"] for r in out]
+
+
+# ── charts ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import charts as ch  # noqa: E402
+
+
+def test_charts_ward_matrix():
+    df = pd.DataFrame({"patient_id": [1, 0, 0, 1], "hour": [0, 1, 0, 1], "hr": [90, 72, 70, 95]})
+    assert ch.ward_matrix(df, "hr").to_numpy().tolist() == [[70, 72], [90, 95]]
+
+
+def test_charts_readings():
+    r = ch.readings(np.array([[1, 2, 3, 4], [4, 4, 4, 4]], float), day=2)
+    assert r["mean"].tolist() == [2.5, 4] and r["median"].tolist() == [2.5, 4] and r["max"].tolist() == [4, 4]
+    assert r["last"].tolist() == [3.5, 4] and r["rise"].tolist() == [2, 0]
+
+
+def test_charts_linear_scale():
+    assert ch.linear_scale(110, (60, 140), (0, 400)) == approx(250)
+    assert ch.linear_scale([60, 140], (60, 140), (10, 20)).tolist() == [10, 20]
+
+
+def test_charts_colour_index():
+    assert ch.colour_index([110, 140, 30], 60, 140).tolist() == [160, 255, 0]
+    import matplotlib as mpl
+    lut = mpl.colormaps["viridis"]
+    assert np.allclose(lut(mpl.colors.Normalize(60, 140)(110)), lut.colors[160] + [1])
+
+
+def test_charts_decode_colormap():
+    lut = [[0, 0, 0], [128, 128, 128], [255, 255, 255]]
+    assert ch.decode_colormap([[120, 130, 125], [250, 250, 250]], lut, 0, 30, chunk=1).tolist() == [15, 25]
+
+
+def test_charts_srgb_to_lab():
+    assert ch.srgb_to_lab([1, 1, 1]) == approx([100, 0, 0], abs=1e-3)
+    assert ch.srgb_to_lab([1, 0, 0]) == approx([53.24, 80.09, 67.20], abs=0.01)
+
+
+def test_charts_delta_e():
+    assert ch.delta_e([1, 1, 1], [0, 0, 0]) == approx(100, abs=1e-3)
+    assert ch.delta_e([0.2, 0.5, 0.7], [0.2, 0.5, 0.7]) == 0
+
+
+def test_charts_simulate_cvd():
+    assert ch.simulate_cvd([0.5, 0.5, 0.5], "deuteranopia") == approx([0.5, 0.5, 0.5], abs=1e-6)
+    assert ch.simulate_cvd([1, 0, 0], "deuteranopia") == approx([0.640, 0.566, 0], abs=1e-3)
+
+
+def test_charts_closest_pair():
+    assert ch.closest_pair([[0, 0, 0], [1, 1, 1], [0, 0, 0]]) == (0.0, 0, 2)
+    d, i, j = ch.closest_pair([[0, 0, 0], [1, 1, 1]])
+    assert d == approx(100, abs=1e-3) and (i, j) == (0, 1)
+
+
+def test_charts_ink_share():
+    W, K = [255, 255, 255], [0, 0, 0]
+    full = np.array([[K, K], [K, W]], dtype=np.uint8)
+    without = np.array([[K, W], [W, W]], dtype=np.uint8)
+    assert ch.ink_share(full, without) == approx(2 / 3)
+    assert ch.ink_share(full, without, counts=True) == (approx(2 / 3), 2, 3)
+    G = [128, 128, 128]
+    assert ch.ink_share(np.array([[K, K]], dtype=np.uint8), np.array([[G, W]], dtype=np.uint8)) == 1.0
+
+
+def test_charts_misranked():
+    lo, hi = ch.misranked([1, 1, 0, 0], [5, 2, 3, 1])
+    assert lo.tolist() == [1] and hi.tolist() == [2]
+    lo, hi = ch.misranked([1, 0], [2, 1])
+    assert lo.tolist() == [] and hi.tolist() == []
+
+
+def test_charts_steps_to_see_all():
+    assert ch.steps_to_see_all([3, 1, 0, 2], {1, 2}) == 4
+    assert ch.steps_to_see_all([3, 1], set()) == 0

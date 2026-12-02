@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 13 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 14 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -111,3 +111,11 @@ Picture the extract as a ward register: one line per admission, one column per k
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `01_programming_data_foundations/03_pandas/01_pandas_dataframes_groupby_merge_reshape.ipynb`</sub>
+
+### Matplotlib, Seaborn & Plotly
+
+A chart is a handover written in ink. Like a handover, it decides what to keep before anything is drawn. "Bed 4's heart rate is 42.9 beats a minute higher on day 7 than on day 1" keeps who and when; "the ward's average heart rate crept up this week" keeps when but not who; "bed 4 averaged 97.8 beats a minute this week" keeps who but not when. Every kind of chart makes one of these choices. It first **reduces** the numbers (averages them over patients, over hours, or not at all), then turns each number that is left into a **mark**: a height read against an **axis**, the ruler at the chart's side, or a colour looked up in a **colour key**, a strip of colours running from low to high. A chart that drops who can name no patient; one that drops when can only compare whole weeks, in which a climb that started late is diluted. **matplotlib** is the Python library that draws whatever marks it is given; **seaborn** sits on top of it and does the reducing for you from a table; **plotly** writes the chart as a description that a web browser draws, so the chart can respond, for example to a **slider** that steps the display from one patient to the next. To score a chart, take the one number per patient that its most prominent mark shows (a bar's height, the right-hand end of a line) and ask: picking one deteriorating and one stable patient at random, how often does the chart put the deteriorating one higher? That chance is the **AUC** (area under the curve): a coin toss gives one half, and 1 means every deteriorating patient sits above every stable one. A screen is a grid of dots, **pixels**; when a chart has more patients than rows of pixels, several patients share a row and their colours are mixed. How different two colours look is measured as **ΔE** (delta E), a distance built to follow the eye: the smaller it is, the harder the two are to tell apart. Some readers, mostly men, see reds and greens as closer than others do (**colour-vision deficiency**), and a published formula shows how a colour looks to them. The **data ink** is the share of a chart's ink that is data rather than frame, grid, shading or labels, counted as the inked dots that change when the data are wiped off. The ward is made up by a program, a **generator**, which records who truly deteriorated, so every chart can be checked against it.
+
+> 📈 *The same {W.size} heart rates, ten charts: the four that keep each patient\*
+
+<sub>P4 · predict · `01_programming_data_foundations/04_visualisation/01_matplotlib_seaborn_plotly.ipynb`</sub>

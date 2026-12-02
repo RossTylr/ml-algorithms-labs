@@ -233,6 +233,50 @@ def test_probability_mutual_information():
     assert pr.mutual_information([[0.25, 0.25], [0.25, 0.25]]) == approx(0, abs=1e-12)
 
 
+def test_probability_binary_entropy():
+    assert pr.binary_entropy(0.5) == approx(1) and pr.binary_entropy(0.25) == approx(0.81127812)
+    assert pr.binary_entropy([0, 1]).tolist() == [0, 0]
+    assert pr.binary_entropy(0.3) == approx(pr.entropy([0.3, 0.7]))
+
+
+def test_probability_bernoulli_kl():
+    assert pr.bernoulli_kl(0.5, 0.25) == approx(0.20751875)
+    assert pr.bernoulli_kl(0.3, 0) == math.inf and pr.bernoulli_kl(0, 0) == 0
+    assert pr.bernoulli_kl([0.2, 0.9], [0.4, 0.5]) == approx([pr.kl_divergence([0.2, 0.8], [0.4, 0.6]),
+                                                             pr.kl_divergence([0.9, 0.1], [0.5, 0.5])])
+
+
+def test_probability_gaussian_shift_posterior():
+    assert pr.gaussian_shift_posterior([0.8], 1.6, 0.5) == approx([0.5])
+    assert pr.gaussian_shift_posterior([1.6], 1.6, 0.2) == approx([0.47345163])
+    # two independent tests: the posterior after both equals updating on one, then the other
+    p1 = pr.gaussian_shift_posterior([1.0], 1.6, 0.15)[0]
+    assert pr.gaussian_shift_posterior([[1.0, 0.5]], [1.6, 1.2], 0.15) == approx(pr.gaussian_shift_posterior([0.5], 1.2, p1))
+
+
+def test_probability_gaussian_shift_mi():
+    assert pr.gaussian_shift_mi(0, 0.3) == approx(0, abs=1e-9)
+    assert pr.gaussian_shift_mi(40, 0.5) == approx(1, abs=1e-6)
+    assert pr.gaussian_shift_mi([1.6, 1.6], 0.15, cov=[[1, 1], [1, 1.01]]) == approx(pr.gaussian_shift_mi(1.6, 0.15))
+    assert pr.gaussian_shift_mi(0.05, 0.15) == approx(0.15 * 0.85 * 0.05 ** 2 / (2 * math.log(2)), rel=0.01)
+    # a test cut at any threshold keeps no more than the whole reading carries (data processing)
+    from scipy.special import ndtr
+    f = pr.natural_frequencies(1, 0.15, ndtr(0.6), ndtr(1.0))  # cut at 1: sensitivity Φ(0.6), specificity Φ(1)
+    assert pr.mutual_information([[f["tn"], f["fn"]], [f["fp"], f["tp"]]]) < pr.gaussian_shift_mi(1.6, 0.15)
+
+
+def test_probability_binned_mutual_information():
+    assert pr.binned_mutual_information([1, 2, 3, 4], [0, 0, 1, 1], n_bins=2) == approx(1)
+    assert pr.binned_mutual_information([1, 2, 3, 4], [0, 1, 0, 1], n_bins=2) == approx(0, abs=1e-12)
+
+
+def test_probability_plugin_mi_bias():
+    assert pr.plugin_mi_bias(2000, 10, 2) == approx(9 / (4000 * math.log(2)))
+    rng = np.random.default_rng(0)  # the bias is what unrelated variables score on average
+    sims = [pr.binned_mutual_information(rng.normal(size=2000), rng.integers(0, 2, 2000)) for _ in range(300)]
+    assert np.mean(sims) == approx(pr.plugin_mi_bias(2000, 10, 2), rel=0.1)
+
+
 def test_probability_mle_bernoulli():
     assert pr.mle_bernoulli([1, 0, 1, 1]) == 0.75
 

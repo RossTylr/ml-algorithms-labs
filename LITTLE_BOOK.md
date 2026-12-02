@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 8 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 9 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -69,3 +69,11 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `00_mathematical_foundations/04_optimisation/02_constrained_optimisation.ipynb`</sub>
+
+### Entropy, Divergence & Mutual Information
+
+Think of the question on a ward round: does this patient have the disease? Before any test there is already a chance, the share of patients like this one who have it (the *prevalence*). *Entropy* measures how much doubt a chance leaves, in *bits*. One bit is the doubt in a fair coin toss, a chance of one half; a chance of 0 or 1 leaves no doubt at all. Entropy is also the average *surprise* when the truth comes out: a patient called "probably well" who turns out ill is a big surprise, and one who turns out well is a small one. A test result changes the chance, and so the doubt. The *mutual information* between a test and the disease is how much doubt the test removes, averaged over everyone tested. That average is never below zero, yet for one patient a result can add doubt. This notebook's patients are made up by a *generator*, a computer program following fixed rules, so each patient's true chance is known. In its clinic 0.1525 of patients were ill: 0.616 bits of doubt. A positive result on one biomarker (a blood-test reading) moved a patient's chance to 0.433, close to a coin toss, with 0.987 bits of doubt; a negative moved it to 0.059. Averaged over everyone, the doubt fell to 0.489 bits. *KL divergence* measures how far a *risk model*, a formula giving each patient a chance of disease, puts its chances from the true ones, as the extra surprise per patient that trusting the model costs. It is zero only when the two agree, and it has no limit when the model says "certainly not" to a patient whose true chance is above zero.
+
+> 📈 *(central figure)*
+
+<sub>P1 · explain · `00_mathematical_foundations/05_information_theory/01_entropy_divergence_mutual_information.ipynb`</sub>

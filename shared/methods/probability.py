@@ -5,10 +5,11 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy.special import betaincinv, ndtr, ndtri
+from scipy.special import betaincinv, expit, ndtr, ndtri
 
 __all__ = ["posterior_positive", "natural_frequencies", "sequential_posterior", "binomial_pmf", "poisson_pmf",
-           "entropy", "kl_divergence", "mutual_information", "mle_bernoulli", "map_bernoulli", "wald_interval", "beta_interval",
+           "entropy", "kl_divergence", "mutual_information", "binary_entropy", "bernoulli_kl", "gaussian_shift_posterior",
+           "gaussian_shift_mi", "binned_mutual_information", "plugin_mi_bias", "mle_bernoulli", "map_bernoulli", "wald_interval", "beta_interval",
            "fit_distribution", "dist_pdf", "dist_cdf", "dist_ppf", "dist_sample", "ks_statistic", "ks_two_sample", "ks_bootstrap",
            "dkw_bound", "total_variation", "binomial_poisson_tv", "dispersion_index"]
 
@@ -132,6 +133,127 @@ def mutual_information(joint, base: float = 2) -> float:
     px, py = J.sum(1, keepdims=True), J.sum(0, keepdims=True)
     m = J > 0
     return float((J[m] * np.log(J[m] / (px @ py)[m])).sum() / np.log(base))
+
+
+def binary_entropy(p, base: float = 2):
+    """Uncertainty of a yes/no outcome that happens with probability p, for one p or an array of them.
+
+    🗣️ Plain: how unsure we are whether one patient has the disease, given their chance of having it. Zero at a chance
+    of 0 or 1; largest, 1 bit, at a chance of one half.
+    💻 Developer: −p log p − (1 − p) log(1 − p), with 0 log 0 = 0; vectorised over p; O(len(p)).
+    🔬 Technical: H_b(p) = H(Bernoulli(p)); concave on [0, 1], symmetric about ½, maximum log_b 2 (Shannon 1948, Fig. 7).
+
+    Hand-derived: binary_entropy(0.5) = 1; binary_entropy(0.25) = ¼·2 + ¾·log₂(4/3) = 0.5 + 0.31127812 = 0.81127812.
+    """
+    p = np.asarray(p, float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        h = (np.where(p > 0, -p * np.log(p), 0.0) + np.where(p < 1, -(1 - p) * np.log(1 - p), 0.0)) / np.log(base) + 0.0
+    return h if h.ndim else float(h)
+
+
+def bernoulli_kl(p, q, base: float = 2):
+    """KL divergence of a model's yes/no chance q from the true chance p, patient by patient.
+
+    🗣️ Plain: the extra surprise, on average, for a patient whose real chance of disease is p when a model says q.
+    Zero when the two agree; no upper limit when the model says 0 or 1 and is wrong.
+    💻 Developer: p log(p/q) + (1 − p) log((1 − p)/(1 − q)), with 0 log 0 = 0; inf where q is 0 or 1 and p is not;
+    vectorised over p and q; O(n).
+    🔬 Technical: D_KL(Bern(p) ‖ Bern(q)) ≥ 0, zero iff p = q, not symmetric. Averaged over patients,
+    E_X D_KL(p(·|X) ‖ q(·|X)) = E[−log q(Y|X)] − H(Y|X): the expected log loss of q minus that of the truth.
+
+    Hand-derived: bernoulli_kl(0.5, 0.25) = 0.5·log₂2 + 0.5·log₂(2/3) = 0.20751875; bernoulli_kl(0.3, 0) = inf.
+    """
+    p, q = np.broadcast_arrays(np.asarray(p, float), np.asarray(q, float))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        a = np.where(p > 0, p * np.log(p / q), 0.0)
+        b = np.where(p < 1, (1 - p) * np.log((1 - p) / (1 - q)), 0.0)
+    d = (a + b) / np.log(base)
+    return d if d.ndim else float(d)
+
+
+def gaussian_shift_posterior(x, shift, prevalence: float, sd=1.0):
+    """Chance of disease given test values whose average moves up by `shift` with disease, by Bayes' rule.
+
+    🗣️ Plain: if each test reading is a bell curve that sits `shift` higher in the ill than in the well, this turns one
+    patient's readings into their chance of disease. A reading halfway between the two bell curves leaves the chance where
+    the prevalence put it.
+    💻 Developer: logit = logit(prevalence) + Σₖ (shiftₖ·xₖ − shiftₖ²/2)/sdₖ²; sigmoid; x is (n,) for one test or (n, k)
+    for k tests; O(n·k).
+    🔬 Technical: Xₖ | D = d ~ N(δₖd, σₖ²), independent given D. The log-likelihood ratio is linear in x, so
+    P(D = 1 | x) = σ(logit π + Σₖ (δₖxₖ − δₖ²/2)/σₖ²).
+
+    Hand-derived: x = 0.8, shift 1.6, prevalence 0.5: logit = 0 + 1.28 − 1.28 = 0 → 0.5. x = 1.6, shift 1.6,
+    prevalence 0.2: logit = ln ¼ + 2.56 − 1.28 = −0.10629436 → 0.47345163.
+    """
+    x = np.asarray(x, float)
+    x = x[:, None] if x.ndim == 1 else x
+    d, s = np.broadcast_to(np.asarray(shift, float), x.shape[1:]), np.broadcast_to(np.asarray(sd, float), x.shape[1:])
+    z = math.log(prevalence / (1 - prevalence)) + ((d * x - d ** 2 / 2) / s ** 2).sum(1)
+    return expit(z)
+
+
+def gaussian_shift_mi(shift, prevalence: float, cov=None, base: float = 2, n_grid: int = 4001) -> float:
+    """Exact mutual information between disease and tests whose average shifts with disease, by numerical integration.
+
+    🗣️ Plain: how many bits about disease a set of tests carries on average, when every reading is a bell curve that
+    moves up with disease by a known amount. Two tests that copy each other carry no more than one.
+    💻 Developer: Δ = √(δᵀΣ⁻¹δ) (Σ = identity when cov is None); s on a grid over [−10, Δ + 10];
+    I = H_b(π) − ∫ ((1 − π)φ(s) + πφ(s − Δ)) H_b(σ(logit π + Δs − Δ²/2)) ds by the trapezoid rule; O(n_grid + k³).
+    🔬 Technical: X | D = d ~ N(μ + δd, Σ). The log-likelihood ratio δᵀΣ⁻¹(x − μ) − Δ²/2 is sufficient for D, and
+    S = δᵀΣ⁻¹(X − μ)/Δ has S | D = d ~ N(dΔ, 1), so I(D; X) = I(D; S) depends only on the Mahalanobis separation Δ and
+    π. For small Δ, I ≈ π(1 − π)Δ²/(2 ln b).
+
+    Hand-derived: shift 0 → 0. Shift 40 at prevalence 0.5 → 1 bit (the two bell curves do not overlap). Shift (1.6, 1.6)
+    with cov [[1, 1], [1, 1.01]] (the second test is the first plus noise): Δ² = 100·(1.01 − 2 + 1)·2.56 = 2.56, the
+    same as the first test alone.
+    """
+    d = np.atleast_1d(np.asarray(shift, float))
+    S = np.eye(len(d)) if cov is None else np.atleast_2d(np.asarray(cov, float))
+    delta = math.sqrt(float(d @ np.linalg.solve(S, d)))
+    s = np.linspace(-10, delta + 10, n_grid)
+    phi = lambda u: np.exp(-u ** 2 / 2) / math.sqrt(2 * math.pi)  # noqa: E731
+    dens = (1 - prevalence) * phi(s) + prevalence * phi(s - delta)
+    post = expit(math.log(prevalence / (1 - prevalence)) + delta * s - delta ** 2 / 2)
+    h_cond = np.trapezoid(dens * binary_entropy(post, base), s)
+    return max(0.0, float(binary_entropy(prevalence, base) - h_cond))
+
+
+def binned_mutual_information(x, y, n_bins: int = 10, base: float = 2) -> float:
+    """Plug-in estimate of the mutual information between a continuous test and a 0/1 outcome, from equal-count bins.
+
+    🗣️ Plain: sort the patients by their test value into groups of equal size, see how far the disease rate differs
+    between the groups, and turn that into bits. With few patients, chance alone makes the groups differ, so a useless
+    test still scores above zero.
+    💻 Developer: edges = quantiles of x at k/n_bins; bin = searchsorted(edges, x); joint = counts / n
+    (n_bins × outcome values); mutual_information(joint); O(n log n) time, O(n) memory.
+    🔬 Technical: Î = I(p̂), the mutual information of the empirical joint of (bin(X), Y). With fixed edges its population
+    value is ≤ I(X; Y) (data processing). In samples it is biased upward: under independence E[Î] ≈
+    (B − 1)(C − 1)/(2n ln b) (plugin_mi_bias).
+
+    Hand-derived: x = [1, 2, 3, 4], n_bins = 2: y = [0, 0, 1, 1] → each bin is pure → 1 bit; y = [0, 1, 0, 1] → each bin
+    is half and half → 0.
+    """
+    x, y = np.asarray(x, float), np.asarray(y)
+    edges = np.quantile(x, np.linspace(0, 1, n_bins + 1)[1:-1])
+    b = np.searchsorted(edges, x, side="right")
+    _, yc = np.unique(y, return_inverse=True)
+    joint = np.zeros((n_bins, yc.max() + 1))
+    np.add.at(joint, (b, yc), 1)
+    return mutual_information(joint / len(x), base)
+
+
+def plugin_mi_bias(n: int, kx: int, ky: int, base: float = 2) -> float:
+    """The plug-in mutual information two unrelated variables score on average, from chance alone.
+
+    🗣️ Plain: the score a useless test gets just because the sample is finite. It shrinks as patients are added and
+    grows with the number of groups the test is cut into.
+    💻 Developer: (kx − 1)(ky − 1) / (2n ln b); O(1).
+    🔬 Technical: under independence 2n ln(b)·Î is the G-statistic, asymptotically χ² on (kx − 1)(ky − 1) degrees of
+    freedom, so E[Î] ≈ (kx − 1)(ky − 1)/(2n ln b) and SD[Î] ≈ √(2(kx − 1)(ky − 1))/(2n ln b) (Miller 1955).
+
+    Hand-derived: plugin_mi_bias(2000, 10, 2) = 9 / (4000 ln 2) = 0.00324598.
+    """
+    return (kx - 1) * (ky - 1) / (2 * n * math.log(base))
 
 
 def mle_bernoulli(x) -> float:

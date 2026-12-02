@@ -72,6 +72,10 @@ Rules:
   in library/curated.yaml, inside the papers folder (`permissions.additionalDirectories` in .claude/settings.local.json), and
   write the brief, under 400 words, with these headings: Citation · Central figure (which figure, its axes, what it shows, the
   claim) · Result · What synthetic data cannot test · Reproduce in spirit (3–5 lines). Build from the brief.
-- When sent findings: fix each one; then re-read every sentence in each part a finding touches against the outputs, not only
-  the sentence it names; change nothing in other parts; if code changed, execute again from the top; validate.
+- When sent findings: your scope is the cells the findings name, plus every cell whose numbers derive from an output your
+  revision changed, wherever it sits. Fix each finding; re-read every sentence in the named cells against the outputs, not
+  only the sentence named. If code changed, execute again from the top, compare each code cell's output with
+  `scratch/<id>/pre-revision.ipynb` (copy the notebook there before your first edit if it is missing), and re-audit against
+  the new output every cell that quotes a number the changed output printed. Change no other cell. Validate: G15 runs on
+  the whole notebook.
 - Report the gate ledger verbatim. Do not propose other notebooks, modules or changes to the manifest.

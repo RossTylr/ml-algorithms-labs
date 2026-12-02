@@ -1076,3 +1076,131 @@ def test_queries_generator_risk():
     risk = t["prescriptions"].groupby("patient_id").drug.agg(qy.generator_risk)
     ae = t["patients"].set_index("patient_id").adverse_event.loc[risk.index]
     assert (ae[risk == 1.0] == 1).all() and (ae[risk == 0.0] == 0).all() and 0.4 < ae[risk == 0.6].mean() < 0.8
+
+
+# ── versioning ──────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import versioning as vc  # noqa: E402
+
+
+def test_versioning_nhs_check_digit():
+    assert vc.nhs_check_digit("943476591") == 9 and vc.nhs_check_digit("100000000") == 1
+    assert vc.nhs_check_digit("000000006") is None
+
+
+def test_versioning_find_nhs_numbers():
+    assert vc.find_nhs_numbers(b"id 9434765919, 943 476 5919; 9434765918; 19434765919") == {"9434765919"}
+    ids = vc._nhs_numbers(1000, 42)
+    assert len(set(ids)) == 1000 and all(str(i).startswith("999") for i in ids)
+    assert vc.find_nhs_numbers(",".join(map(str, ids)).encode()) == set(map(str, ids))
+
+
+def test_versioning_admissions_extract():
+    c = vc.RISK["centre"]
+    assert vc._risk(pd.DataFrame({k: [v] for k, v in c.items()}))[0] == approx(0.0691384, abs=1e-6)
+    two, one = vc.admissions_extract(2, 3), vc.admissions_extract(1, 3)
+    assert len(two) == 6 and two.week.tolist() == [1, 1, 1, 2, 2, 2] and two.head(3).equals(one)
+    ex, p = vc.admissions_extract(1, 5, return_truth=True)
+    assert len(p) == 5 and ((0 < p) & (p < 1)).all()
+
+
+def test_versioning_extract_csv():
+    df = pd.DataFrame({"a": [1, 2]})
+    assert vc.extract_csv(df) == b"a\n1\n2\n"
+    assert vc.extract_csv(df, "2025-01-06") == b"a,extract_date\n1,2025-01-06\n2,2025-01-06\n"
+
+
+def test_versioning_object_id():
+    assert vc.object_id("blob", b"hello world\n") == "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
+    assert vc.object_id("tree", b"") == "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+def test_versioning_Repo():
+    r = vc.Repo()
+    c0 = r.commit("main", {}, "empty")
+    assert r.read(c0)[1].startswith(b"tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n")
+    c1 = r.commit("main", {"a.txt": b"hello world\n", "b.txt": b"x\n"}, "one")
+    assert "3b18e512dba79e4c8300dd08aeb37f8e728b8dad" in r.objects and r.parents(c1) == [c0]
+    r.branch("x", "main"); r.branch("y", "main")
+    cx = r.commit("x", {"a.txt": b"hello world\n", "b.txt": b"x\ny\n"}, "x")
+    assert r.merge("main", "x", "ff") == (cx, {}) and r.refs["main"] == cx           # fast-forward
+    cy = r.commit("y", {"a.txt": b"hello\n", "b.txt": b"x\n"}, "y")
+    cm, conf = r.merge("main", "y", "merge")
+    assert conf == {} and r.parents(cm) == [cx, cy] and r.files(cm) == {"a.txt": b"hello\n", "b.txt": b"x\ny\n"}
+    assert r.merge_base(cx, cy) == c1 and r.log("main")[0] == cm
+    r.branch("z", c1); r.commit("z", {"a.txt": b"bye\n", "b.txt": b"x\n"}, "z")
+    none, conf = r.merge("main", "z", "clash")
+    assert none is None and "<<<<<<< main" in conf["a.txt"] and r.refs["main"] == cm
+    assert {b"hello world\n", b"x\n"} <= set(r.history_blobs())
+    new, idmap = r.rewrite_without("a.txt")
+    assert idmap[c0] == c0 and idmap[c1] != c1 and all("a.txt" not in new.files(c) for c in idmap.values())
+    assert b"hello world\n" not in set(new.history_blobs()) and b"hello world\n" in set(r.clone().history_blobs())
+    assert r.packed_bytes() < r.loose_bytes()
+
+
+def test_versioning_merge3():
+    base = list("abcde")
+    assert vc.merge3(base, list("aBcde"), list("abcDe")) == (list("aBcDe"), 0)
+    out, n = vc.merge3([s + "\n" for s in base], [s + "\n" for s in "aBcde"], [s + "\n" for s in "abCde"])
+    assert n == 1 and out == ["a\n", "<<<<<<< ours\n", "B\n", "c\n", "=======\n", "b\n", "C\n", ">>>>>>> theirs\n", "d\n", "e\n"]
+    assert vc.merge3(base, list("aBcde"), list("aBcde")) == (list("aBcde"), 0)
+
+
+def test_versioning_line_delta():
+    d = vc.line_delta(b"a\nb\nc\n", b"a\nb\nc\nd\n")
+    assert d == b"C\x00\x03" + b"I\x02d\n" and len(d) == 7 and vc._apply_delta(b"a\nb\nc\n", d) == b"a\nb\nc\nd\n"
+    base, tgt = b"".join(b"row %d\n" % i for i in range(300)), b"".join(b"row %d\n" % i for i in range(0, 400, 2))
+    assert vc._apply_delta(base, vc.line_delta(base, tgt)) == tgt
+
+
+def test_versioning_dvc_add():
+    cache = {}
+    p = vc.dvc_add(cache, b"hello world\n", "x.csv")
+    assert b"md5: 6f5902ac237024bdd0c176cb93063dc4\n  size: 12\n" in p
+    vc.dvc_add(cache, b"hello world\n", "x.csv")
+    assert list(cache) == ["6f5902ac237024bdd0c176cb93063dc4"] and sum(map(len, cache.values())) == 12
+    d = {}
+    vc.dvc_add(d, {"w1.csv": b"a\n", "w2.csv": b"b\n"}, "parts"); vc.dvc_add(d, {"w1.csv": b"a\n", "w2.csv": b"b\n", "w3.csv": b"c\n"}, "parts")
+    assert sum(not k.endswith(".dir") for k in d) == 3
+
+
+def test_versioning_dvc_checkout():
+    cache = {}
+    p = vc.dvc_add(cache, b"hello world\n", "x.csv")
+    assert vc.dvc_checkout(cache, p) == b"hello world\n"
+    q = vc.dvc_add(cache, {"w1.csv": b"a\n"}, "parts")
+    assert vc.dvc_checkout(cache, q) == {"w1.csv": b"a\n"}
+    cache["6f5902ac237024bdd0c176cb93063dc4"] = b"hello world!\n"
+    with pytest.raises(ValueError):
+        vc.dvc_checkout(cache, p)
+
+
+def test_versioning_run_config():
+    g = np.random.default_rng(0)
+    lac = np.round(g.uniform(0.5, 4, 400), 1)
+    df = pd.DataFrame({"week": np.repeat(np.arange(1, 5), 100), "lactate": lac, "deteriorated": (lac > 2).astype(int)})
+    r = vc.run_config(b"features: lactate\nweight_positive: 1\nthreshold: 0.5\n", vc.extract_csv(df), test_weeks=1)
+    assert r["auc"] == 1.0 and len(r["rows"]) == 100 and r["sensitivity"] == 1.0
+
+
+def _small_extract():
+    g = np.random.default_rng(1)
+    lac = np.round(g.uniform(0.5, 4, 400), 1)
+    y = (g.random(400) < 1 / (1 + np.exp(-(lac - 2) * 2))).astype(int)
+    return vc.extract_csv(pd.DataFrame({"week": np.repeat(np.arange(1, 21), 20), "lactate": lac, "deteriorated": y}))   # 8 weeks to fit, 12 to score
+
+
+def test_versioning_run_script():
+    assert vc.run_script(b"def train(c, d):\n    return {'auc': len(c) + len(d)}\n", b"ab", b"cde") == {"auc": 5}
+    cfg, data = b"features: lactate\nweight_positive: 2\nthreshold: 0.5\n", _small_extract()
+    a, b = vc.run_script(vc.TRAIN_PY, cfg, data), vc.run_config(cfg, data)
+    assert np.array_equal(a["p"], b["p"]) and a["auc"] == b["auc"] and a["sensitivity"] == b["sensitivity"]
+    assert a["specificity"] == b["specificity"] and a["alerts_per_week"] == b["alerts_per_week"]
+
+
+def test_versioning_run_isolated():
+    src = b"def train(c, d):\n    return {'auc': 1, 'sensitivity': 1, 'specificity': 1, 'alerts_per_week': 0, 'p': [0.25, 0.5]}\n"
+    assert vc.run_isolated(src, b"", b"")["p"].tolist() == [0.25, 0.5]
+    assert vc.run_isolated(b"from shared.methods.versioning import run_config as train\n", b"", b"") == {
+        "error": "ModuleNotFoundError: No module named 'shared'"}
+    cfg, data = b"features: lactate\nweight_positive: 1\nthreshold: 0.5\n", _small_extract()
+    assert np.array_equal(vc.run_isolated(vc.TRAIN_PY, cfg, data)["p"], vc.run_config(cfg, data)["p"])

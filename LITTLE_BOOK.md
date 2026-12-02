@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 15 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 16 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -127,3 +127,11 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *{mech}: deletion and mean × {S1.loc[(mech, *
 
 <sub>P2 · decide · `01_programming_data_foundations/05_data_wrangling/01_missing_values_outliers_coercion.ipynb`</sub>
+
+### Git Workflows for Analysis
+
+Think of git as a records office that never shreds anything. Each time an analyst **commits** (saves a snapshot of the project), the office files a copy of every file that changed under its **hash**: a 40-character fingerprint worked out from the file's exact contents, so the same contents always get the same fingerprint and changing even one character gives a different one. It then writes a slip listing the fingerprints, who saved it, when, and which slip came before. The chain of slips is the **history**; the office is the **repository**; a **clone** is a full copy of the office, history included. A **branch** is a bookmark on one slip, so two analysts can each try a change to the model without touching the other's work. A **merge** joins two branches by comparing each with the slip they both started from: a line only one of them changed takes that change; where both changed the same line, or lines next to each other, git stops, marks both versions (a **conflict**) and waits for a person. Deleting a file only means the next slip leaves it out; every earlier copy stays filed. So an **extract** (a file of patient records pulled from the hospital's database) committed once, with each patient's **NHS number** (the ten-digit number that identifies every NHS patient), stays in every clone. **DVC** (Data Version Control) works like a cloakroom: the extract goes into a separate store, the **cache**, filed under its own fingerprint, and git keeps only the ticket (fingerprint, size and file name), which names exactly which extract a model learned from and carries no patient's details. The model here predicts which patients will **deteriorate** (become seriously unwell) within 48 hours. It is judged on later weeks it did not learn from by its **AUC** (the chance it ranks a randomly chosen patient who deteriorated above one who did not: guessing scores a half, a perfect ranking 1), its **sensitivity** (the share of patients who deteriorated whom it alerted) and its **specificity** (the share of the others whom it left alone).
+
+> 📈 *Code in git, data by its hash: {len(scan(RD.history_blobs()))} NHS numbers in git, and the week-26 score re-ran exactly {len(AUC[list(AUC)[1]])} times*
+
+<sub>P4 · predict · `01_programming_data_foundations/07_git/01_git_workflows_for_analysis.ipynb`</sub>

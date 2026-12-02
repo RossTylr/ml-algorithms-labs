@@ -461,6 +461,31 @@ def test_statistics_pearson_r():
 
 def test_statistics_spearman_rho():
     assert st.spearman_rho([1, 2, 3, 4], [1, 4, 9, 16]) == approx(1)
+    assert st.spearman_rho([3, 1, 2, 2], [30, 10, 20, 20]) == approx(1)  # ties share their average rank
+
+
+def test_statistics_partial_corr():
+    assert st.pearson_r([1, 2, 3, 4], [1, 3, 2, 4]) == approx(0.8)
+    assert st.partial_corr([1, 2, 3, 4], [1, 3, 2, 4], [1, 1, 2, 2]) == approx(1)
+    assert st.pearson_r([1, 2, 3, 4], [2, 1, 4, 3]) == approx(0.6)
+    assert st.partial_corr([1, 2, 3, 4], [2, 1, 4, 3], [1, 1, 2, 2]) == approx(-1)
+    r_xy, r_xz, r_yz = 0.8, 2 / math.sqrt(5), 1 / math.sqrt(5)   # the one-z formula agrees
+    assert (r_xy - r_xz * r_yz) / math.sqrt((1 - r_xz ** 2) * (1 - r_yz ** 2)) == approx(1)
+
+
+def test_statistics_correlation_interval():
+    lo, hi = st.correlation_interval(0, 103)
+    assert lo == approx(-0.19352466) and hi == approx(0.19352466)
+    lo, hi = st.correlation_interval(0, 104, k=1)   # one variable held fixed: same width as n = 103
+    assert hi == approx(0.19352466)
+
+
+def test_statistics_compare_correlations():
+    r = st.compare_correlations(math.tanh(1), 103, 0, 103)
+    assert r["diff_z"] == approx(1) and r["se"] == approx(0.14142136) and r["z"] == approx(7.07106781)
+    assert r["p"] == approx(1.5374598e-12, rel=1e-6)
+    r = st.compare_correlations(0.5, 103, 0.5, 53)
+    assert r["z"] == approx(0) and r["p"] == approx(1)
 
 
 def test_statistics_median():

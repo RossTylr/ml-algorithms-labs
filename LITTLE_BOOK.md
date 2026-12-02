@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 22 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 23 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -189,3 +189,11 @@ Ask one patient in the trial how many days passed before their event and the ans
 > 📈 *Single patients sat {K1.KS.min():.3f} to {K1.KS.max():.3f} from the Normal curve (KS); averages of 30 sat {K30.KS.min():.3f} to {K30.KS.max():.3f}, *
 
 <sub>P3 · explain · `02_statistical_foundations/04_clt/01_clt_intuition_implications.ipynb`</sub>
+
+### Measuring Relationships
+
+Two measurements on the same patients are *correlated* when patients high on one tend to be high on the other. Picture each patient as a dot on a chart, one measurement across and the other up, and draw a cross through the average of each. A dot in the top-right or bottom-left box votes for "rising together"; a dot in the other two boxes votes against; each vote counts more the further the dot sits from the cross. The *Pearson correlation*, *r*, is that tally scaled to run from −1 to +1: +1 when every dot lies on a rising straight line, 0 when the votes cancel, −1 on a falling line. The *Spearman correlation*, *ρ* (rho), first replaces each value by its place in the queue (lowest 1, next 2, and so on) and then votes the same way, so any pattern that always rises, straight or curved, scores +1. Both can miss a strong link that falls and then rises, a U shape. Neither says why two measurements move together: one may drive the other, or both may follow a *shared cause*, a third thing that raises both, as a disease can raise two blood tests. *Partial correlation* takes a third measurement out, rather like comparing wards after allowing for their case mix: for each of the two measurements, work out what a straight-line rule based on the third would expect, keep only how far each patient sits above or below that expectation, and correlate those leftovers. It removes only what the third measurement accounts for along a straight line. Taking out a measurement that both of the things being compared push up, a *shared effect*, can make a link appear that is not there. *Simpson's paradox* is a link that runs one way inside every group, say in women and in men separately, and the other way when the groups are pooled; it needs the groups to differ, on average, in both measurements. A correlation from 2,000 patients is an estimate; its *95% interval* is the range of true values those patients fit, and the usual formula for it assumes the dots form a bell-shaped (Normal) cloud, so for a curve or a U it can be too narrow.
+
+> 📈 *Pearson r was {E1.r.iloc[2]:.3f} for a U-shaped reading fixed by bm_01 (r {E1.iloc[2, 4]:.3f} with its formula) and {E1.r.iloc[3]:.3f} for bm_02, which no formula ties to bm_01; *
+
+<sub>P1 · explain · `02_statistical_foundations/05_correlation/01_measuring_relationships.ipynb`</sub>

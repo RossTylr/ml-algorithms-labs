@@ -7,9 +7,9 @@ import math
 import numpy as np
 
 __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bootstrap_ci", "cohens_d",
-           "pearson_r", "spearman_rho", "median", "quantile", "iqr", "mad", "trimmed_mean", "skewness",
-           "excess_kurtosis", "describe", "welch_test", "mann_whitney", "sample_means", "clt_moments", "berry_esseen",
-           "clt_interval", "median_se"]
+           "pearson_r", "spearman_rho", "partial_corr", "correlation_interval", "compare_correlations", "median",
+           "quantile", "iqr", "mad", "trimmed_mean", "skewness", "excess_kurtosis", "describe", "welch_test",
+           "mann_whitney", "sample_means", "clt_moments", "berry_esseen", "clt_interval", "median_se"]
 
 
 def mean(x) -> float:
@@ -149,14 +149,8 @@ def pearson_r(x, y) -> float:
 
 
 def _ranks(x) -> np.ndarray:
-    x = np.asarray(x, float)
-    order = np.argsort(x, kind="mergesort")
-    r = np.empty(len(x))
-    r[order] = np.arange(1, len(x) + 1)
-    for v in np.unique(x):  # ties share the average rank
-        m = x == v
-        r[m] = r[m].mean()
-    return r
+    """Ranks 1..n, ties sharing their average rank; O(n log n), so a million values rank in well under a second."""
+    return _midranks(x)[0]
 
 
 def spearman_rho(x, y) -> float:
@@ -170,6 +164,70 @@ def spearman_rho(x, y) -> float:
     Hand-derived: spearman_rho([1, 2, 3, 4], [1, 4, 9, 16]) = 1 (monotone though not linear).
     """
     return pearson_r(_ranks(x), _ranks(y))
+
+
+def partial_corr(x, y, z) -> float:
+    """Partial correlation: Pearson's r between two measurements after a straight-line fit on a third (or several) has
+    been taken out of each.
+
+    🗣️ Plain: two blood tests both run higher in older patients, so they rise together across a clinic even if neither
+    touches the other. Work out what each test would be expected to read for a patient of that age, keep only how far
+    each patient sits above or below that expectation, and correlate those leftovers. What remains is the link that
+    age, fitted as a straight line, does not account for.
+    💻 Developer: Z = [1, z] (n × (1 + k)); rx = x − Z·lstsq(Z, x); ry = y − Z·lstsq(Z, y); return pearson_r(rx, ry).
+    O(n·k²) time, O(n·k) memory.
+    🔬 Technical: r_{xy·z} = corr(x − P_Z x, y − P_Z y), P_Z the least-squares projection onto span{1, z}. For one z it
+    equals (r_xy − r_xz r_yz)/√((1 − r_xz²)(1 − r_yz²)). It estimates the conditional correlation corr(x, y | z) when
+    E[x | z] and E[y | z] are linear in z and the conditional covariance of (x, y) does not depend on z (for example,
+    jointly Gaussian); otherwise it is the correlation of linear-projection residuals, nothing more.
+
+    Hand-derived: partial_corr([1, 2, 3, 4], [1, 3, 2, 4], [1, 1, 2, 2]): z's slope takes 2 off x and 1 off y per unit,
+    leaving [−0.5, 0.5, −0.5, 0.5] and [−1, 1, −1, 1], so 1 (raw r 0.8). partial_corr([1, 2, 3, 4], [2, 1, 4, 3],
+    [1, 1, 2, 2]) = −1 against a raw r of 3/5 = 0.6: within each z group y falls as x rises (a reversal).
+    """
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    Z = np.column_stack([np.ones(len(x)), np.asarray(z, float).reshape(len(x), -1)])
+    rx = x - Z @ np.linalg.lstsq(Z, x, rcond=None)[0]
+    ry = y - Z @ np.linalg.lstsq(Z, y, rcond=None)[0]
+    return pearson_r(rx, ry)
+
+
+def correlation_interval(r: float, n: int, k: int = 0, level: float = 0.95) -> tuple[float, float]:
+    """Confidence interval for a correlation (or a partial correlation with k measurements held fixed), by Fisher's z.
+
+    🗣️ Plain: a correlation from 2000 patients would come out a little different from another 2000. The interval is
+    the range of true correlations the data fit; it narrows with the square root of the number of patients and is
+    lopsided near +1 or −1, where a correlation cannot go further.
+    💻 Developer: q = Φ⁻¹((1 + level)/2); se = 1/√(n − 3 − k); return tanh(atanh(r) ∓ q·se). O(1).
+    🔬 Technical: for bivariate Normal data atanh(r) ≈ N(atanh ρ, 1/(n − 3)) (Fisher 1921); holding k variables fixed
+    uses n − 3 − k. Under independence √n·r ⇒ N(0, 1) for any finite-variance data, so near ρ = 0 the interval is
+    roughly right whatever the shape; away from 0 non-Normal data change the variance and the interval is approximate.
+
+    Hand-derived: correlation_interval(0, 103) = ±tanh(1.95996398/10) = (−0.19352466, 0.19352466).
+    """
+    from scipy.special import ndtri
+    q, c = float(ndtri((1 + level) / 2)), math.atanh(max(min(r, 1 - 1e-15), -1 + 1e-15))
+    se = 1 / math.sqrt(n - 3 - k)
+    return math.tanh(c - q * se), math.tanh(c + q * se)
+
+
+def compare_correlations(r1: float, n1: int, r2: float, n2: int, k: int = 0) -> dict:
+    """Test whether two correlations from separate groups of patients differ, by Fisher's z.
+
+    🗣️ Plain: two groups, say women and men, each give a correlation. Two intervals overlapping does not say the
+    groups agree; this asks directly how far apart the two are, in units of how far apart chance alone would put them.
+    💻 Developer: d = atanh r1 − atanh r2; se = √(1/(n1 − 3 − k) + 1/(n2 − 3 − k)); z = d/se; p = 2Φ(−|z|);
+    return {"diff_z", "se", "z", "p"}. O(1).
+    🔬 Technical: with independent groups and bivariate Normal data, atanh r1 − atanh r2 ≈ N(atanh ρ1 − atanh ρ2,
+    1/(n1 − 3 − k) + 1/(n2 − 3 − k)) (Fisher 1921); the same caveats as correlation_interval hold for non-Normal data.
+
+    Hand-derived: compare_correlations(tanh(1), 103, 0, 103): d = 1, se = √(2/100) = 0.14142136, z = 7.07106781,
+    p = 1.5374598e-12; compare_correlations(0.5, 103, 0.5, 53) has z 0 and p 1.
+    """
+    from scipy.special import ndtr
+    d = math.atanh(r1) - math.atanh(r2)
+    se = math.sqrt(1 / (n1 - 3 - k) + 1 / (n2 - 3 - k))
+    return {"diff_z": d, "se": se, "z": d / se, "p": float(2 * ndtr(-abs(d / se)))}
 
 
 # ── descriptive summaries: centre, spread, shape (02.01.01) ──────────────────────────────────────────────────────────

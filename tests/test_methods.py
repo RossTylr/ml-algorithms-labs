@@ -757,3 +757,66 @@ def test_streams_peak_bytes():
 def test_streams_time_call():
     out, times = sm.time_call(sum, [1, 2, 3], repeat=2)
     assert out == 6 and len(times) == 2 and all(t >= 0 for t in times)
+
+
+# ── arrays ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import arrays as am  # noqa: E402
+
+PATCH4 = np.full((4, 4), 0.5)
+PATCH4[1:3, 1:3] = 0.8
+
+
+def test_arrays_window():
+    assert am.window([0.3, 0.6, 0.9, 1.0], 0.6, 0.6).tolist() == approx([0, 0.5, 1, 1])
+    lv = np.array([0.4, 0.6]).reshape(2, 1, 1)                     # a per-patch level broadcasts per patch
+    assert am.window(np.full((2, 2, 2), 0.6), lv, 0.4)[:, 0, 0].tolist() == approx([1.0, 0.5])
+
+
+def test_arrays_box_matrix():
+    assert am.box_matrix(4, 3) == approx(np.array([[1, 1, 1, 0], [0, 1, 1, 1]]) / 3)
+
+
+def test_arrays_local_mean():
+    P = np.arange(16.0).reshape(4, 4)
+    assert np.allclose(am.local_mean(P), [[5, 6], [9, 10]])
+    assert np.allclose(am.local_mean(P, optimize=False), [[5, 6], [9, 10]])
+    S = np.random.default_rng(0).random((3, 16, 16))
+    assert np.abs(am.local_mean(S) - am.local_mean_view(S)).max() < 1e-14
+
+
+def test_arrays_local_mean_view():
+    P = np.arange(16.0).reshape(4, 4)
+    assert np.allclose(am.local_mean_view(P), [[5, 6], [9, 10]])
+
+
+def test_arrays_background():
+    b = am.background([[[0, 1], [2, 3]]])
+    assert b.shape == (1, 1, 1) and b[0, 0, 0] == 1.5
+
+
+def test_arrays_peak():
+    s, rc = am.peak([[[1, 3], [2, 0]]])
+    assert s.tolist() == [3] and rc.tolist() == [[0, 1]]
+
+
+def test_arrays_contrast_scores():
+    s, rc = am.contrast_scores(PATCH4[None], 0.6, 0.6)
+    assert s.tolist() == approx([2 / 9]) and rc.tolist() == [[0, 0]]
+
+
+def test_arrays_contrast_scores_loop():
+    s, rc = am.contrast_scores_loop([PATCH4.tolist()], 0.6, 0.6)
+    assert s == approx([2 / 9]) and rc == [(0, 0)]
+    S = np.random.default_rng(1).random((5, 16, 16))
+    sv, rv = am.contrast_scores(S, 0.6, 0.6)
+    sl, rl = am.contrast_scores_loop(S.tolist(), 0.6, 0.6)
+    assert np.abs(sv - np.array(sl)).max() < 1e-12 and rv.tolist() == [list(r) for r in rl]
+
+
+def test_arrays_youden_cut():
+    assert am.youden_cut([0, 0, 1, 1], [0.1, 0.2, 0.3, 0.4]) == 0.3
+
+
+def test_arrays_true_contrast():
+    assert am.true_contrast([[[1, 0], [0, 0]]], [[[1, 0], [0, 0]]]).tolist() == [1.0]
+    assert np.isnan(am.true_contrast([[[1, 0], [0, 0]]], [[[0, 0], [0, 0]]])[0])

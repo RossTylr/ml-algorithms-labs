@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 11 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 12 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -95,3 +95,11 @@ The job is to count a feed of observation lines, pick out the red flags and add 
 > 📈 *Same counts in all {len(OK)} runs; the list held {MEM[*
 
 <sub>P4 · predict · `01_programming_data_foundations/01_python_patterns/01_python_patterns_for_health_data.ipynb`</sub>
+
+### NumPy — Arrays, Broadcasting, Linear Algebra & einsum
+
+Think of a patch as a tray of 256 tubes in 16 rows of 16, each tube holding one brightness reading. NumPy calls a block of numbers like this an **array**, and a stack of 4,000 trays is one array with three directions: patient, row, column. Working **vectorised** means giving one instruction for the whole stack, "take each tray's background off every tube in it", like a lab analyser that takes a full rack, instead of a **loop** that walks to each tube in turn. The reader does four things to every patch. **Windowing** is the viewing screen's brightness setting: readings below the window's floor show black, readings above its ceiling show white, and the range in between is stretched across the grey scale. The **background** is the patch's **median**, the middle reading once all 256 are put in order. A **3×3 average** lays a small frame on the patch at every position and averages the nine readings inside it, so one stray bright pixel counts for a ninth while a lesion filling the frame counts in full; **einsum** is NumPy's shorthand for writing that averaging as sums over named directions. The **score** is the brightest frame's average minus the background, and a patch scoring at or above the **cut-off**, a line drawn using a first group of patients, is called "lesion". Three habits decide whether an instruction does what was meant. An array's **shape** is its count of entries along each direction: the whole stack is 4,000 × 16 × 16. One background number per patient, kept as 4,000 trays of a single tube each, has shape 4,000 × 1 × 1; a direction that holds only one entry has **length 1**. **Broadcasting**: when two arrays of different shapes are combined, NumPy pairs their directions starting from the last one, and wherever one array has length 1 it reuses that single entry all along the other array's direction, as one row of drug-round times on a chart applies to every patient on it. If the shapes pair up by accident, say 16 backgrounds set against the 16 columns, it reuses them along the wrong direction and raises no error. **Views and copies**: part of the stack can be taken as a **view**, a window onto the same tubes, or as a **copy**, a second rack poured out. A view costs almost no memory, but whatever is poured into a view lands in the original rack. **Whole numbers in 8 bits** can only hold 0 to 255, so taking away more than a reading holds goes round like a car's mileometer: 70 take away 77 gives 249, not minus 7.
+
+> 📈 *Dropping keepdims: {OUTCOME[K[0][0]]} at batch 1;\n{OUTCOME[K[1][0]]} (by up to {K[1][2]:.4f}) at 16; {OUTCOME[K[2][0]]} at {BATCH[2]}*
+
+<sub>P1 · predict · `01_programming_data_foundations/02_numpy/01_numpy_arrays_broadcasting_linear_algebra_einsum.ipynb`</sub>

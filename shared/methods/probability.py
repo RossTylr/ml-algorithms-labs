@@ -11,7 +11,8 @@ __all__ = ["posterior_positive", "natural_frequencies", "sequential_posterior", 
            "entropy", "kl_divergence", "mutual_information", "binary_entropy", "bernoulli_kl", "gaussian_shift_posterior",
            "gaussian_shift_mi", "binned_mutual_information", "plugin_mi_bias", "mle_bernoulli", "map_bernoulli", "wald_interval", "beta_interval",
            "fit_distribution", "dist_pdf", "dist_cdf", "dist_ppf", "dist_sample", "ks_statistic", "ks_two_sample", "ks_bootstrap",
-           "dkw_bound", "total_variation", "binomial_poisson_tv", "dispersion_index", "normal_cdf", "normal_ppf"]
+           "dkw_bound", "total_variation", "binomial_poisson_tv", "dispersion_index", "normal_cdf", "normal_ppf",
+           "fit_family", "family_logpdf", "family_sf", "information_criteria"]
 
 
 def posterior_positive(prevalence: float, sensitivity: float, specificity: float) -> float:
@@ -600,3 +601,170 @@ def normal_ppf(q, mu: float = 0.0, sd: float = 1.0):
     Hand-derived: normal_ppf(0.5) = 0; normal_ppf(0.975) = 1.959964 (to 6 places); normal_ppf(0.5, 7, 4) = 7.
     """
     return mu + sd * ndtri(np.asarray(q, float))
+
+
+# ── five families for a length of stay, compared by likelihood (02.03.01) ───────────────────────────────────────────
+LOS_FAMILIES = ("exponential", "gamma", "weibull", "lognormal", "normal")
+N_PARAMS = {"exponential": 1, "gamma": 2, "weibull": 2, "lognormal": 2, "normal": 2}
+_LOG2PI = math.log(2 * math.pi)
+
+
+def _check_family(family: str) -> None:
+    if family not in LOS_FAMILIES:
+        raise ValueError(f"family must be one of {LOS_FAMILIES}")
+
+
+def fit_family(x, family: str) -> tuple[float, ...]:
+    """Maximum-likelihood parameters of one of five families fitted to stays: exponential, gamma, Weibull, log-normal
+    or Normal.
+
+    🗣️ Plain: from every curve of one shape, pick the one under which the stays we saw were most likely. Each shape is
+    a different guess about how stays are spread: the exponential says the chance of going home is the same every day;
+    the gamma and the Weibull let that chance rise or fall with time in hospital; the log-normal says the logged stay is
+    bell-shaped; the Normal says the stay itself is.
+    💻 Developer: exponential (rate,) = (1/x̄,); gamma (shape k, rate β): Newton on ln k − ψ(k) = ln x̄ − mean(ln x) from
+    Minka's start, β = k/x̄; weibull (shape k, scale λ): root of Σwᵢ ln yᵢ − 1/k = 0 by Brent's method with
+    yᵢ = xᵢ/geomean(x), wᵢ ∝ yᵢᵏ (log-sum-exp, no overflow), λ = geomean(x)·mean(yᵏ)^{1/k}; lognormal (μ, σ) and normal
+    (μ, σ) are the mean and ddof-0 SD of ln x and of x. O(n) per iteration, O(n) memory.
+    🔬 Technical: each maximises ℓ(θ) = Σ ln f(xᵢ; θ) over the family. Gamma: ∂ℓ/∂β = 0 gives β = k/x̄, leaving the
+    profile score ln k − ψ(k) = s, s = ln x̄ − (1/n)Σ ln xᵢ ≥ 0 (Jensen), whose left side falls monotonically from ∞ to 0,
+    so the root is unique when s > 0. Weibull: ∂ℓ/∂λ = 0 gives λᵏ = (1/n)Σxᵢᵏ; the profile score
+    Σxᵢᵏ ln xᵢ / Σxᵢᵏ − 1/k − (1/n)Σ ln xᵢ is increasing in k, so its root is unique unless all xᵢ are equal. All assume
+    i.i.d. draws from one member of the family.
+
+    Hand-derived: fit_family([1, 2, 3], "normal") = (2, √(2/3)) = (2, 0.81649658). fit_family([1, e²], "gamma"):
+    s = ln((1 + e²)/2) − 1 = 0.43378083, the root of ln k − ψ(k) = s is k = 1.29393337, β = k/4.19452805 = 0.30848128.
+    fit_family([1, e], "weibull"): ln yᵢ = ∓½, so the score is ½·tanh(k/2) = 1/k, k = 2.39935728, and
+    λ = e^{½}·cosh(k/2)^{1/k} = 2.11134465.
+    """
+    _check_family(family)
+    x = np.asarray(x, float)
+    if family in DISTRIBUTIONS:
+        return fit_distribution(x, family)
+    if family == "normal":
+        return float(x.mean()), float(x.std())
+    lx = np.log(x)
+    if family == "gamma":
+        from scipy.special import digamma, polygamma
+        m = float(x.mean())
+        s = math.log(m) - float(lx.mean())
+        k = (3 - s + math.sqrt((s - 3) ** 2 + 24 * s)) / (12 * s)
+        for _ in range(100):
+            step = (math.log(k) - digamma(k) - s) / (1 / k - polygamma(1, k))
+            k = k - step if k - step > 0 else k / 2
+            if abs(step) < 1e-13 * k:
+                break
+        return float(k), float(k / m)
+    from scipy.optimize import brentq
+    from scipy.special import logsumexp
+    c = float(lx.mean())
+    ly = lx - c
+    if np.ptp(ly) == 0:
+        raise ValueError("a Weibull fit needs at least two distinct values")
+
+    def score(k):
+        a = k * ly
+        w = np.exp(a - a.max())
+        return float((w * ly).sum() / w.sum() - 1 / k)
+
+    k = brentq(score, 1e-3, 1e3, xtol=1e-14, rtol=1e-14)
+    return float(k), float(math.exp(c + (logsumexp(k * ly) - math.log(len(x))) / k))
+
+
+def family_logpdf(x, family: str, params) -> np.ndarray:
+    """Log of the fitted density at each x: how well the fitted curve expected each patient's stay.
+
+    🗣️ Plain: the height of the fitted curve at a patient's stay, on a log scale. A stay the curve expected scores
+    near the top; a stay the curve thought almost impossible scores a large negative number. Adding them over patients
+    gives the log-likelihood, the fit's total score.
+    💻 Developer: closed forms, vectorised, O(len(x)); positive families return −inf at x ≤ 0. exponential ln λ − λx;
+    gamma k ln β − ln Γ(k) + (k − 1) ln x − βx; weibull ln k − ln λ + (k − 1)(ln x − ln λ) − (x/λ)ᵏ; lognormal
+    −ln x − ln σ − ½ln 2π − (ln x − μ)²/(2σ²); normal −ln σ − ½ln 2π − (x − μ)²/(2σ²).
+    🔬 Technical: ln f(x; θ) for the parameterisations of fit_family: Exp(rate λ), Gamma(shape k, rate β),
+    Weibull(shape k, scale λ), LN(μ, σ²), N(μ, σ²). ℓ(θ) = Σ ln f(xᵢ; θ).
+
+    Hand-derived: family_logpdf(1, "gamma", (2, 1)) = ln(1·e⁻¹) = −1; family_logpdf(1, "weibull", (2, 1)) = ln 2 − 1 =
+    −0.30685282; family_logpdf(0, "normal", (0, 1)) = family_logpdf(1, "lognormal", (0, 1)) = −½ln 2π = −0.91893853;
+    family_logpdf(1, "exponential", (2,)) = ln 2 − 2 = −1.30685282; family_logpdf(0, "gamma", (2, 1)) = −inf.
+    """
+    _check_family(family)
+    x = np.asarray(x, float)
+    if family == "normal":
+        mu, sd = params
+        return -math.log(sd) - 0.5 * _LOG2PI - 0.5 * ((x - mu) / sd) ** 2
+    from scipy.special import gammaln
+    pos = x > 0
+    safe = np.where(pos, x, 1.0)
+    lx = np.log(safe)
+    if family == "exponential":
+        out = math.log(params[0]) - params[0] * safe
+    elif family == "gamma":
+        k, rate = params
+        out = k * math.log(rate) - gammaln(k) + (k - 1) * lx - rate * safe
+    elif family == "weibull":
+        k, lam = params
+        z = lx - math.log(lam)
+        out = math.log(k) - math.log(lam) + (k - 1) * z - np.exp(k * z)
+    else:
+        mu, sd = params
+        out = -lx - math.log(sd) - 0.5 * _LOG2PI - 0.5 * ((lx - mu) / sd) ** 2
+    return np.where(pos, out, -np.inf)
+
+
+def family_sf(x, family: str, params) -> np.ndarray:
+    """Share of the fitted distribution above x (the survival function): the forecast share of patients still in
+    hospital after x days.
+
+    🗣️ Plain: under the fitted curve, the share of patients whose stay is longer than x days; with x = 21 it is the
+    forecast share of patients who stay three weeks or more.
+    💻 Developer: exponential e^{−λx}; gamma Q(k, βx) (scipy.special.gammaincc); weibull exp(−(x/λ)ᵏ); lognormal
+    1 − Φ((ln x − μ)/σ); normal 1 − Φ((x − μ)/σ); vectorised, O(len(x)); positive families give 1 at x ≤ 0.
+    🔬 Technical: S(x) = 1 − F(x) = P(X > x); for a continuous family P(X > x) = P(X ≥ x).
+
+    Hand-derived: family_sf(ln 2, "exponential", (1,)) = ½; family_sf(1, "gamma", (1, 1)) = e⁻¹ = 0.36787944 (shape 1 is
+    the exponential); family_sf(√(ln 2), "weibull", (2, 1)) = ½; family_sf(1, "lognormal", (0, 1)) = ½;
+    family_sf(-1, "normal", (0, 1)) = Φ(1) = 0.84134475; family_sf(0, "gamma", (2, 1)) = 1.
+    """
+    _check_family(family)
+    x = np.asarray(x, float)
+    if family == "normal":
+        mu, sd = params
+        return ndtr(-(x - mu) / sd)
+    from scipy.special import gammaincc
+    pos = x > 0
+    safe = np.where(pos, x, 1.0)
+    if family == "exponential":
+        out = np.exp(-params[0] * safe)
+    elif family == "gamma":
+        out = gammaincc(params[0], params[1] * safe)
+    elif family == "weibull":
+        out = np.exp(-((safe / params[1]) ** params[0]))
+    else:
+        out = ndtr(-(np.log(safe) - params[0]) / params[1])
+    return np.where(pos, out, 1.0)
+
+
+def information_criteria(x, family: str, params=None) -> dict:
+    """Log-likelihood, AIC and BIC of a family fitted to x: the fit's score, less a charge for each parameter.
+
+    🗣️ Plain: the log-likelihood says how well the fitted curve expected the stays we saw. A curve with more knobs can
+    always match the data a little better, so each criterion charges for knobs: AIC charges 2 points per knob, BIC
+    charges ln n points (about 8 for 3,000 patients). Lower is better; the gap between two families is what matters.
+    💻 Developer: θ = fit_family(x) unless given; ℓ = Σ family_logpdf(x, θ); k = number of parameters; returns
+    {"loglik": ℓ, "k": k, "n": n, "aic": 2k − 2ℓ, "bic": k ln n − 2ℓ, "params": θ}. O(n).
+    🔬 Technical: ℓ(θ̂) over-states the log-likelihood the same fit would earn on n new draws by k on average, to first
+    order, when the family contains the truth (Akaike 1974); with a wrong family the correction is tr(J⁻¹K) (Takeuchi
+    1976), close to k when the family is near the truth. So AIC = 2k − 2ℓ(θ̂) estimates −2 × that out-of-sample
+    log-likelihood, and AIC/n the out-of-sample −2 × mean log-density per draw. BIC = k ln n − 2ℓ(θ̂) is −2 times a Laplace
+    approximation to the log marginal likelihood, to O(1) (Schwarz 1978); it is consistent for the true family when one
+    is in the set. With equal k both reduce to ranking by ℓ(θ̂), so they rank such families identically.
+
+    Hand-derived: information_criteria([1, e²], "lognormal"): μ̂ = 1, σ̂ = 1, ℓ = −(0 + 2) − 2·½ln 2π − (½ + ½) =
+    −4.83787707; AIC = 4 + 9.67575413 = 13.67575413; BIC = 2 ln 2 + 9.67575413 = 11.06204849.
+    """
+    _check_family(family)
+    x = np.asarray(x, float)
+    theta = tuple(fit_family(x, family)) if params is None else tuple(params)
+    ll = float(family_logpdf(x, family, theta).sum())
+    k, n = N_PARAMS[family], len(x)
+    return {"loglik": ll, "k": k, "n": n, "aic": 2 * k - 2 * ll, "bic": k * math.log(n) - 2 * ll, "params": theta}

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 20 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 21 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -169,3 +169,15 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Same protocol, same true cut ({TRUE_CUT:.2f} days): p < 0.05 in {E2.iloc[0, 0]:.3f} of {T:,} trials at 10 per arm, {E2.iloc[-1, 0]:.3f} at 300*
 
 <sub>P3 · explain · `02_statistical_foundations/02_inferential/01_hypothesis_testing_parametric_non_parametric_exact.ipynb`</sub>
+
+### Discrete & Continuous Distributions
+
+A **probability distribution** is a forecast written as a shape: for every possible count or length of stay, the share of days or patients expected to land there. Think of the nurse in charge at the start of a shift. Nobody can tell them how many patients the emergency department will send up, but they know the usual pattern (most days a handful, now and then a crush, rarely none) and staff to it. A distribution is that pattern written down, so that a computer can say how often a crush will come.
+
+Three shapes do most of a hospital's counting. The **Poisson** forecasts a count of independent arrivals at a steady average **rate**, such as admissions in a day, and needs only that average. Its tell-tale is that the **variance** (the average squared distance of each day's count from the mean: a measure of spread) equals the mean. The **Binomial** forecasts how many of a fixed number of patients have an event when each has the same chance, such as deaths among the next 50 admissions. When the chance is small the two give almost the same answers, so the simpler Poisson can stand in for the Binomial; when it is not small, they part. A length of stay can take any value, so it needs a smooth curve: the **exponential** (the chance of going home is the same every day), the **gamma** and the **Weibull** (that chance can rise or fall the longer a patient stays), the **log-normal** (on a scale where 2, 4, 8 and 16 days sit evenly apart, stays follow a bell curve, so most bunch together with a long tail of very long ones) and the **Normal** (the stay itself follows a bell curve).
+
+To fit a shape, **maximum likelihood** picks the version of it under which the records we have were most likely; the **log-likelihood** is that best score on a log scale. To choose between shapes, **AIC** (Akaike's information criterion) and **BIC** (the Bayesian information criterion) each take minus twice the log-likelihood and add a charge for every adjustable setting, or **parameter**, the shape has. A shape with more settings can always bend closer to the records, so it must earn them. Lower is better. AIC's charge is set so that the total roughly estimates how well a shape will forecast patients it has not seen; BIC's charge grows with the number of patients. Neither says whether any shape is right; each only ranks the shapes tried.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `02_statistical_foundations/03_distributions/01_discrete_continuous_distributions.ipynb`</sub>

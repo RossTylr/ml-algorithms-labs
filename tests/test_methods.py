@@ -372,6 +372,49 @@ def test_probability_dispersion_index():
     assert pr.dispersion_index([0, 0, 6]) == approx(6)
 
 
+def test_probability_fit_family():
+    assert pr.fit_family([1, 2, 3], "normal") == approx((2, math.sqrt(2 / 3)))
+    assert pr.fit_family([1, math.e ** 2], "gamma") == approx((1.29393337, 0.30848128))
+    assert pr.fit_family([1, math.e], "weibull") == approx((2.39935728, 2.11134465))
+    assert pr.fit_family([1, math.e ** 2], "lognormal") == approx((1, 1))
+    from scipy.special import digamma
+    x = pr.dist_sample(400, "lognormal", (1.8, 0.6), seed=3)
+    k, rate = pr.fit_family(x, "gamma")  # the two score equations hold at the fit
+    assert rate == approx(k / x.mean()) and math.log(k) - digamma(k) == approx(math.log(x.mean()) - np.log(x).mean())
+    k, lam = pr.fit_family(x, "weibull")
+    assert lam ** k == approx(np.mean(x ** k)) and (x ** k * np.log(x)).sum() / (x ** k).sum() - 1 / k == approx(np.log(x).mean())
+    with pytest.raises(ValueError):
+        pr.fit_family([1, 2], "beta")
+
+
+def test_probability_family_logpdf():
+    assert pr.family_logpdf(1, "gamma", (2, 1)) == approx(-1)
+    assert pr.family_logpdf(1, "weibull", (2, 1)) == approx(math.log(2) - 1)
+    assert pr.family_logpdf(0, "normal", (0, 1)) == approx(-0.91893853) == approx(pr.family_logpdf(1, "lognormal", (0, 1)))
+    assert pr.family_logpdf(1, "exponential", (2,)) == approx(math.log(2) - 2)
+    assert pr.family_logpdf(0, "gamma", (2, 1)) == -np.inf
+    x = np.linspace(0.01, 80, 400_001)  # each density integrates to its CDF, 1 − survival
+    for fam, th in (("gamma", (2.5, 0.3)), ("weibull", (1.7, 8.0)), ("lognormal", (1.8, 0.6))):
+        assert np.trapezoid(np.exp(pr.family_logpdf(x, fam, th)), x) == approx(1 - pr.family_sf(80, fam, th) - (1 - pr.family_sf(0.01, fam, th)), abs=1e-4)
+
+
+def test_probability_family_sf():
+    assert pr.family_sf(math.log(2), "exponential", (1,)) == approx(0.5)
+    assert pr.family_sf(1, "gamma", (1, 1)) == approx(math.exp(-1))
+    assert pr.family_sf(math.sqrt(math.log(2)), "weibull", (2, 1)) == approx(0.5)
+    assert pr.family_sf(1, "lognormal", (0, 1)) == approx(0.5)
+    assert pr.family_sf(-1, "normal", (0, 1)) == approx(0.84134475)
+    assert pr.family_sf(0, "gamma", (2, 1)) == 1
+
+
+def test_probability_information_criteria():
+    ic = pr.information_criteria([1, math.e ** 2], "lognormal")
+    assert ic["loglik"] == approx(-4.83787707) and ic["aic"] == approx(13.67575413) and ic["bic"] == approx(11.06204849)
+    assert ic["k"] == 2 and ic["n"] == 2 and ic["params"] == approx((1, 1))
+    e = pr.information_criteria([2, 4], "exponential")  # ℓ = 2 ln(1/3) − 2
+    assert e["loglik"] == approx(2 * math.log(1 / 3) - 2) and e["aic"] == approx(2 - 2 * e["loglik"])
+
+
 def test_probability_normal_cdf():
     assert pr.normal_cdf(0) == approx(0.5) and pr.normal_cdf(7, 7, 4) == approx(0.5)
     assert pr.normal_cdf(1.959964) == approx(0.975, abs=1e-6)

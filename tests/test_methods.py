@@ -156,6 +156,49 @@ def test_optimisation_constant_rate_floor():
     assert abs(op.constant_rate_floor(0.1, 1.0) - 0.1 / 3.8) < 0.002
 
 
+def test_optimisation_fractional_knapsack():
+    x, lam = op.fractional_knapsack([1, 1, 1], [2, 3, 4], 6)
+    assert x == approx([1, 1, 0.25]) and lam == approx(0.25)
+    x, lam = op.fractional_knapsack([1, 1, 1], [2, 3, 4], 10)
+    assert x == approx([1, 1, 1]) and lam == 0.0
+    x, lam = op.fractional_knapsack([1, 1, 1], [2, 3, 4], 5)   # 2 + 3 fills it exactly: the right derivative, 1/4
+    assert x == approx([1, 1, 0]) and lam == approx(0.25)
+
+
+def test_optimisation_lagrangian_dual():
+    g, x, sub = op.lagrangian_dual([1, 1, 1], [[2, 3, 4]], [6], [0.25])
+    assert g == approx(2.25) and x.tolist() == [1, 1, 0] and sub == approx([1])
+    g, x, sub = op.lagrangian_dual([1, 1, 1], [[2, 3, 4]], [6], [0.0])
+    assert g == approx(3) and x.tolist() == [1, 1, 1] and sub == approx([-3])
+
+
+def test_optimisation_dual_subgradient():
+    lams, gs = op.dual_subgradient([1, 1, 1], [[2, 3, 4]], [6], [0.0], 0.1, 2000)
+    assert lams[:3, 0] == approx([0, 0.1, 0.1 + 0.1 / np.sqrt(2)])
+    assert abs(lams[-1, 0] - 0.25) < 0.01 and gs.min() == approx(2.25, abs=1e-3) and len(gs) == 2001
+
+
+def test_optimisation_box_lp():
+    x, lam, opt = op.box_lp([1, 1], [[1, 2], [2, 1]], [2, 2])
+    assert x == approx([2 / 3, 2 / 3]) and lam == approx([1 / 3, 1 / 3]) and opt == approx(4 / 3)
+    x, lam, opt = op.box_lp([1, 1, 1], [[2, 3, 4]], [6])
+    assert x == approx([1, 1, 0.25]) and lam == approx([0.25]) and opt == approx(2.25)
+
+
+def test_optimisation_box_ip():
+    x, opt = op.box_ip([1, 1], [[1, 2], [2, 1]], [2, 2])
+    assert opt == approx(1) and x.sum() == 1
+    x, opt = op.box_ip([1, 1, 1], [[2, 3, 4]], [6])
+    assert opt == approx(2) and x.sum() == 2 and np.array([2, 3, 4]) @ x <= 6   # {2, 3} and {2, 4} both fit
+
+
+def test_optimisation_kkt_residuals():
+    r = op.kkt_residuals([1, 1, 1], [[2, 3, 4]], [6], [1, 1, 0.25], [0.25])
+    assert all(v == approx(0) for v in r.values())
+    r = op.kkt_residuals([1, 1, 1], [[2, 3, 4]], [6], [1, 1, 1], [0.0])
+    assert r["fits"] == approx(3) and r["price ≥ 0"] == 0 and r["slackness"] == 0 and r["patients"] == 0
+
+
 # ── probability ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_probability_posterior_positive():
     assert pr.posterior_positive(0.01, 0.9, 0.95) == approx(0.009 / 0.0585)

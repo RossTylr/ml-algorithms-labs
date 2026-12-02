@@ -1,13 +1,19 @@
 """shared.methods.optimisation — batch, stochastic and mini-batch gradient descent, the noise of a mini-batch gradient,
-the step-size limit set by curvature, and the loss floor a constant step size leaves (module 00, optimisation).
+the step-size limit set by curvature, and the loss floor a constant step size leaves (module 00, optimisation, 01);
+Lagrange multipliers, the Lagrangian dual and its gap for selecting patients under shared resource limits (02).
 
 The objective is an average over patients, L(β) = (1/n) Σᵢ ℓᵢ(β). A variant is fixed by its batch size b: b = n is
-batch gradient descent, b = 1 is stochastic gradient descent (SGD), anything between is mini-batch."""
+batch gradient descent, b = 1 is stochastic gradient descent (SGD), anything between is mini-batch.
+
+The constrained problem is a box linear programme: choose xᵢ ∈ [0, 1] (or {0, 1}) for each patient i to maximise
+Σᵢ vᵢxᵢ subject to Ax ≤ C, where row r of the m×n matrix A holds what each patient uses of resource r and C[r] is how
+much of it there is. λ ≥ 0 holds one Lagrange multiplier per resource."""
 from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["minibatch_descent", "minibatch_gradient_noise", "stable_rate_limit", "constant_rate_floor"]
+__all__ = ["minibatch_descent", "minibatch_gradient_noise", "stable_rate_limit", "constant_rate_floor",
+           "fractional_knapsack", "lagrangian_dual", "dual_subgradient", "box_lp", "box_ip", "kkt_residuals"]
 
 
 def minibatch_descent(grad, n: int, beta0, lr: float, batch_size: int, n_epochs: int, seed: int = 42) -> np.ndarray:
@@ -92,3 +98,162 @@ def constant_rate_floor(lr: float, noise: float) -> float:
     η/(2(2 − η)) = 0.1/3.8 = 0.0263.
     """
     return float(lr * noise / 4)
+
+
+def _as_problem(value, A, capacity):
+    v = np.asarray(value, float)
+    A = np.atleast_2d(np.asarray(A, float))
+    C = np.atleast_1d(np.asarray(capacity, float))
+    return v, A, C
+
+
+def fractional_knapsack(value, cost, capacity):
+    """The analytic Lagrange solution when one resource limits the choice: best value first per unit of resource.
+
+    🗣️ Plain: with one limited resource, such as staff-hours, and every patient worth the same, book the patients who
+    use least of it first and keep going until it runs out; the last patient booked may only partly fit. The price of
+    the resource is what that last patient is worth per hour they need: one more hour would buy that much more of them.
+    💻 Developer: returns (x, lam). Sort by value/cost, highest first (stable, so ties keep list order); take whole
+    patients while they fit, then the fraction of the next that fits. lam is that next patient's value/cost, or 0 when
+    every patient fits. Patients with cost 0 and value > 0 are always taken. O(n log n) time, O(n) memory.
+    🔬 Technical: max Σ vᵢxᵢ s.t. Σ cᵢxᵢ ≤ C, 0 ≤ xᵢ ≤ 1, cᵢ > 0. The Lagrangian L = Σ vᵢxᵢ − λ(Σ cᵢxᵢ − C) is
+    maximised over the box by xᵢ = 1 when vᵢ − λcᵢ > 0 and xᵢ = 0 when < 0; λ* = v_k/c_k for the critical patient k
+    makes C − Σ cᵢxᵢ = 0 attainable with x_k ∈ [0, 1] (Dantzig 1957). λ* is the right derivative of the optimum in C:
+    at a capacity where a patient exactly fills it, the left and right derivatives differ and this returns the right.
+
+    Hand-derived: value [1, 1, 1], cost [2, 3, 4], capacity 6: take 2 (4 left), take 3 (1 left), take 1/4 of the
+    third; x = [1, 1, 0.25], λ = 1/4, optimum 2.25. Capacity 10: all fit, λ = 0.
+    """
+    v, c = np.asarray(value, float), np.asarray(cost, float)
+    x = np.zeros(len(v))
+    free = c <= 0
+    x[free & (v > 0)] = 1.0
+    left = float(capacity)
+    ratio = np.where(free, np.inf, v / np.where(free, 1.0, c))
+    for i in np.argsort(-ratio, kind="stable"):
+        if free[i] or v[i] <= 0:
+            continue
+        if c[i] <= left:
+            x[i], left = 1.0, left - c[i]
+        else:
+            x[i] = left / c[i]
+            return x, float(ratio[i])
+    return x, 0.0
+
+
+def lagrangian_dual(value, A, capacity, lam):
+    """The Lagrangian dual function g(λ) of the box programme, the schedule that attains it, and a subgradient.
+
+    🗣️ Plain: put a price on each resource. Book every patient whose worth is more than the resources they use cost at
+    those prices. The booked patients' worth, minus what they cost, plus what all the resources are worth at those
+    prices, is a ceiling: no list that fits can do better. The lowest ceiling over all prices is the dual optimum.
+    💻 Developer: returns (g, x, sub): reduced value r = v − Aᵀλ, x = 1[r > 0], g = λ·C + Σ max(r, 0),
+    sub = C − A x (how much of each resource the priced list leaves over). O(m·n).
+    🔬 Technical: g(λ) = max_{x∈[0,1]ⁿ} vᵀx − λᵀ(Ax − C) = λᵀC + Σᵢ (vᵢ − aᵢᵀλ)₊, convex and piecewise linear in λ.
+    Weak duality: g(λ) ≥ vᵀx for every feasible x and every λ ≥ 0, fractional or whole. C − A x(λ) is a subgradient.
+    Strong duality: min_{λ≥0} g(λ) equals the fractional (LP) optimum; for whole patients it can exceed the best
+    whole list, and that excess is the duality gap.
+
+    Hand-derived: value [1, 1, 1], A = [[2, 3, 4]], C = [6], λ = 1/4: r = [0.5, 0.25, 0], g = 1.5 + 0.75 = 2.25,
+    x = [1, 1, 0], sub = 6 − 5 = 1. At λ = 0: g = 3, x = [1, 1, 1], sub = 6 − 9 = −3.
+    """
+    v, A, C = _as_problem(value, A, capacity)
+    lam = np.atleast_1d(np.asarray(lam, float))
+    r = v - A.T @ lam
+    x = (r > 0).astype(float)
+    return float(lam @ C + np.maximum(r, 0).sum()), x, C - A @ x
+
+
+def dual_subgradient(value, A, capacity, lam0, step0: float, n_iter: int):
+    """Numeric Lagrange by price adjustment: lower g(λ) with normalised subgradient steps of shrinking length.
+
+    🗣️ Plain: start with a guess at the price of each resource. Book the patients worth more than their cost at those
+    prices; if the booked list uses more of a resource than there is, raise its price; if it leaves some over, lower it.
+    Take smaller and smaller adjustments, and the prices settle near the right ones.
+    💻 Developer: returns (lams, gs), lams (n_iter + 1)×m, gs (n_iter + 1). Step t:
+    λ ← max(0, λ − (step0/√(t+1))·sub/‖sub‖), sub from lagrangian_dual; λ stays put when sub = 0. O(n_iter·m·n) time.
+    🔬 Technical: projected subgradient descent on the convex g over λ ≥ 0 (Shor 1985). With steps αₜ → 0 and
+    Σ αₜ = ∞, min_{s≤t} g(λₛ) → min g; it is not a descent method, so g(λₜ) can rise between steps. The best value
+    after t steps is within O(1/√t) of the minimum for a Lipschitz g. The primal x(λₜ) is whole-patient and need not
+    fit: it jumps as λ crosses each patient's break-even price.
+
+    Hand-derived: value [1, 1, 1], A = [[2, 3, 4]], C = [6], λ₀ = 0, step0 = 0.1: sub = −3, so λ₁ = 0 + 0.1 = 0.1;
+    at 0.1 sub is still −3 (all three booked), so λ₂ = 0.1 + 0.1/√2 = 0.1707; the prices settle at 1/4.
+    """
+    v, A, C = _as_problem(value, A, capacity)
+    lam = np.atleast_1d(np.asarray(lam0, float)).copy()
+    lams, gs = [lam.copy()], []
+    for t in range(n_iter):
+        g, _, sub = lagrangian_dual(v, A, C, lam)
+        gs.append(g)
+        norm = np.linalg.norm(sub)
+        if norm > 0:
+            lam = np.maximum(0.0, lam - step0 / np.sqrt(t + 1) * sub / norm)
+        lams.append(lam.copy())
+    gs.append(lagrangian_dual(v, A, C, lam)[0])
+    return np.array(lams), np.array(gs)
+
+
+def box_lp(value, A, capacity):
+    """Numeric fractional optimum and its Lagrange multipliers, by the HiGHS linear-programming solver (scipy).
+
+    🗣️ Plain: the computer's answer to the same question, allowing parts of patients, from a standard solver; it also
+    reports the price of each resource: how much more the best list would be worth with one more unit of it.
+    💻 Developer: returns (x, lam, optimum) from scipy.optimize.linprog(−v, A_ub=A, b_ub=C, bounds=(0, 1),
+    method='highs'); lam = −ineqlin.marginals (≥ 0). Dual simplex or interior point (polynomial time); memory O(m·n).
+    🔬 Technical: max vᵀx s.t. Ax ≤ C, 0 ≤ x ≤ 1. The solver returns a basic optimal x (at most m patients
+    fractional) and dual values λ ≥ 0 satisfying the KKT conditions (see kkt_residuals); λ_r is ∂(optimum)/∂C_r where
+    that derivative exists. At a degenerate optimum λ is not unique and the solver returns one valid choice.
+
+    Hand-derived: value [1, 1], A = [[1, 2], [2, 1]], C = [2, 2]: both limits bind at x = (2/3, 2/3), optimum 4/3;
+    each patient breaks even, λ₁ + 2λ₂ = 1 and 2λ₁ + λ₂ = 1, so λ = (1/3, 1/3).
+    """
+    from scipy.optimize import linprog
+    v, A, C = _as_problem(value, A, capacity)
+    res = linprog(-v, A_ub=A, b_ub=C, bounds=(0, 1), method="highs")
+    return res.x, -res.ineqlin.marginals, float(-res.fun)
+
+
+def box_ip(value, A, capacity):
+    """The best whole-patient list, by branch and bound in the HiGHS mixed-integer solver (scipy).
+
+    🗣️ Plain: the best list when a patient is either operated on or not; no part-patients. It can never beat the
+    best list that allows part-patients, and the difference between the two is the duality gap.
+    💻 Developer: returns (x, optimum) from scipy.optimize.milp(−v, constraints=LinearConstraint(A, −∞, C),
+    integrality=1, bounds=(0, 1)). Branch and bound: worst case exponential in n; memory grows with the search tree.
+    🔬 Technical: max vᵀx s.t. Ax ≤ C, x ∈ {0, 1}ⁿ: a multidimensional knapsack, NP-hard. Branch and bound prunes
+    with the LP bound of box_lp, which equals the Lagrangian dual bound min_{λ≥0} g(λ) because the box has integer
+    vertices. With m resources an LP vertex has at most m fractional patients, so rounding them down loses less than
+    m·max vᵢ: optimum_LP − optimum_IP < m·max vᵢ.
+
+    Hand-derived: value [1, 1], A = [[1, 2], [2, 1]], C = [2, 2]: both patients together need (3, 3), too much; either
+    alone fits, so the optimum is 1, against 4/3 with part-patients: a gap of 1/3.
+    """
+    from scipy.optimize import Bounds, LinearConstraint, milp
+    v, A, C = _as_problem(value, A, capacity)
+    res = milp(-v, constraints=LinearConstraint(A, -np.inf, C), integrality=np.ones(len(v)), bounds=Bounds(0, 1))
+    return np.round(res.x), float(-res.fun)
+
+
+def kkt_residuals(value, A, capacity, x, lam) -> dict:
+    """How far a schedule x and prices λ are from satisfying the Karush–Kuhn–Tucker (KKT) optimality conditions.
+
+    🗣️ Plain: four checks that a list and its prices are the best: the list fits; no price is negative; a resource
+    with some left over has price zero; and every patient worth more than their cost at those prices is booked, every
+    patient worth less is not. All four at zero certify the list is the best one allowing part-patients.
+    💻 Developer: returns a dict of four maxima: 'fits' max(Ax − C, 0); 'price ≥ 0' max(−λ, 0); 'slackness'
+    |λ_r·(C − Ax)_r|; 'patients' max over i of (rᵢ)₊(1 − xᵢ) + (−rᵢ)₊xᵢ with r = v − Aᵀλ. O(m·n).
+    🔬 Technical: for the box programme max vᵀx s.t. Ax ≤ C, 0 ≤ x ≤ 1, a feasible x is optimal iff some λ ≥ 0 has
+    λ_r(C − Ax)_r = 0 for every r (complementary slackness) and xᵢ = 1 where rᵢ > 0, xᵢ = 0 where rᵢ < 0
+    (stationarity of the Lagrangian with the box's own multipliers (rᵢ)₊ and (−rᵢ)₊). Linear constraints need no
+    further qualification; the conditions are sufficient because the programme is convex.
+
+    Hand-derived: value [1, 1, 1], A = [[2, 3, 4]], C = [6]: x = [1, 1, 0.25], λ = [0.25] gives all four 0.
+    x = [1, 1, 1] with λ = [0] gives 'fits' 3 (it needs 9 of 6), the others 0.
+    """
+    v, A, C = _as_problem(value, A, capacity)
+    x, lam = np.asarray(x, float), np.atleast_1d(np.asarray(lam, float))
+    slack, r = C - A @ x, v - A.T @ lam
+    return {"fits": float(np.maximum(-slack, 0).max()), "price ≥ 0": float(np.maximum(-lam, 0).max()),
+            "slackness": float(np.abs(lam * slack).max()),
+            "patients": float((np.maximum(r, 0) * (1 - x) + np.maximum(-r, 0) * x).max())}

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 7 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 8 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -61,3 +61,11 @@ The variants differ in how many patients' records you read before each step. *Ba
 > 📈 *Same rate {LR1}, same {EP1} passes through the patients*
 
 <sub>P2 · decide · `00_mathematical_foundations/04_optimisation/01_gradient_descent_variants.ipynb`</sub>
+
+### Constrained Optimisation
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `00_mathematical_foundations/04_optimisation/02_constrained_optimisation.ipynb`</sub>

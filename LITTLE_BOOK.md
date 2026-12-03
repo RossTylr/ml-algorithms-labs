@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 27 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 28 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -239,3 +239,17 @@ Two warnings. A credible interval is only as good as its prior: a confident prio
 > 📈 *Experiment 3: same patients, five priors (number = P(drug helps)): the posterior means spread over {SPREAD.iloc[0, 0]:.2f} SD at 10 patients and {SPREAD.iloc[3, 0]:.4f} SD at all 800*
 
 <sub>P3 · explain · `02_statistical_foundations/09_bayes_vs_freq/01_two_philosophies_one_trial.ipynb`</sub>
+
+### Practical vs Statistical Significance
+
+A thermometer that reads to a thousandth of a degree can pick up a rise of a hundredth of a degree that a coarser one would miss. Picking up the rise does not make it matter. A trial is that kind of instrument, and the number of patients is how finely it reads.
+
+A trial compares patients given a drug (the **drug arm**) with patients not given it (the **control arm**). Its **gap** is the control arm's average symptom score minus the drug arm's; lower scores are better, so a gap above zero means the drug helped. Other patients would have given another gap, so the trial also reports a **95% interval**, made by a recipe that catches the true gap in 95 of every 100 trials. The gaps inside it fit the data best, and the fit fades gradually past its ends: a gap just outside fits only slightly worse than one just inside, so the ends are not walls. The **p-value** asks: if the drug did nothing at all, how often would chance alone give a gap at least this far from zero? A small p says the data would be surprising if there were no effect at all; **statistical significance** is the name usually given to a small p, most often one below 0.05. A small p is not the chance that the drug works, and it does not say how big the effect is. Add patients and p keeps shrinking even when the gap stays put, so with enough patients any real gap, however small, earns a tiny p.
+
+**Practical significance** asks whether the gap is big enough to matter, and three measures answer it. **Cohen's d** is the gap divided by the usual spread of scores between patients (the **standard deviation**, SD): at d 0.5 the average patient on the drug sits half a spread better. The **minimal clinically important difference** (MCID) is the smallest gap patients would call worth having, set on the score's own scale before the trial, ideally by asking patients; here it is assumed. The **number needed to treat** (NNT) counts patients rather than averaging them: if 3 of 5 patients on the drug reach a good outcome (here, a score below zero) against 2 of 5 without it, the drug adds one good outcome for every 5 patients treated, so the NNT is 5. Smaller is better.
+
+Two traps follow. If only trials with a small p get published (**publication bias**), the published gaps are the ones that happened to land high, and the small trials that get through overstate the benefit most. And d and NNT belong to the trial as well as the drug: d changes with how varied the patients enrolled were, and the NNT with where the line for a good outcome is drawn.
+
+> 📈 *Experiment 1: a {TS[*
+
+<sub>P3 · explain · `02_statistical_foundations/10_effect_sizes/01_practical_vs_statistical_significance.ipynb`</sub>

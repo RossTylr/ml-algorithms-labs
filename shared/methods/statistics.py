@@ -13,7 +13,8 @@ __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bo
            "two_proportion_test", "power_two_proportions", "n_two_proportions", "design_effect",
            "bootstrap_distribution", "permutation_distribution", "jackknife", "lognormal_median_interval",
            "poisson_loglik", "mle_poisson", "newton_mle", "logistic_overlap", "logistic_newton", "logistic_risk_interval",
-           "best_gaussian", "gaussian_mixture", "normal_posterior", "prior_patients"]
+           "best_gaussian", "gaussian_mixture", "normal_posterior", "prior_patients",
+           "d_interval", "nnt", "nnt_from_d", "n_two_means", "significance_filter", "inverse_variance_pool"]
 
 
 def mean(x) -> float:
@@ -1077,3 +1078,149 @@ def prior_patients(prior_sd, sd: float):
     """
     n0 = 4 * sd ** 2 / np.asarray(prior_sd, float) ** 2
     return float(n0) if np.ndim(n0) == 0 else n0
+
+
+# ── effect sizes: practical against statistical significance (02.10.01) ─────────────────────────────────────────────
+def d_interval(d, n_a, n_b, level: float = 0.95) -> dict:
+    """Standard error and confidence interval for Cohen's d, the standardised difference between two groups' means.
+
+    🗣️ Plain: d says how big a difference is in units of the usual spread between patients; this says how sure that
+    number is. The range narrows as patients are added, while d itself does not drift towards zero or away from it.
+    💻 Developer: se = √((n_a + n_b)/(n_a·n_b) + d²/(2(n_a + n_b))); (lo, hi) = d ∓ Φ⁻¹((1 + level)/2)·se. Vectorised
+    over d, n_a, n_b; O(1) per estimate. Returns {"d", "se", "lo", "hi"}.
+    🔬 Technical: for Normal data with equal variances, d = (x̄_a − x̄_b)/s_p is asymptotically N(δ, se²) with the
+    large-sample variance (n_a + n_b)/(n_a n_b) + δ²/(2(n_a + n_b)) (Hedges and Olkin 1985), d plugged in for δ.
+    The first term is the variance of the mean difference in SD units; the second is the extra from estimating s_p.
+    A Wald interval: approximate at small n, where d is also biased away from 0 by about 3/(4(n_a + n_b) − 9) of itself.
+
+    Hand-derived: d_interval(0.5, 50, 50): se² = 100/2500 + 0.25/200 = 0.04125, se 0.20310096, interval
+    0.5 ∓ 1.95996398 × 0.20310096 = (0.10192943, 0.89807057).
+    """
+    from scipy.special import ndtri
+    d, n_a, n_b = (np.asarray(v, float) for v in (d, n_a, n_b))
+    se = np.sqrt((n_a + n_b) / (n_a * n_b) + d ** 2 / (2 * (n_a + n_b)))
+    z = float(ndtri((1 + level) / 2))
+    out = {"d": d, "se": se, "lo": d - z * se, "hi": d + z * se}
+    return {k: (float(v) if np.ndim(v) == 0 else v) for k, v in out.items()}
+
+
+def nnt(x_t, n_t, x_c, n_c, level: float = 0.95) -> dict:
+    """Number needed to treat, counted: how many patients must be given the treatment for one more good outcome than
+    the comparison would give, with its confidence interval.
+
+    🗣️ Plain: if 60 in 100 treated patients do well against 40 in 100 untreated, treating 100 patients buys 20 extra
+    good outcomes, one for every 5 treated: the NNT is 5. Smaller is better. When the range of plausible differences
+    includes zero, the NNT's range runs out to "treat forever for one more" (infinity) and back from the harm side.
+    💻 Developer: arr = x_t/n_t − x_c/n_c (the absolute difference in the good-outcome rate) and its Wald interval
+    (lo, hi) from two_proportion_test; nnt = 1/arr; nnt_lo = 1/hi, nnt_hi = 1/lo. If lo ≤ 0 ≤ hi, nnt_hi is ≤ 0 or
+    infinite: the interval is "nnt_lo to ∞ to a number needed to harm of |nnt_hi|" (Altman 1998). Vectorised; O(1).
+    Returns {"arr", "lo", "hi", "nnt", "nnt_lo", "nnt_hi", "crosses"}.
+    🔬 Technical: NNT = 1/(π_t − π_c) for good-outcome probabilities π (Laupacis, Sackett and Roberts 1988). The
+    interval is the reciprocal of the unpooled Wald interval for π_t − π_c; the map is monotone only on one side of 0,
+    so an interval for the difference that contains 0 maps to two disjoint rays. NNT depends on the outcome chosen
+    and on π_c, the comparison group's rate, not only on the treatment.
+
+    Hand-derived: nnt(3, 5, 2, 5): arr 0.6 − 0.4 = 0.2, nnt 5; se √(0.24/5 + 0.24/5) = 0.30983867, interval
+    0.2 ∓ 0.60727263 = (−0.40727263, 0.80727263), nnt_lo 1.23873889, nnt_hi −2.45535773 (harm side), crosses.
+    nnt(60, 100, 40, 100): se 0.06928203, interval (0.06420971, 0.33579029), NNT 5 (2.97804920 to 15.57396802).
+    """
+    r = two_proportion_test(x_t, n_t, x_c, n_c, level)
+    arr, lo, hi = (np.asarray(r[k], float) for k in ("diff", "lo", "hi"))
+    with np.errstate(divide="ignore"):
+        out = {"arr": arr, "lo": lo, "hi": hi, "nnt": 1 / arr, "nnt_lo": 1 / hi, "nnt_hi": 1 / lo, "crosses": (lo <= 0) & (hi >= 0)}
+    return {k: (v.item() if np.ndim(v) == 0 else v) for k, v in out.items()}
+
+
+def nnt_from_d(d, cer):
+    """Number needed to treat implied by a standardised difference d, for a good outcome with comparison-group rate cer,
+    if the outcome is Normal with equal spread in both groups.
+
+    🗣️ Plain: shift a bell curve of patients' scores by d spreads and count how many more patients now land on the good
+    side of a fixed line. The same d buys more extra good outcomes when the line sits in the crowded middle of the curve
+    than out in its tail, so one d gives different NNTs for different outcomes and different untreated rates.
+    💻 Developer: eer = Φ(Φ⁻¹(cer) + d); return 1/(eer − cer). d > 0 means the treatment raises the chance of the good
+    outcome. Vectorised over d and cer; O(1).
+    🔬 Technical: with Y_c ~ N(μ, σ²), Y_t ~ N(μ + dσ, σ²) and the good outcome Y > c, P(Y_c > c) = cer gives
+    (μ − c)/σ = Φ⁻¹(cer), so P(Y_t > c) = Φ(Φ⁻¹(cer) + d) (Furukawa 1999). Exact under the model; departures from
+    Normality, unequal spread or an effect that differs between patients move the counted NNT away from it.
+
+    Hand-derived: nnt_from_d(0.5, 0.5) = 1/(Φ(0.5) − 0.5) = 1/0.19146246 = 5.22295594; nnt_from_d(0.2, 0.5) =
+    12.61675077; nnt_from_d(0.5, 0.2): eer Φ(−0.84162123 + 0.5) = 0.36631798, NNT 6.01257912.
+    """
+    from scipy.special import ndtr, ndtri
+    cer = np.asarray(cer, float)
+    out = 1 / (ndtr(ndtri(cer) + np.asarray(d, float)) - cer)
+    return float(out) if np.ndim(out) == 0 else out
+
+
+def n_two_means(d, power: float = 0.8, alpha: float = 0.05):
+    """Patients needed in each arm for a two-sided two-sample test of means to have the given power at a true
+    standardised difference d: the usual sample-size sum for a trial with a continuous outcome.
+
+    🗣️ Plain: the smaller the difference worth finding, the more patients: halve it and four times as many are needed.
+    Trials each sized this way for their own expected effect give p-values from about the same spread whatever those
+    effects are, so across such trials p says little about which effect was bigger.
+    💻 Developer: n = ⌈2(z_{1−α/2} + z_{power})²/d²⌉ per arm, z = Φ⁻¹; vectorised over d; O(1).
+    🔬 Technical: with n per arm and known σ, the z statistic is N(d√(n/2), 1); setting d√(n/2) = z_{1−α/2} + z_{power}
+    puts mass `power` beyond the critical value (the far tail ignored). The expected z is then the same for every d,
+    so E[−log p] does not depend on the effect being studied. Student's t would add about one patient per arm.
+
+    Hand-derived: n_two_means(0.5) = ⌈2 × (1.95996398 + 0.84162123)²/0.25⌉ = ⌈62.79103787⌉ = 63;
+    n_two_means(0.2) = ⌈392.44398672⌉ = 393.
+    """
+    from scipy.special import ndtri
+    za, zb = float(ndtri(1 - alpha / 2)), float(ndtri(power))
+    n = np.ceil(2 * (za + zb) ** 2 / np.asarray(d, float) ** 2)
+    return int(n) if np.ndim(n) == 0 else n.astype(int)
+
+
+def significance_filter(effect, se, alpha: float = 0.05) -> dict:
+    """What a significance filter does to the effects that pass it: the chance a trial passes (p < alpha in the
+    treatment's favour) and the average estimate among those that pass, against the true effect.
+
+    🗣️ Plain: if journals print only trials that cleared the usual p-value line in the treatment's favour, the trials
+    that clear it are the ones that happened to land high. A small trial clears the line only when its estimate is
+    far above the truth, so the printed record overstates the benefit, most of all for small trials.
+    💻 Developer: a = z_{1−α/2} − effect/se; power = 1 − Φ(a); mean_published = effect + se·φ(a)/(1 − Φ(a));
+    exaggeration = mean_published/effect. Vectorised over effect and se; O(1). Returns
+    {"power", "mean_published", "exaggeration"}.
+    🔬 Technical: with θ̂ ~ N(θ, s²) and the filter θ̂/s > z_{1−α/2}, E[θ̂ | pass] is the mean of a Normal truncated
+    below at z·s: θ + s·λ(a), λ the inverse Mills ratio φ/(1 − Φ). The exaggeration ratio (type M error, Gelman and
+    Carlin 2014) falls towards 1 as θ/s grows. Normal approximation; ignores the far (harmful) tail, which this filter
+    does not print.
+
+    Hand-derived: significance_filter(0.5, 0.25): a = 1.95996398 − 2 = −0.04003602, power Φ(0.04003602) =
+    0.51596779, φ(a) = 0.39862268, mean 0.5 + 0.25 × 0.39862268/0.51596779 = 0.69314320, exaggeration 1.38628640.
+    significance_filter(0, 1): power 0.025, mean φ(1.95996398)/0.025 = 0.05844507/0.025 = 2.33780279, exaggeration
+    undefined (returned as inf) because the true effect is 0.
+    """
+    from scipy.special import ndtr, ndtri
+    effect, se = np.asarray(effect, float), np.asarray(se, float)
+    a = float(ndtri(1 - alpha / 2)) - effect / se
+    power = 1 - ndtr(a)
+    mean = effect + se * np.exp(-a ** 2 / 2) / math.sqrt(2 * math.pi) / power
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = {"power": power, "mean_published": mean, "exaggeration": mean / effect}
+    return {k: (float(v) if np.ndim(v) == 0 else v) for k, v in out.items()}
+
+
+def inverse_variance_pool(est, se, level: float = 0.95) -> dict:
+    """Fixed-effect pooled estimate of several trials' results: each weighted by how sure it is (one over its squared
+    standard error), as in the simplest meta-analysis.
+
+    🗣️ Plain: combine several trials' answers into one, letting the larger, surer trials count for more. The pooled
+    answer is only as good as the set of trials pooled: if some were never published, it pools a biased set.
+    💻 Developer: w = 1/se²; est = Σw·est/Σw; se = 1/√Σw; (lo, hi) = est ∓ Φ⁻¹((1 + level)/2)·se. O(k) for k trials.
+    Returns {"est", "se", "lo", "hi"}.
+    🔬 Technical: the minimum-variance unbiased linear combination of independent unbiased estimates of one common θ
+    with known variances; unbiased only if every trial is (selection on the estimate breaks this). It assumes one θ
+    for all trials (no between-trial variance τ²).
+
+    Hand-derived: inverse_variance_pool([1, 3], [1, 1]): est 2, se 1/√2 = 0.70710678. inverse_variance_pool([0, 3],
+    [1, 2]): w = 1, 0.25; est 0.75/1.25 = 0.6, se 1/√1.25 = 0.89442719, interval (−1.15304508, 2.35304508).
+    """
+    from scipy.special import ndtri
+    est, w = np.asarray(est, float), 1 / np.asarray(se, float) ** 2
+    m, s = float((w * est).sum() / w.sum()), float(1 / math.sqrt(w.sum()))
+    z = float(ndtri((1 + level) / 2))
+    return {"est": m, "se": s, "lo": m - z * s, "hi": m + z * s}

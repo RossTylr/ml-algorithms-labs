@@ -1705,3 +1705,58 @@ def test_statistics_prior_patients():
     n0 = st.prior_patients(0.3, 0.9)                                       # weight on n patients is n/(n + n0)
     se = np.sqrt(4 * 0.9 ** 2 / 50)
     assert st.normal_posterior(0, se, 0, 0.3)["weight"] == approx(50 / (50 + n0))
+
+
+def test_statistics_d_interval():
+    r = st.d_interval(0.5, 50, 50)
+    assert (r["d"], r["se"], r["lo"], r["hi"]) == approx((0.5, 0.20310096, 0.10192943, 0.89807057))
+    v = st.d_interval(np.array([0.0, 0.5]), 50, 50)                         # at d = 0 only the first term is left
+    assert v["se"] == approx([0.2, 0.20310096])
+    rng = np.random.default_rng(0)                                         # the formula matches d's spread over many trials
+    ds = [st.cohens_d(rng.normal(0.5, 1, 50), rng.normal(0, 1, 50)) for _ in range(4000)]
+    assert np.std(ds) == approx(0.2031, abs=0.01)
+
+
+def test_statistics_nnt():
+    r = st.nnt(3, 5, 2, 5)
+    assert (r["arr"], r["nnt"], r["lo"], r["hi"]) == approx((0.2, 5, -0.40727263, 0.80727263))
+    assert (r["nnt_lo"], r["nnt_hi"]) == approx((1.23873889, -2.45535773)) and r["crosses"]
+    r = st.nnt(60, 100, 40, 100)
+    assert (r["nnt"], r["nnt_lo"], r["nnt_hi"]) == approx((5, 2.97804920, 15.57396802)) and not r["crosses"]
+    v = st.nnt(np.array([60, 3]), np.array([100, 5]), np.array([40, 2]), np.array([100, 5]))
+    assert v["nnt_hi"] == approx([15.57396802, -2.45535773]) and v["crosses"].tolist() == [False, True]
+
+
+def test_statistics_nnt_from_d():
+    assert st.nnt_from_d(0.5, 0.5) == approx(5.22295594) and st.nnt_from_d(0.2, 0.5) == approx(12.61675077)
+    assert st.nnt_from_d(0.5, 0.2) == approx(6.01257912)
+    assert st.nnt_from_d(np.array([0.5, 0.2]), 0.5) == approx([5.22295594, 12.61675077])
+    rng = np.random.default_rng(0)                                         # counted on Normal patients, cut at 0
+    c, t = rng.normal(0, 1, 400_000), rng.normal(0.5, 1, 400_000)
+    assert 1 / ((t > 0).mean() - (c > 0).mean()) == approx(5.22295594, rel=0.02)
+
+
+def test_statistics_n_two_means():
+    assert st.n_two_means(0.5) == 63 and st.n_two_means(0.2) == 393
+    assert st.n_two_means(np.array([0.5, 0.2])).tolist() == [63, 393]
+    n = st.n_two_means(0.3)                                                # power at that size is just above 0.8
+    from scipy.special import ndtr
+    assert ndtr(0.3 * math.sqrt(n / 2) - 1.95996398) == approx(0.8, abs=0.003)
+
+
+def test_statistics_significance_filter():
+    r = st.significance_filter(0.5, 0.25)
+    assert (r["power"], r["mean_published"], r["exaggeration"]) == approx((0.51596779, 0.69314320, 1.38628640))
+    r0 = st.significance_filter(0, 1)
+    assert (r0["power"], r0["mean_published"]) == approx((0.025, 2.33780279))
+    rng = np.random.default_rng(0)                                         # Monte Carlo: truncate N(0.5, 0.25²) at 1.96 × 0.25
+    x = rng.normal(0.5, 0.25, 400_000)
+    kept = x[x / 0.25 > 1.95996398]
+    assert (len(kept) / len(x), kept.mean()) == approx((0.51596779, 0.69314320), abs=0.003)
+
+
+def test_statistics_inverse_variance_pool():
+    r = st.inverse_variance_pool([1, 3], [1, 1])
+    assert (r["est"], r["se"]) == approx((2, 0.70710678))
+    r = st.inverse_variance_pool([0, 3], [1, 2])
+    assert (r["est"], r["se"], r["lo"], r["hi"]) == approx((0.6, 0.89442719, -1.15304508, 2.35304508))

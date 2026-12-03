@@ -2,6 +2,20 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 02.10.01
+
+BUILT — skeptic PASS, 0 findings standing (attempt 2). Round 1's F1–F2 were revised; round 2 passed. Round 1's U1 on LEVEL (ranking by d across trials that enrol different patients) was raised again in round 2 and is still open. The manifest's "1 mmHg" example has no counterpart in the trial generator (a symptom score), so the notebook works in score points.
+
+Round 2:
+PASS — no findings.
+U1: LEVEL — Unknown — In cell 16, "Compare treatments from trials of different sizes by d" rests on Experiment 2, but all six of its trials draw patients from one population. Cell 15 shows one drug's d moving from 0.2753 to 0.3292 depending on whom the trial enrols. That shift is about half the roughly 0.10 gap in d between neighbouring drugs B to F. Deciding this would need an Experiment 2 league in which the trials enrol different ranges of baseline severity.
+U2: PLAIN — Unknown — Cell 2 never defines "the true gap" or what it means for a gap to "fit the data". The same wording appears in the cell 16 Terms list. Deciding whether a nurse follows it first time would need a teach-back from a lay reader.
+
+Round 1:
+F1: ASA — cell 2 (explainer, Plain paragraphs 1–2) — Statistical significance is defined as certainty. That reads a small p as near-proof that the drug works, which ASA principle 2 rules out (a p-value is not the probability that a hypothesis is true). The Technical paragraph does not support it: it says only that p is "evidence against δ = 0, not a measure of δ" — "A thermometer … can show, beyond any doubt, that a patient's temperature rose … The reading is certain" and "That is **statistical significance**: the instrument is sure."
+F2: AMRHEIN — cell 7 (Experiment 1 result) and cell 16 (Clinical Reading, Terms) — The end of the 95% interval is treated as a hard line: values inside are "compatible", values outside are not. That is the p < 0.05 cut applied to every possible benefit. It is the yes/no reading that the notebook's own cited reference, amrhein2019, rejects: values just outside the interval are only slightly less compatible. — cell 7: "the interval's upper end, the largest benefit compatible with the data, had a median of 0.0623 points"; cell 16: "*95% interval*: the gaps the data are compatible with" (same framing in cell 2: "the range of gaps its data are compatible with").
+U1: LEVEL — Unknown — In Experiment 2 all six drugs were trialled on one simulated population, so every trial shares the same SD. Yet "Where it breaks" shows one drug's d moving from 0.2753 to 0.3292 depending on whom the trial enrols. To decide whether cell 16's advice "Compare treatments from trials of different sizes by d" holds, the ranking would need to be rerun with trials that enrol different patients.
+
 ## 02.09.01
 
 BUILT — 2 reviewer findings standing (attempt 2). Round 2's F1 and F2 stand in the notebook's review cell; round 1's F1 was revised. Round 2's F2 grew out of the round-1 fix (the sceptical and enthusiastic coverage it added, both priors bracketing the truth). Builder wrote library/briefs/box1976.md on first contact with the PDF.

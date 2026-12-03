@@ -1554,3 +1554,28 @@ def test_statistics_clt_interval():
 def test_statistics_median_se():
     assert st.median_se(1 / math.pi, 100) == approx(0.15707963)
     assert st.median_se(1 / math.sqrt(2 * math.pi), 100) == approx(0.12533141)
+
+
+def test_statistics_two_proportion_test():
+    r = st.two_proportion_test(1, 5, 0, 5)
+    assert (r["diff"], r["se0"], r["z"], r["p"]) == approx((0.2, 0.18973666, 1.05409255, 0.29184055))
+    assert (r["se"], r["lo"], r["hi"]) == approx((0.17888544, -0.15060902, 0.55060902))
+    r = st.two_proportion_test(30, 100, 20, 100)
+    assert (r["se0"], r["z"], r["p"]) == approx((0.06123724, 1.63299316, 0.10247043))
+    assert st.two_proportion_test(0, 5, 0, 5)["p"] == 1.0
+    assert st.two_proportion_test(np.array([1, 30]), np.array([5, 100]), np.array([0, 20]), np.array([5, 100]))["p"] == approx([0.29184055, 0.10247043])
+
+
+def test_statistics_power_two_proportions():
+    assert st.power_two_proportions(0.5, 0.3, 100) == approx(0.82810977)
+    assert st.power_two_proportions(0.1, 0.1, 100) == approx(0.05)
+
+
+def test_statistics_n_two_proportions():
+    assert st.n_two_proportions(0.5, 0.3) == 93 and st.n_two_proportions(0.1, 0.082) == 4007
+    with pytest.raises(ValueError):
+        st.n_two_proportions(0.1, 0.1)
+
+
+def test_statistics_design_effect():
+    assert st.design_effect([1, 1, 4], 0.2) == approx(1.4) and st.design_effect([1, 1, 1], 0.5) == 1

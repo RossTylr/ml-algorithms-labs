@@ -2,6 +2,19 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 02.06.01
+
+BUILT — skeptic PASS, 0 findings standing (attempt 2). Round 1's F1–F2 were revised; round 2 passed. Round 1's U1 on GOAL (whether a decision rule's error rates sit inside `predict`) was raised again in round 2 and is still open. No appointment generator exists in datasets/, so the clinic is made up in the setup cell from SEED, every number marked ASSUMED.
+
+Round 2:
+PASS — no findings.
+U1: GOAL — Unknown — The hook defines `predict` only as "accuracy on unseen patients". Most of the Clinical Reading's actions are justified by the false-alarm and power rates of a switch / no-switch rule: look once, use the p < 0.0056 line, count one outcome per randomised patient. Only "expect the rollout to fall short of a winning test's estimate" is a claim about predictive accuracy. To decide, the contract would need to say whether claims about a decision rule's error rates sit inside `predict`. Nothing in the notebook is described as a mechanism; that is ruled out explicitly in "What they must not conclude", bullet 4.
+
+Round 1:
+F1: TECHNICAL (Technical register) — cell 2, explainer, Technical register, "Power, size and exaggeration" — the sample-size formula is false under the paragraph's own notation. — The paragraph uses z_{α/2} for the upper critical value (+1.96) in "c_n = z_{α/2}s_0/√n", in the power formula and in "2Φ(−z_{α/2}/√deff)". It then writes "n = (z_{α/2}s_0 + z_{1−β}s_1)²/δ²". With the same upper-tail convention, z_{1−β} = z_{0.8} = −0.8416. That gives n = (1.960×0.4067 − 0.8416×0.4065)²/0.018² ≈ 639 per arm, not 4,006.5. The by-hand cell (cell 4) gets 4,006.5 only because it uses +0.8416, which is `pr.normal_ppf(0.80)`, a lower-tail quantile. Fleiss's form, with both quantiles upper-tail, is z_{α/2}s_0 + z_β s_1.
+F2: FIGURES — cell 4, by-hand figure (one of exactly 5 figures, and the minimum is 5) — the figure makes no argument and removing it would change no conclusion. Neither title reports something measured. — The left title "What if one of ten missed: z 1.054, p 0.292" describes a made-up count, not drawn data. The right title "4,007 per arm: formula power 0.800 for the true fall" repeats the design input: N is solved by `n_two_proportions(P_OLD, P_NEW)` at power=0.8, so 0.800 follows by construction. No experiment result or Clinical Reading sentence cites this figure.
+U1: GOAL — Unknown — The hook defines `predict` only as "accuracy on unseen patients". The Clinical Reading's actions (look once, use the p < 0.0056 line, count one outcome per patient) are claims about false-alarm and power rates of a switch / no-switch rule. Only "expect the rollout to fall short of a winning test's estimate" is about predictive accuracy. Calling it either way needs a statement of whether claims about the error rates of a decision rule sit inside `predict`.
+
 ## 02.05.01
 
 BUILT — 2 reviewer findings standing (attempt 2). Round 2's F1 and F2 stand in the notebook's review cell; round 1's F1–F3 were revised. Round 2's F1 over-generalises round 1's F2 fix (Fisher too narrow "for a curve or a U"). Experiment 2 (Simpson's paradox by sex) is a ⛔ Abstention: the generator uses sex only to draw and store it. The builder also rewrote the private `_ranks` in shared/methods/statistics.py (O(n²) → O(n log n), identical ranks), which 00.01.03 also calls; that notebook was not re-executed.

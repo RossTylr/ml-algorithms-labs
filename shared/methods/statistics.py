@@ -9,7 +9,8 @@ import numpy as np
 __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bootstrap_ci", "cohens_d",
            "pearson_r", "spearman_rho", "partial_corr", "correlation_interval", "compare_correlations", "median",
            "quantile", "iqr", "mad", "trimmed_mean", "skewness", "excess_kurtosis", "describe", "welch_test",
-           "mann_whitney", "sample_means", "clt_moments", "berry_esseen", "clt_interval", "median_se"]
+           "mann_whitney", "sample_means", "clt_moments", "berry_esseen", "clt_interval", "median_se",
+           "two_proportion_test", "power_two_proportions", "n_two_proportions", "design_effect"]
 
 
 def mean(x) -> float:
@@ -563,3 +564,113 @@ def median_se(density_at_median: float, n: int) -> float:
     1.2533 times the Normal mean's standard error of 0.1.
     """
     return 1.0 / (2.0 * density_at_median * math.sqrt(n))
+
+
+# ── A/B tests on a yes/no outcome: two proportions, power and sample size (02.06.01) ────────────────────────────────
+def two_proportion_test(x_a, n_a, x_b, n_b, level: float = 0.95) -> dict:
+    """Two-proportion z-test: do two arms' rates of a yes/no outcome differ? The gap, its interval and a two-sided p.
+
+    🗣️ Plain: count, in each group, how many patients had the outcome (say, missed their appointment) and divide by the
+    group's size. The test asks how many "usual wobbles" (standard errors) apart the two rates are, where the usual
+    wobble is worked out as if both groups shared one rate. A small p says a gap this large would rarely turn up if the
+    two groups really had the same rate; it does not say how large the true gap is: the interval does that.
+    💻 Developer: p̂ = x/n per arm; pooled p̄ = (x_a + x_b)/(n_a + n_b); se0 = √(p̄(1 − p̄)(1/n_a + 1/n_b)); z = (p̂_a − p̂_b)/se0;
+    p = 2Φ(−|z|) (scipy.special.ndtr). Interval: diff ± Φ⁻¹((1 + level)/2)·se with the unpooled
+    se = √(p̂_a(1 − p̂_a)/n_a + p̂_b(1 − p̂_b)/n_b). Vectorised: counts may be arrays (one entry per simulated trial).
+    When no patient in either arm has the outcome, se0 = 0 and the test returns z = 0, p = 1. Returns {"p_a", "p_b", "diff",
+    "se0", "z", "p", "se", "lo", "hi"}; O(1) per trial.
+    🔬 Technical: X_a ~ Bin(n_a, π_a), X_b ~ Bin(n_b, π_b), independent. Under H₀: π_a = π_b = π, (p̂_a − p̂_b)/se0 ⇒ N(0, 1) as
+    n_a, n_b → ∞ (CLT and Slutsky), so P(p ≤ α) → α; z² is Pearson's χ² (no continuity correction) on the 2 × 2 table.
+    The counts are whole numbers, so at finite n the true size is not exactly α and moves irregularly with n; with
+    expected counts below about 5 the approximation is poor and an exact test (Fisher's, conditional on the margins)
+    is the usual alternative. The interval is the Wald interval on the unpooled se, which under-covers when counts are
+    small. Valid only when the units counted are independent: the units randomised, not repeated visits of one patient.
+
+    Hand-derived: two_proportion_test(1, 5, 0, 5): diff 0.2, p̄ 0.1, se0 = √(0.1 × 0.9 × 0.4) = 0.18973666, z 1.05409255,
+    p = 2Φ(−1.0541) = 0.29184055; se = √(0.2 × 0.8/5) = 0.17888544, interval 0.2 ∓ 1.95996398 × 0.17888544 =
+    (−0.15060902, 0.55060902). two_proportion_test(30, 100, 20, 100): p̄ 0.25, se0 0.06123724, z 1.63299316, p 0.10247043.
+    """
+    from scipy.special import ndtr, ndtri
+    x_a, n_a, x_b, n_b = (np.asarray(v, float) for v in (x_a, n_a, x_b, n_b))
+    p_a, p_b = x_a / n_a, x_b / n_b
+    pbar = (x_a + x_b) / (n_a + n_b)
+    se0 = np.sqrt(pbar * (1 - pbar) * (1 / n_a + 1 / n_b))
+    diff = p_a - p_b
+    z = np.divide(diff, se0, out=np.zeros(np.broadcast(diff, se0).shape), where=se0 > 0)
+    se = np.sqrt(p_a * (1 - p_a) / n_a + p_b * (1 - p_b) / n_b)
+    q = float(ndtri((1 + level) / 2))
+    out = {"p_a": p_a, "p_b": p_b, "diff": diff, "se0": se0, "z": z, "p": 2 * ndtr(-np.abs(z)), "se": se,
+           "lo": diff - q * se, "hi": diff + q * se}
+    return {k: (float(v) if np.ndim(v) == 0 else v) for k, v in out.items()}
+
+
+def power_two_proportions(p_a: float, p_b: float, n, alpha: float = 0.05):
+    """Power of the two-sided two-proportion z-test with n patients in each arm: the chance it reaches p < alpha when
+    the true rates are p_a and p_b.
+
+    🗣️ Plain: before the test starts, how often a test of this size would detect a real difference of this size. With
+    too few patients a real improvement is usually missed; power rises with the number of patients, and halving the
+    difference to be detected needs about four times the patients for the same power.
+    💻 Developer: z = Φ⁻¹(1 − alpha/2); s0 = √(2p̄(1 − p̄)), p̄ = (p_a + p_b)/2; s1 = √(p_a(1 − p_a) + p_b(1 − p_b));
+    d = |p_a − p_b|·√n; power = Φ((d − z·s0)/s1) + Φ((−d − z·s0)/s1). Vectorised over n; O(len(n)).
+    🔬 Technical: under H₁ the gap p̂_a − p̂_b ≈ N(δ, s1²/n) while the test rejects when |gap| > z·s0/√n (the null se at the
+    pooled rate, taken at p̄ for equal arms); the two terms are the two rejection tails. A Normal approximation: at small
+    n·p the lattice gives the true size and power swings around it. Equals alpha when p_a = p_b.
+
+    Hand-derived: power_two_proportions(0.5, 0.3, 100): s0 = √0.48 = 0.69282032, s1 = √0.46 = 0.67823300, d = 2,
+    Φ((2 − 1.95996398 × 0.69282032)/0.67823300) = Φ(0.94672) = 0.82810977 (the other tail adds 4e-7);
+    power_two_proportions(0.1, 0.1, 100) = 0.05.
+    """
+    from scipy.special import ndtr, ndtri
+    z = float(ndtri(1 - alpha / 2))
+    pbar = (p_a + p_b) / 2
+    s0, s1 = math.sqrt(2 * pbar * (1 - pbar)), math.sqrt(p_a * (1 - p_a) + p_b * (1 - p_b))
+    d = abs(p_a - p_b) * np.sqrt(np.asarray(n, float))
+    out = ndtr((d - z * s0) / s1) + ndtr((-d - z * s0) / s1)
+    return float(out) if np.ndim(out) == 0 else out
+
+
+def n_two_proportions(p_a: float, p_b: float, power: float = 0.8, alpha: float = 0.05) -> int:
+    """Patients needed in each arm for the two-sided two-proportion z-test to have the given power against true rates
+    p_a and p_b: the sample-size calculation done before an A/B test starts.
+
+    🗣️ Plain: decide in advance the smallest difference worth finding, how often a useless change may be allowed to
+    look like a win (alpha, usually one test in twenty) and how often a real difference of that size must be found
+    (power, often eight in ten); the formula then gives the number of patients per group. Small differences in rare
+    outcomes need very many patients.
+    💻 Developer: n = ⌈(z_{1−α/2}·√(2p̄(1 − p̄)) + z_{power}·√(p_a(1 − p_a) + p_b(1 − p_b)))² / (p_a − p_b)²⌉, p̄ = (p_a + p_b)/2;
+    O(1). The inverse of power_two_proportions, ignoring its far tail.
+    🔬 Technical: solve z·s0 + z_β·s1 = |δ|√n for n (Fleiss, Levin and Paik 2003, without continuity correction): the
+    gap's distribution under H₁, N(δ, s1²/n), puts mass `power` beyond the rejection point z·s0/√n. Requires p_a ≠ p_b.
+
+    Hand-derived: n_two_proportions(0.5, 0.3): p̄ 0.4, (1.95996398 × 0.69282032 + 0.84162123 × 0.67823300)² / 0.04 =
+    1.92871828² / 0.04 = 92.9988 → 93. n_two_proportions(0.1, 0.082) = ⌈4006.546⌉ = 4007.
+    """
+    from scipy.special import ndtri
+    if p_a == p_b:
+        raise ValueError("p_a and p_b must differ")
+    za, zb = float(ndtri(1 - alpha / 2)), float(ndtri(power))
+    pbar = (p_a + p_b) / 2
+    s0, s1 = math.sqrt(2 * pbar * (1 - pbar)), math.sqrt(p_a * (1 - p_a) + p_b * (1 - p_b))
+    return int(math.ceil((za * s0 + zb * s1) ** 2 / (p_a - p_b) ** 2))
+
+
+def design_effect(m, icc: float) -> float:
+    """Design effect of counting every visit when whole patients (clusters) are randomised: the factor by which the
+    variance of a rate exceeds the variance a test that treats every visit as independent assumes.
+
+    🗣️ Plain: a patient who missed one appointment is more likely to miss the next. Counting each of their appointments
+    as a separate patient pretends to more information than there is, so the usual wobble is underestimated. The
+    design effect says by how much: the true wobble is √(design effect) times the one the simple test uses.
+    💻 Developer: m = visits per patient (array), icc = within-patient correlation of the yes/no outcome;
+    return 1 + (Σm²/Σm − 1)·icc. O(len(m)). Σm²/Σm is the visit-weighted mean visits per patient: a visit's patient
+    is, on average, a frequent attender.
+    🔬 Technical: with patient i's chance πᵢ i.i.d. (mean p, variance V) and yᵢ | πᵢ ~ Bin(mᵢ, πᵢ),
+    Var yᵢ = mᵢp(1 − p) + mᵢ(mᵢ − 1)V, so Var Σyᵢ = p(1 − p)Σmᵢ·[1 + (Σmᵢ²/Σmᵢ − 1)·icc], icc = V/(p(1 − p)),
+    conditional on the mᵢ (Kish 1965; Donner and Klar 2000). For πᵢ ~ Beta(a, b), icc = 1/(a + b + 1). The binomial
+    test's se is too small by √deff, so its size is about 2Φ(−z_{α/2}/√deff) rather than α.
+
+    Hand-derived: design_effect([1, 1, 4], 0.2): Σm = 6, Σm² = 18, 1 + (3 − 1) × 0.2 = 1.4; design_effect([1, 1, 1], 0.5) = 1.
+    """
+    m = np.asarray(m, float)
+    return float(1 + ((m ** 2).sum() / m.sum() - 1) * icc)

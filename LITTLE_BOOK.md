@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 23 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 24 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -197,3 +197,11 @@ Two measurements on the same patients are *correlated* when patients high on one
 > 📈 *Pearson r was {E1.r.iloc[2]:.3f} for a U-shaped reading fixed by bm_01 (r {E1.iloc[2, 4]:.3f} with its formula) and {E1.r.iloc[3]:.3f} for bm_02, which no formula ties to bm_01; *
 
 <sub>P1 · explain · `02_statistical_foundations/05_correlation/01_measuring_relationships.ipynb`</sub>
+
+### Designing, Running & Interpreting Experiments
+
+An **A/B test** sends half the patients the old reminder and half the redesign, chosen at random (a coin toss for each patient, in effect), so the two groups differ only in the reminder. It then compares their **DNA rates**: the share of each group who did not attend. Even with identical reminders the two rates would differ a little, just as two nurses each seeing patients from one waiting room will not count exactly the same number of no-shows. The **p-value** asks: if the reminders made no difference, how often would luck alone give a gap at least this big? The usual rule acts on the gap when p is under 0.05. That rule promises that a useless redesign is flagged as different, a **false alarm**, in only about one test in twenty. An **A/A test**, with both groups on the old reminder, checks the promise: every gap it flags is a false alarm. **Power** is the other side: the chance the test flags an improvement that is really there. A small improvement in an uncommon event such as a missed appointment needs thousands of patients, so the number is worked out before the test starts. The promise also needs the result read once, on a day fixed in advance. Checking every evening and stopping at the first good-looking result is like re-taking a blood pressure until one reading comes out high and charting only that one: given enough tries, luck obliges. Last, the test treats every appointment it counts as a separate, independent piece of evidence. A patient who misses one appointment is more likely to miss the next, so counting all of a patient's appointments pretends to more evidence than there is.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `02_statistical_foundations/06_ab_testing/01_designing_running_interpreting_experiments.ipynb`</sub>

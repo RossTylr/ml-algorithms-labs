@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 35 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 36 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -325,3 +325,19 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `03_data_engineering/07_eda/01_systematic_exploration.ipynb`</sub>
+
+## 04 — Regression
+
+### Simple Linear Regression — OLS & Diagnostics
+
+The *severity score* runs from 1 (mildest) to 10 (sickest) and is given on admission. Picture every past patient as a dot on a chart: across, their severity; up, how many days they stayed, their *length of stay*. *Least squares* lays a straight ruler through the dots, tilting and lifting it until the *misses* (each dot's distance above or below the ruler, called *residuals*) are as small as they can be overall; each miss is squared first, so a miss twice as big counts four times as much. The ruler's tilt, the *slope*, is the extra stay per severity point. Read at a new patient's severity, the ruler gives a best guess of their stay.
+
+Around the ruler the method draws two corridors. The *confidence interval* is narrow: where the average stay of all patients with that severity probably lies. The *prediction interval* is wide: where one new patient's stay will probably fall. At 95% it should hold 95 of every 100 new patients, with 2.5 running past its top and 2.5 ending below its bottom (an *early end*), an even split that assumes the misses are shaped like a symmetric bell. A ward that books each bed up to the top pays two ways: an *overrun*, when a stay runs past the top and the bed is still full after its booking ends, and *booked-empty days*, from the day a shorter stay ends to the top, when the bed is held but empty. A higher top means fewer overruns and more booked-empty days. The straight-line method makes this corridor almost the same width at every severity, as if a mild patient's stay were as hard to guess as a severe one's; it widens a little towards the ends of the range only for doubt about where the ruler lies, and that doubt shrinks as more patients are added. If the misses *fan out*, small for mild patients and large for severe ones, the corridor is too wide at the mild end and too narrow at the severe end.
+
+A *log scale* measures stays in "times as long" rather than "days longer": 2 to 4 days is the same step as 10 to 20 days, both a doubling. If stays grow by a share rather than by a fixed number of days, the misses measured that way are the same size at every severity, and the corridor, turned back into days, fans out with them.
+
+One patient can tip the ruler, like a child on a seesaw. *Leverage* is how far from the middle of the severity range the patient sits, the length of their lever: patients at either end have the longest. *Cook's distance* is how far the whole ruler moves if that one patient is left out; it is large when a long lever meets a big miss.
+
+> 📈 *Overruns per 100 across the six severity bands: straight line {M1.loc[*
+
+<sub>P2 · decide · `04_regression/01_simple_linear/01_simple_linear_regression_ols_diagnostics.ipynb`</sub>

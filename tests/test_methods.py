@@ -569,6 +569,23 @@ def test_regression_r_squared():
     assert rg.r_squared([1, 2, 3], [1, 2, 3]) == 1 and rg.r_squared([1, 2, 3], [2, 2, 2]) == 0
 
 
+def test_regression_leverage():
+    h = rg.leverage([0, 1, 2, 3])
+    assert h == approx([0.7, 0.3, 0.3, 0.7]) and h.sum() == approx(2)
+
+
+def test_regression_ols_intervals():
+    r = rg.ols_intervals([0, 1, 2, 3], [1, 3, 2, 4], [1.5])
+    assert (r["sigma"] ** 2, r["df"], r["t"]) == (approx(0.9), 2, approx(4.30265273))
+    assert (r["fit"][0], r["se_mean"][0], r["se_pred"][0]) == (approx(2.5), approx(0.47434165), approx(1.06066017))
+    assert [r["ci_lo"][0], r["ci_hi"][0]] == approx([0.45907, 4.54093], abs=1e-5)
+    assert [r["pi_lo"][0], r["pi_hi"][0]] == approx([-2.06365, 7.06365], abs=1e-5)
+
+
+def test_regression_cooks_distance():
+    assert rg.cooks_distance([0, 1, 2, 3], [1, 3, 2, 4]) == approx([0.38888889, 0.27551020, 0.27551020, 0.38888889])
+
+
 def test_regression_ridge_fit():
     assert rg.ridge_fit([-1, 1], [-1, 1], alpha=2) == approx([0, 0.5])
 

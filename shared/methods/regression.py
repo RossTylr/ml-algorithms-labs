@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "ridge_fit", "soft_threshold", "lasso_cd", "vif"]
+__all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "leverage", "ols_intervals", "cooks_distance",
+           "ridge_fit", "soft_threshold", "lasso_cd", "vif"]
 
 
 def _X(X) -> np.ndarray:
@@ -79,6 +80,76 @@ def r_squared(y, yhat) -> float:
     """
     y, yhat = np.asarray(y, float), np.asarray(yhat, float)
     return float(1 - ((y - yhat) ** 2).sum() / ((y - y.mean()) ** 2).sum())
+
+
+def leverage(X) -> np.ndarray:
+    """Each patient's leverage: how much of their own fitted value comes from their own outcome.
+
+    🗣️ Plain: a patient near the middle of the severity range barely steers the line; one at the edge has a long lever
+    and can tilt it. Leverage depends only on where the patient sits on the input, never on how long they stayed.
+    💻 Developer: diagonal of H = A(AᵀA)⁻¹Aᵀ with A = [1 | X], computed row-wise as Σⱼ (A(AᵀA)⁻¹)ᵢⱼ Aᵢⱼ without forming
+    the n × n matrix; O(n·d² + d³) time, O(n·d) memory.
+    🔬 Technical: hᵢ = Hᵢᵢ = ∂ŷᵢ/∂yᵢ; 0 ≤ hᵢ ≤ 1 and Σhᵢ = d + 1 (the coefficient count). With one input,
+    hᵢ = 1/n + (xᵢ − x̄)²/Σⱼ(xⱼ − x̄)².
+
+    Hand-derived: leverage([0, 1, 2, 3]): x̄ = 1.5, Σ(x − x̄)² = 5, so h = 1/4 + [2.25, 0.25, 0.25, 2.25]/5
+    = [0.7, 0.3, 0.3, 0.7], summing to 2.
+    """
+    A = add_intercept(X)
+    return np.einsum("ij,ij->i", A @ np.linalg.inv(A.T @ A), A)
+
+
+def ols_intervals(X, y, X_new, level: float = 0.95) -> dict:
+    """Least-squares fit with its confidence interval for the average outcome and its prediction interval for one new
+    patient, at each row of X_new.
+
+    🗣️ Plain: the line gives a best guess of the stay for a patient with this severity. The confidence interval says
+    where the average stay of all such patients probably lies; it shrinks as more patients are fitted. The prediction
+    interval says where one new patient's stay will probably fall; it never shrinks below the scatter of stays around
+    the line, and it assumes that same scatter at every severity.
+    💻 Developer: β̂ = ols_fit(X, y); σ̂² = Σeᵢ²/(n − d − 1); for each new row a, se_mean = σ̂·√(aᵀ(AᵀA)⁻¹a),
+    se_pred = σ̂·√(1 + aᵀ(AᵀA)⁻¹a); limits fit ± t·se with t = T⁻¹_{n−d−1}((1 + level)/2) (scipy.special.stdtrit).
+    Returns {"fit", "se_mean", "se_pred", "ci_lo", "ci_hi", "pi_lo", "pi_hi", "sigma", "df", "t"};
+    O(n·d² + d³ + m·d²) time, O(n·d + m·d) memory.
+    🔬 Technical: under yᵢ = aᵢᵀβ + εᵢ, εᵢ iid N(0, σ²): (ŷ(a) − aᵀβ)/se_mean ~ t_{n−d−1} and
+    (Y_new − ŷ(a))/se_pred ~ t_{n−d−1}. With one input aᵀ(AᵀA)⁻¹a = 1/n + (x − x̄)²/Σ(xⱼ − x̄)², so both intervals widen
+    away from x̄; only the confidence interval's width → 0 as n → ∞. Constant σ is assumed, not estimated per x.
+
+    Hand-derived: X = [0, 1, 2, 3], y = [1, 3, 2, 4]: β̂ = [1.3, 0.8], residuals [−0.3, 0.9, −0.9, 0.3], σ̂² = 1.8/2
+    = 0.9, df 2, t = 4.30265273. At x = 1.5: fit 2.5, se_mean = √(0.9/4) = 0.47434165, CI (0.45907, 4.54093);
+    se_pred = √(0.9 · 1.25) = 1.06066017, PI (−2.06365, 7.06365).
+    """
+    from scipy.special import stdtrit
+    A, y = add_intercept(X), np.asarray(y, float)
+    beta = np.linalg.solve(A.T @ A, A.T @ y)
+    df = len(y) - A.shape[1]
+    sigma = float(np.sqrt(((y - A @ beta) ** 2).sum() / df))
+    An = add_intercept(X_new)
+    q = np.einsum("ij,ij->i", An @ np.linalg.inv(A.T @ A), An)
+    fit, t = An @ beta, float(stdtrit(df, (1 + level) / 2))
+    se_mean, se_pred = sigma * np.sqrt(q), sigma * np.sqrt(1 + q)
+    return {"fit": fit, "se_mean": se_mean, "se_pred": se_pred, "ci_lo": fit - t * se_mean, "ci_hi": fit + t * se_mean,
+            "pi_lo": fit - t * se_pred, "pi_hi": fit + t * se_pred, "sigma": sigma, "df": df, "t": t}
+
+
+def cooks_distance(X, y) -> np.ndarray:
+    """Cook's distance: how far every fitted value moves when one patient is left out, scaled by the noise.
+
+    🗣️ Plain: take one patient out, refit, and see how much the whole line jumps. A patient with a long lever (high
+    leverage) and a big miss (large residual) moves it most; a big miss in the middle of the range moves it little.
+    💻 Developer: e = y − ŷ, h = leverage(X), σ̂² = Σe²/(n − p), Dᵢ = eᵢ² hᵢ / (p σ̂² (1 − hᵢ)²) with p = d + 1
+    coefficients; no refitting; O(n·d² + d³) time, O(n·d) memory.
+    🔬 Technical: Dᵢ = ‖ŷ − ŷ₍₋ᵢ₎‖² / (p σ̂²), the closed form following from β̂₍₋ᵢ₎ = β̂ − (AᵀA)⁻¹aᵢeᵢ/(1 − hᵢ)
+    (Cook 1977). Grows with both hᵢ/(1 − hᵢ)² and eᵢ²; no distributional cut-off is exact.
+
+    Hand-derived: X = [0, 1, 2, 3], y = [1, 3, 2, 4]: e = [−0.3, 0.9, −0.9, 0.3], h = [0.7, 0.3, 0.3, 0.7],
+    σ̂² = 0.9, p = 2: D₀ = 0.09·0.7/(2·0.9·0.09) = 0.38888889, D₁ = 0.81·0.3/(2·0.9·0.49) = 0.27551020, symmetric.
+    """
+    A, y = add_intercept(X), np.asarray(y, float)
+    e = y - A @ np.linalg.solve(A.T @ A, A.T @ y)
+    h, p = leverage(X), A.shape[1]
+    s2 = (e ** 2).sum() / (len(y) - p)
+    return e ** 2 * h / (p * s2 * (1 - h) ** 2)
 
 
 def ridge_fit(X, y, alpha: float) -> np.ndarray:

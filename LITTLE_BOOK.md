@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 36 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 37 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -341,3 +341,17 @@ One patient can tip the ruler, like a child on a seesaw. *Leverage* is how far f
 > 📈 *Overruns per 100 across the six severity bands: straight line {M1.loc[*
 
 <sub>P2 · decide · `04_regression/01_simple_linear/01_simple_linear_regression_ols_diagnostics.ipynb`</sub>
+
+### Multiple Linear Regression & Multicollinearity
+
+A patient's *length of stay* (days from admission to discharge) depends on many things at once: their age, how sick they are on arrival (the *severity score*), how many other long-term conditions they have, whether they came in as an emergency. Here stays are measured on a *log scale* (the *log stay*), where equal steps mean "times as long" rather than "days longer". *Multiple linear regression* writes the log stay as a starting value plus one weight for each feature, all fitted together so that the misses between predicted and actual log stays, each squared and then added over every patient, are as small as possible. Each weight, a *coefficient*, answers one question: between two patients who match on every other feature in the model and differ by one unit on this one, how different are their log stays? To read it as a multiplier on the stay itself, undo the log by taking the exponential of the coefficient: a coefficient of zero gives ×1, no difference; a positive one, a longer stay; a negative one, a shorter stay.
+
+How can the method pull features apart when every patient differs on all of them at once? For severity, it first predicts each patient's severity from their other features and keeps what is *left over*: the part of their severity the other features could not predict. Severity's coefficient is the *slope* of the log stay against that leftover (how much the log stay rises per point of leftover), and nothing else.
+
+*Multicollinearity* is when that leftover is tiny, because a feature can be predicted almost exactly from the others. Picture two nurses who always work the same shifts: if the ward runs better on their shifts, the rota cannot tell you which nurse to thank; it can only credit the pair. Here the pair is severity and an *acuity score* the ward adds up from severity, rounded to the nearest whole point, and the number of conditions. With the score in the model, severity's leftover is made only of the fractions of a point the rounding threw away. The *variance inflation factor* (VIF) is a feature's full spread divided by its leftover spread: one when the other features predict none of it, large when only a sliver is left to learn from.
+
+A coefficient learned from a sliver is unsteady. Its *standard error*, the typical distance between the coefficient from one set of records and its average over many sets, grows by the square root of the VIF, other things equal, and so does its *confidence interval*, a range built so that, when the model's assumptions hold, 95 in 100 such ranges over many sets of records would hold the true value. The *bootstrap* shows the unsteadiness directly: make a new set of records of the same size by picking patients at random from the ones you have, putting each back after picking, so some appear twice and some not at all; fit again (a *refit*); repeat a thousand times. When severity and the score trade weight from refit to refit while their sum holds still, the records know how much the pair goes with the stay, not how to split it between them.
+
+> 📈 *Severity: SD {w0[*
+
+<sub>P2 · explain · `04_regression/02_multiple_linear/01_multiple_linear_regression_multicollinearity.ipynb`</sub>

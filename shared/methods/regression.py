@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 __all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "leverage", "ols_intervals", "cooks_distance",
-           "ridge_fit", "soft_threshold", "lasso_cd", "vif"]
+           "ridge_fit", "soft_threshold", "lasso_cd", "vif", "ols_coef", "ols_bootstrap"]
 
 
 def _X(X) -> np.ndarray:
@@ -225,3 +225,57 @@ def vif(X) -> np.ndarray:
         fit = predict(rest, ols_fit(rest, X[:, j]))
         out.append(1 / (1 - r_squared(X[:, j], fit)))
     return np.array(out)
+
+
+def ols_coef(X, y, level: float = 0.95) -> dict:
+    """Least-squares coefficients with their standard errors and confidence intervals.
+
+    🗣️ Plain: each coefficient is how much the outcome differs between two patients who differ by one unit on that
+    column and agree on every other column in the model. Its interval is a range built so that, over many sets of
+    records, 95 in 100 such ranges would hold the true value, if the model's assumptions hold. When a column is mostly
+    predictable from the others, few patients differ on it alone, and its interval is wide.
+    💻 Developer: A = [1 | X]; β̂ = solve(AᵀA, Aᵀy); σ̂² = Σe²/(n − p), p = d + 1; cov = σ̂²(AᵀA)⁻¹; se = √diag(cov);
+    limits β̂ ± t·se, t = T⁻¹_{n−p}((1 + level)/2) (scipy.special.stdtrit). Returns {"beta", "se", "ci_lo", "ci_hi",
+    "cov", "sigma", "df", "t"}; O(n·p² + p³) time, O(n·p + p²) memory.
+    🔬 Technical: under y = Aβ + ε, ε ~ N(0, σ²I) given A, (β̂ⱼ − βⱼ)/seⱼ ~ t_{n−p}. For every slope j,
+    [(AᵀA)⁻¹]ⱼⱼ = VIFⱼ / Σᵢ(xᵢⱼ − x̄ⱼ)², so seⱼ = σ̂·√VIFⱼ / √Σᵢ(xᵢⱼ − x̄ⱼ)².
+
+    Hand-derived: X = [0, 1, 2, 3], y = [1, 3, 2, 4]: β̂ = [1.3, 0.8], σ̂² = 0.9, AᵀA = [[4, 6], [6, 14]],
+    (AᵀA)⁻¹ = [[0.7, −0.3], [−0.3, 0.2]], se = [√0.63, √0.18] = [0.79372539, 0.42426407], t(2) = 4.30265273, slope
+    interval 0.8 ± 1.82546 = (−1.02546, 2.62546).
+    """
+    from scipy.special import stdtrit
+    A, y = add_intercept(X), np.asarray(y, float)
+    inv = np.linalg.inv(A.T @ A)
+    beta = inv @ A.T @ y
+    df = len(y) - A.shape[1]
+    sigma = float(np.sqrt(((y - A @ beta) ** 2).sum() / df))
+    cov = sigma ** 2 * inv
+    se, t = np.sqrt(np.diag(cov)), float(stdtrit(df, (1 + level) / 2))
+    return {"beta": beta, "se": se, "ci_lo": beta - t * se, "ci_hi": beta + t * se, "cov": cov, "sigma": sigma,
+            "df": df, "t": t}
+
+
+def ols_bootstrap(X, y, n_boot: int = 1000, seed: int = 42) -> np.ndarray:
+    """Least-squares coefficients refitted on patients resampled with replacement (the pairs bootstrap).
+
+    🗣️ Plain: make up a new set of records the same size from the patients you have, picking at random and putting
+    each back, so some patients appear twice and some not at all; refit; repeat. How far a coefficient moves from one
+    refit to the next stands in for how far it would move from one set of records to the next.
+    💻 Developer: rng = default_rng(seed); for b in range(n_boot): i = rng.integers(0, n, n); B[b] = ols_fit(X[i], y[i]).
+    Returns an (n_boot, d + 1) array, intercept first. O(n_boot·(n·d² + d³)) time, O(n_boot·d + n·d) memory. Raises
+    LinAlgError if a resample's columns are exactly collinear.
+    🔬 Technical: rows (xᵢ, yᵢ) are drawn i.i.d. from their empirical distribution (Freedman 1981), so the method does
+    not assume constant error variance; the SD of column j of B estimates the sampling SD of β̂ⱼ, and B's covariance
+    estimates Cov(β̂).
+
+    Hand-derived: X = [0, 1, …, 9], y = 1 + 2x exactly: every resample with two or more distinct x fits [1, 2], so with
+    seed 42 every row is [1, 2] to within 1e-9.
+    """
+    X, y = _X(X), np.asarray(y, float)
+    rng, n = np.random.default_rng(seed), len(y)
+    out = np.empty((n_boot, X.shape[1] + 1))
+    for b in range(n_boot):
+        i = rng.integers(0, n, n)
+        out[b] = ols_fit(X[i], y[i])
+    return out

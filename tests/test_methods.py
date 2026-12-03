@@ -603,6 +603,23 @@ def test_regression_vif():
     assert rg.vif(np.column_stack([[1, 2, 3, 4], [1, -1, -1, 1]])) == approx([1, 1])
 
 
+def test_regression_ols_coef():
+    r = rg.ols_coef([0, 1, 2, 3], [1, 3, 2, 4])
+    assert r["beta"] == approx([1.3, 0.8]) and (r["sigma"] ** 2, r["df"], r["t"]) == (approx(0.9), 2, approx(4.30265273))
+    assert r["se"] == approx([0.79372539, 0.42426407]) and r["cov"] == approx(0.9 * np.array([[0.7, -0.3], [-0.3, 0.2]]))
+    assert [r["ci_lo"][1], r["ci_hi"][1]] == approx([-1.02546, 2.62546], abs=1e-5)
+    X = np.random.default_rng(0).normal(size=(50, 3)) @ np.array([[1, 0.9, 0], [0, 0.4, 0], [0, 0, 1]])
+    y = X @ [1, -1, 0.5] + np.random.default_rng(1).normal(size=50)
+    r = rg.ols_coef(X, y)   # se_j = sigma * sqrt(VIF_j / S_jj)
+    assert r["se"][1:] == approx(r["sigma"] * np.sqrt(rg.vif(X) / ((X - X.mean(0)) ** 2).sum(0)))
+
+
+def test_regression_ols_bootstrap():
+    x = np.arange(10.0)
+    B = rg.ols_bootstrap(x, 1 + 2 * x, n_boot=200, seed=42)
+    assert B.shape == (200, 2) and np.abs(B - [1, 2]).max() < 1e-9
+
+
 # ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
 def test_classification_sigmoid():
     assert cl.sigmoid(0) == 0.5 and cl.sigmoid(LN3) == approx(0.75)

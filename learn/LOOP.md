@@ -1,3 +1,4 @@
 2026-11-30T22:47:19Z — action 1: learn/HALT exists; printed it and stopped — result: halted, nothing built (HALT names 00.01.03 and 00.01.01, both BLOCKED, skeptic REVISE) — tokens: 0 (no builder or skeptic run)
 2026-12-02T18:50:57Z — /build-next 20, before notebook 11 of 20: usage window 98% (above 85%); waiting until it resets at 19:40 Europe/London, then continuing — result: paused, 10 attempted (9 BUILT, 1 BLOCKED), pushed to 0051c3b — tokens: 0 (no builder or skeptic run)
 2026-12-02T19:44:10Z — /build-next 20: usage window reset (0%, next reset 00:40 Europe/London); resuming with notebook 11 of 20 — tokens: 0
+2026-12-03T13:27:41Z — /build-next (no count; run until the battery gives out, push each): battery 9% after 03.04.01; continuing into the next notebook, which may be cut off unpowered and would be left uncommitted — result so far: 4 BUILT (03.01.01–03.04.01), each pushed — tokens: see ledger rows

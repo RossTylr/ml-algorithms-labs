@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 31 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 32 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -285,3 +285,13 @@ Think of a triage nurse matching a new arrival to the earlier patients they most
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `03_data_engineering/03_scaling/01_standardisation_normalisation_robust_scaling.ipynb`</sub>
+
+### Encoding Strategies
+
+A model, here a formula that turns a patient's details into a risk of a long stay, can only do arithmetic, but the admission record answers some questions in words: which department, which GP practice, what kind of admission. *Encoding* is the rule a ward clerk would follow to copy each word onto a spreadsheet that only takes numbers, and the rule decides what the model can learn from the word. *One-hot* encoding gives each department its own yes/no column, a row of tick-boxes with at most one ticked; one department, the *reference*, gets no box, so its patients tick none, and every other department is compared with it. *Integer codes* number the departments alphabetically (cardiology 0, general medicine 1, orthopaedics 2, and so on); the numbers suggest an order and spacing that departments do not have. *Frequency* encoding writes down how common the patient's department is among past patients, so two departments of the same size get the same number. *Target* encoding writes down the share of past patients from the same department or practice who stayed long (7 days or more): one column, however many practices there are. A practice with few patients can have its share pulled towards the hospital-wide share, as if a few average patients (*m*) were added to it.
+
+Target encoding has a trap called *leakage*. The *training patients* are those a model learns from; *test patients*, here 20,000 others made up by the same program, are held back and only ever scored, to check the model on patients it has not seen. If a training patient's practice share is worked out from the training patients themselves (*in-sample*), the patient's own stay is part of their own number, like marking an exam with the answers in view: the model looks better on its training patients than it will on new ones. Leaving out only the patient's own stay (*leave-one-out*) removes it from their number, but within a practice the patients who stayed long then get a slightly lower number than those who did not, and a model that can tell the practices apart, or split on very fine differences, can partly read that back. Splitting the training patients into five groups and giving each group shares worked out from the other four (*out-of-fold*) keeps every patient's own stay out of their number. A *linear* model (here logistic regression, which turns the sum into a risk between 0 and 1) multiplies each number by a weight and adds them up, so it reads a code as a straight-line scale. A *tree* model (here boosted trees: many small trees, each correcting the last) asks yes/no questions such as "is the code above this value?", so two questions can pick out one code from the middle of the list.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `03_data_engineering/04_encoding/01_encoding_strategies.ipynb`</sub>

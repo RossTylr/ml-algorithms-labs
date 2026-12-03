@@ -2073,3 +2073,80 @@ def test_scaling_oof_scores():
     assert sg.oof_scores(_FirstColumn, X, y, folds, leaky=True) == approx(np.array([-4, -2, 0, 6]) / math.sqrt(14))
     with pytest.raises(ValueError):
         sg.oof_scores(_FirstColumn, X, y, folds[:1])
+
+
+# ── encoding ────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import encoding as enc  # noqa: E402
+
+
+def test_encoding_levels():
+    assert enc.levels(["b", "a", "c", "a"]) == ["a", "b", "c"]
+    assert enc.levels([3, 1, 3]) == ["1", "3"]
+
+
+def test_encoding_one_hot():
+    assert enc.one_hot(["a", "b", "a", "c"]).tolist() == [[0, 0], [1, 0], [0, 0], [0, 1]]
+    assert enc.one_hot(["a", "b", "a", "c"], drop_first=False).tolist() == [[1, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1]]
+    assert enc.one_hot(["z"], ["a", "b"]).tolist() == [[0]]
+
+
+def test_encoding_ordinal_codes():
+    assert enc.ordinal_codes(["b", "a", "c"]).tolist() == [1, 0, 2]
+    assert enc.ordinal_codes(["c", "q"], ["a", "b", "c"]).tolist() == [2, -1]
+
+
+def test_encoding_frequency_encode():
+    assert enc.frequency_encode(["a", "b", "a", "c"]) == approx([0.5, 0.25, 0.5, 0.25])
+    assert enc.frequency_encode(["a", "b", "a", "c"], ["c", "z"]) == approx([0.25, 0])
+
+
+def test_encoding_target_map():
+    x, y = ["a", "a", "b", "b", "b", "c"], [1, 0, 1, 1, 0, 1]
+    mp, p = enc.target_map(x, y)
+    assert p == approx(4 / 6) and mp == approx({"a": 0.5, "b": 4 / 6, "c": 1.0})
+    mp, _ = enc.target_map(x, y, m=2)
+    assert mp == approx({"a": 0.5833333, "b": 0.6666667, "c": 0.7777778}, rel=1e-6)
+
+
+def test_encoding_target_encode():
+    x, y = ["a", "a", "b", "b", "b", "c"], [1, 0, 1, 1, 0, 1]
+    assert enc.target_encode(x, y) == approx([0.5, 0.5, 4 / 6, 4 / 6, 4 / 6, 1])
+    assert enc.target_encode(x, y, ["c", "z"]) == approx([1, 4 / 6])
+    r = np.random.default_rng(0)                                                    # a level with no effect, in-sample
+    X, Y = r.integers(0, 400, 5000), r.binomial(1, 0.45, 5000)
+    assert np.corrcoef(enc.target_encode(X, Y), Y)[0, 1] > 0.2                       # ≈ √(399/5000) = 0.28: the leak
+    assert abs(np.corrcoef(enc.oof_target_encode(X, Y, ev.kfold_indices(5000, 5, seed=0)), Y)[0, 1]) < 0.05
+
+
+def test_encoding_loo_target_encode():
+    assert enc.loo_target_encode(["a", "a", "b", "b", "b", "c"], [1, 0, 1, 1, 0, 1]) == approx([0, 1, 0.5, 0.5, 1, 0.6])
+
+
+def test_encoding_oof_target_encode():
+    folds = [(np.array([0, 2]), np.array([1, 3])), (np.array([1, 3]), np.array([0, 2]))]
+    assert enc.oof_target_encode(["a", "a", "b", "b"], [1, 0, 1, 1], folds) == approx([0, 1, 1, 1])
+    with pytest.raises(ValueError):
+        enc.oof_target_encode(["a", "a", "b", "b"], [1, 0, 1, 1], folds[:1])
+
+
+def test_encoding_encode_table():
+    fit = {"d": np.array(["a", "a", "b", "b"]), "g": np.array(["x", "y", "x", "y"])}
+    folds = [(np.array([0, 2]), np.array([1, 3])), (np.array([1, 3]), np.array([0, 2]))]
+    A = enc.encode_table({"d": "onehot", "g": "target"}, fit, [1, 0, 1, 1], folds=folds)
+    assert A.tolist() == [[0, 0.5], [0, 1], [1, 0.5], [1, 1]]
+    B = enc.encode_table({"d": "onehot", "g": "target"}, fit, [1, 0, 1, 1], {"d": np.array(["b", "c"]), "g": np.array(["x", "z"])})
+    assert B == approx(np.array([[1, 1], [0, 0.75]]))
+    assert enc.encode_table({"d": "target-insample"}, fit, [1, 0, 1, 1])[:, 0] == approx([0.5, 0.5, 1, 1])
+    assert enc.encode_table({"d": "code", "g": "frequency"}, fit, [1, 0, 1, 1]).tolist() == [[0, 0.5], [0, 0.5], [1, 0.5], [1, 0.5]]
+    with pytest.raises(ValueError):
+        enc.encode_table({"d": "target"}, fit, [1, 0, 1, 1])
+    with pytest.raises(ValueError):
+        enc.encode_table({"d": "hash"}, fit, [1, 0, 1, 1])
+
+
+def test_encoding_level_uplift():
+    import pandas as pd
+    T = pd.DataFrame({"d": ["a", "b", "c"], "z": [1.0, 2.0, 3.0]})
+    risk = lambda t: 0.2 + 0.1 * (t["d"] == "b").to_numpy()                       # noqa: E731
+    assert enc.level_uplift(risk, T, "d", "b") == approx(0.1)
+    assert enc.level_uplift(risk, T, "d", "a") == approx(-0.05)

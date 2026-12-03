@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 30 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 31 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -277,3 +277,11 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Age×severity: the age gap grew {gap.iloc[0]:.2f}→{gap.iloc[4]:.2f} days, its ratio stayed ×{rat.min():.2f}–{rat.max():.2f}; the product helped only in days*
 
 <sub>P2 · decide · `03_data_engineering/02_feature_engineering/01_feature_engineering_transforms_interactions.ipynb`</sub>
+
+### Standardisation, Normalisation & Robust Scaling
+
+Think of a triage nurse matching a new arrival to the earlier patients they most resemble, by adding up how far apart two patients are on each measurement. If age is written in days, a single year's gap counts in the hundreds while a large difference in a blood marker counts as one or two, so the sum is really an age comparison and the marker is never heard. Scaling rewrites every measurement on a shared ruler before the adding-up. *Standardisation* gives each value as a number of standard deviations from the average; a standard deviation (SD) is the typical distance of a patient from the average. *Min-max normalisation* gives where the value sits between the lowest and the highest seen, from 0 to 1. *Robust scaling* gives a number of interquartile ranges from the middle patient (the median); the interquartile range (IQR) is the width of the middle half of patients, so a handful of wild values cannot stretch it. The ruler is set from the *training patients*, those the model learns from, then used unchanged for every new patient. To check a model, some patients are held back from learning and scored as if they were new; here *test patients* means these held-back patients, not people who had a screening test. Setting the ruler from the test patients as well is *leakage*: something of the very patients used for the check seeps into the model, so the check no longer measures how the model does on patients it has never seen, and may look better (or worse) than it should. A model that asks one yes/no question at a time about one measurement ("is this marker above a cut-off?"), such as a random forest, gives the same answers on any of these rulers.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `03_data_engineering/03_scaling/01_standardisation_normalisation_robust_scaling.ipynb`</sub>

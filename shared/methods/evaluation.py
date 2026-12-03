@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 
-__all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "auc_trapezoid", "auc_rank", "mcc",
+__all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "mcc",
            "cohens_kappa", "brier_score", "kfold_indices"]
 
 
@@ -71,6 +71,24 @@ def roc_points(y_true, score) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     tpr = np.array([(s[y] >= t).mean() for t in thr])
     fpr = np.array([(s[~y] >= t).mean() for t in thr])
     return fpr, tpr, thr
+
+
+def sensitivity_at_specificity(y_true, score, specificity: float = 0.9) -> float:
+    """The largest sensitivity any threshold on the score reaches while keeping specificity at or above a floor.
+
+    🗣️ Plain: decide first how many well patients may be wrongly flagged (at most 1 in 10 for a specificity of 0.90),
+    set the cut-off as low as that allows, and count the share of ill patients it catches.
+    💻 Developer: fpr, tpr = roc_points(y, score)[:2]; max(tpr[fpr ≤ 1 − specificity]); O(n·T) for T distinct scores,
+    as roc_points.
+    🔬 Technical: sup{TPR(t) : FPR(t) ≤ 1 − s}, one point of the ROC curve; thresholds are taken at observed scores,
+    with no interpolation, so a score with heavy ties can fall short of the floor's exact value. Invariant to any
+    strictly increasing transform of the score.
+
+    Hand-derived: y = [0, 0, 1, 1], score = [0.1, 0.4, 0.35, 0.8]: fpr [0, 0, 0.5, 0.5, 1], tpr [0, 0.5, 0.5, 1, 1];
+    specificity 0.9 allows fpr 0 → 0.5; specificity 0.5 allows fpr 0.5 → 1.
+    """
+    fpr, tpr, _ = roc_points(y_true, score)
+    return float(tpr[fpr <= 1 - specificity + 1e-12].max())
 
 
 def auc_trapezoid(fpr, tpr) -> float:

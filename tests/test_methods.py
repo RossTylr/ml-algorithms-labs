@@ -707,6 +707,12 @@ def test_evaluation_roc_points():
     assert fpr.tolist() == [0, 0, 0.5, 0.5, 1] and tpr.tolist() == [0, 0.5, 0.5, 1, 1]
 
 
+def test_evaluation_sensitivity_at_specificity():
+    y, s = [0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8]
+    assert ev.sensitivity_at_specificity(y, s, 0.9) == 0.5 and ev.sensitivity_at_specificity(y, s, 0.5) == 1
+    assert ev.sensitivity_at_specificity(y, np.exp(s), 0.9) == 0.5
+
+
 def test_evaluation_auc_trapezoid():
     assert ev.auc_trapezoid(*ev.roc_points([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8])[:2]) == approx(0.75)
 
@@ -2011,3 +2017,59 @@ def test_features_smearing_factor():
     assert fe.smearing_factor([0, math.log(3)]) == approx(2)
     e = np.random.default_rng(1).normal(0, 0.45, 200000)
     assert fe.smearing_factor(e) == approx(math.exp(0.45 ** 2 / 2), rel=2e-3)
+
+
+# ── scaling ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import scaling as sg  # noqa: E402
+
+
+class _FirstColumn:
+    """A stand-in model whose score for a patient is its first (scaled) column."""
+    def fit(self, X, y):
+        return self
+
+    def decision_function(self, X):
+        return np.asarray(X, float)[:, 0]
+
+
+def test_scaling_fit_scaler():
+    X = [1.0, 2.0, 3.0, 10.0]
+    c, s = sg.fit_scaler(X, "standard")
+    assert c.tolist() == [4] and s == approx([math.sqrt(12.5)])
+    assert [v.tolist() for v in sg.fit_scaler(X, "minmax")] == [[1], [9]]
+    c, s = sg.fit_scaler(X, "robust")
+    assert c == approx([2.5]) and s == approx([3.0])
+    assert sg.fit_scaler([[5.0], [5.0]], "standard")[1].tolist() == [1]
+    with pytest.raises(ValueError):
+        sg.fit_scaler(X, "zscore")
+    Z = np.random.default_rng(0).normal(size=(50, 3))                          # location-scale equivariance
+    for kind in sg.KINDS:
+        assert sg.transform(Z * 7 + 3, *sg.fit_scaler(Z * 7 + 3, kind)) == approx(sg.transform(Z, *sg.fit_scaler(Z, kind)))
+
+
+def test_scaling_transform():
+    assert sg.transform([[10.0]], [4.0], [3.0]).tolist() == [[2]]
+    assert sg.transform([[1.0, 10.0]], [1.0, 0.0], [1.0, 5.0]).tolist() == [[0, 2]]
+
+
+def test_scaling_neighbour_share():
+    A, q = [[0.0, 0.0], [3.0, 0.0], [0.0, 1.0]], [[1.0, 0.0]]
+    assert sg.neighbour_share(A, q, 1) == approx([1, 0])
+    assert sg.neighbour_share(A, q, 2) == approx([2 / 3, 1 / 3])
+    R = np.random.default_rng(1).normal(size=(300, 2)) * [10, 1]               # all neighbours: the variance share
+    assert sg.neighbour_share(R, R, 300, chunk=64) == approx(R.var(0) / R.var(0).sum(), rel=1e-9)
+
+
+def test_scaling_fit_and_score():
+    assert sg.fit_and_score(_FirstColumn, [[0.0], [2.0]], [0, 1], [[4.0]]) == approx([3])
+    assert sg.fit_and_score(_FirstColumn, [[0.0], [2.0]], [0, 1], [[4.0]], "minmax") == approx([2])
+    assert sg.fit_and_score(_FirstColumn, [[0.0], [2.0]], [0, 1], [[4.0]], None) == approx([4])
+
+
+def test_scaling_oof_scores():
+    X, y = [0.0, 2.0, 4.0, 10.0], [0, 0, 1, 1]
+    folds = [(np.array([0, 1]), np.array([2, 3])), (np.array([2, 3]), np.array([0, 1]))]
+    assert sg.oof_scores(_FirstColumn, X, y, folds) == approx([-7 / 3, -5 / 3, 3, 9])
+    assert sg.oof_scores(_FirstColumn, X, y, folds, leaky=True) == approx(np.array([-4, -2, 0, 6]) / math.sqrt(14))
+    with pytest.raises(ValueError):
+        sg.oof_scores(_FirstColumn, X, y, folds[:1])

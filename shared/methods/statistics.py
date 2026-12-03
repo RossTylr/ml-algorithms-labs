@@ -11,7 +11,9 @@ __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bo
            "quantile", "iqr", "mad", "trimmed_mean", "skewness", "excess_kurtosis", "describe", "welch_test",
            "mann_whitney", "sample_means", "clt_moments", "berry_esseen", "clt_interval", "median_se",
            "two_proportion_test", "power_two_proportions", "n_two_proportions", "design_effect",
-           "bootstrap_distribution", "permutation_distribution", "jackknife", "lognormal_median_interval"]
+           "bootstrap_distribution", "permutation_distribution", "jackknife", "lognormal_median_interval",
+           "poisson_loglik", "mle_poisson", "newton_mle", "logistic_overlap", "logistic_newton", "logistic_risk_interval",
+           "best_gaussian", "gaussian_mixture"]
 
 
 def mean(x) -> float:
@@ -821,3 +823,209 @@ def lognormal_median_interval(x, y=None, level: float = 0.95) -> dict:
         est, se = est - my, math.sqrt(se ** 2 + sy ** 2)
     z = float(ndtri((1 + level) / 2))
     return {"est": est, "se": se, "lo": est - z * se, "hi": est + z * se}
+
+
+# ── maximum likelihood in practice: formula, Newton, curvature, wrong family (02.08.01) ──────────────────────────────
+def poisson_loglik(lam, counts):
+    """Poisson log-likelihood of a rate, given counts: how well each guessed rate explains the counts seen.
+
+    🗣️ Plain: guess an average number of cases per session; this scores how likely that guess makes the counts the
+    clinic actually saw. The guess with the highest score is the maximum-likelihood rate. Scores are on a log scale, so
+    they are negative and only differences between guesses matter.
+    💻 Developer: S·ln λ − m·λ − Σ ln kⱼ!, S = Σkⱼ, m = len(counts); vectorised over λ; O(m + len(λ)). Returns nan for
+    λ < 0 (no such rate) and −inf at λ = 0 when S > 0.
+    🔬 Technical: ℓ(λ) = Σⱼ [kⱼ ln λ − λ − ln kⱼ!] for kⱼ i.i.d. Poisson(λ); strictly concave on λ > 0 when S > 0,
+    with score U(λ) = S/λ − m and observed information J(λ) = S/λ².
+
+    Hand-derived: poisson_loglik(2, [1, 3]) = 4 ln 2 − 4 − ln 6 = −3.01917075.
+    """
+    from scipy.special import gammaln
+    k = np.asarray(counts, float)
+    lam = np.asarray(lam, float)
+    S, m = k.sum(), len(k)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = np.where(lam < 0, np.nan, S * np.log(np.where(lam < 0, 1.0, lam)) - m * lam) - gammaln(k + 1).sum()
+    out = np.where((lam == 0) & (S == 0), -gammaln(k + 1).sum(), out)
+    return out if out.ndim else float(out)
+
+
+def mle_poisson(counts) -> dict:
+    """Maximum-likelihood rate of a Poisson count, and its standard error, by formula.
+
+    🗣️ Plain: the best single guess of the average number of cases per session is simply the average seen. Its
+    standard error says how far that guess would typically move between clinics of the same size, if the counts really
+    follow the Poisson shape (independent arrivals at one steady rate).
+    💻 Developer: λ̂ = mean(counts); se = √(λ̂/m); returns {"lam", "se", "m"}; O(m).
+    🔬 Technical: U(λ̂) = 0 gives λ̂ = S/m; J(λ̂) = S/λ̂² = m/λ̂, so se = J(λ̂)^(−1/2) = √(λ̂/m). The se is model-based:
+    if the counts follow another law with mean λ, λ̂ still estimates λ but Var λ̂ = Var(K)/m.
+
+    Hand-derived: mle_poisson([1, 3]) = {lam 2, se 1, m 2}; mle_poisson([2, 4, 6]): lam 4, se √(4/3) = 1.15470054.
+    """
+    k = np.asarray(counts, float)
+    lam = float(k.mean())
+    return {"lam": lam, "se": math.sqrt(lam / len(k)), "m": len(k)}
+
+
+def newton_mle(loglik, theta0: float, h: float = 1e-4, tol: float = 1e-10, max_iter: int = 100) -> dict:
+    """Maximum-likelihood estimate of one parameter found numerically: Newton's method on the log-likelihood, its slope
+    and bend taken by finite differences, so no formula is needed.
+
+    🗣️ Plain: when there is no formula for the top of the likelihood hill, stand somewhere, feel how steep the ground is
+    and how it bends, and jump to where the top would be if the hill were a perfect dome. Repeat until the jumps are
+    tiny. How sharply the top bends gives the standard error: a sharp peak means a sure estimate.
+    💻 Developer: repeat: g = (ℓ(θ+h) − ℓ(θ−h))/2h; c = (ℓ(θ+h) − 2ℓ(θ) + ℓ(θ−h))/h²; θ ← θ − g/c; stop when
+    |g/c| < tol·(1 + |θ|) (converged) or at max_iter, or with converged False as soon as ℓ is not finite or c ≥ 0.
+    Returns {"theta", "se" = 1/√(−c), "n_iter", "converged", "path"}; 3 calls to ℓ per step, O(max_iter) memory.
+    🔬 Technical: θₜ₊₁ = θₜ + U(θₜ)/J(θₜ), U and J replaced by central differences with error O(h²). Convergence is
+    locally quadratic when J(θ̂) > 0 and ℓ is three times differentiable; there is no global guarantee, and from a poor
+    start an iterate can leave the parameter space. se = J(θ̂)^(−1/2), the model-based standard error.
+
+    Hand-derived: ℓ(θ) = −(θ − 3)²: from θ₀ = 0, g = 6, c = −2, θ₁ = 3 (to rounding in c), after which the steps are
+    rounding-sized; se = 1/√2 = 0.70710678.
+    """
+    theta, path, c = float(theta0), [float(theta0)], float("nan")
+    for _ in range(max_iter):
+        lo, mid, hi = loglik(theta - h), loglik(theta), loglik(theta + h)
+        if not np.isfinite([lo, mid, hi]).all():
+            return {"theta": theta, "se": float("nan"), "n_iter": len(path) - 1, "converged": False, "path": path}
+        g, c = (hi - lo) / (2 * h), (hi - 2 * mid + lo) / h ** 2
+        if not c < 0:
+            return {"theta": theta, "se": float("nan"), "n_iter": len(path) - 1, "converged": False, "path": path}
+        step = -g / c
+        theta += step
+        path.append(theta)
+        if abs(step) < tol * (1 + abs(theta)):
+            return {"theta": theta, "se": 1 / math.sqrt(-c), "n_iter": len(path) - 1, "converged": True, "path": path}
+    return {"theta": theta, "se": 1 / math.sqrt(-c), "n_iter": len(path) - 1, "converged": False, "path": path}
+
+
+def logistic_overlap(x, y) -> bool:
+    """Whether a one-marker logistic risk score has a finite maximum-likelihood fit: both groups present and their
+    readings overlapping.
+
+    🗣️ Plain: if every patient with the disease reads higher than every patient without it, or no patient has the
+    disease at all, the likelihood keeps rising as the score gets steeper, so there is no best score and the fit heads
+    for "certain" for every patient. A finite fit needs the two groups' readings to overlap.
+    💻 Developer: x1, x0 = x[y == 1], x[y == 0]; both non-empty and x1.min() < x0.max() and x0.min() < x1.max(); O(n).
+    🔬 Technical: with aᵢ = (1, xᵢ) the data are completely or quasi-completely separated iff some β ≠ 0 has aᵢᵀβ ≥ 0
+    for every yᵢ = 1 and ≤ 0 for every yᵢ = 0; with one marker that is a class empty, min x₁ ≥ max x₀, or
+    max x₁ ≤ min x₀. Otherwise the maximum-likelihood estimate is finite and unique (Albert and Anderson 1984).
+
+    Hand-derived: logistic_overlap([0, 1, 2, 3], [0, 0, 1, 1]) = False (both cases above both non-cases);
+    logistic_overlap([0, 2, 1, 3], [0, 0, 1, 1]) = True (the case at 1 reads below the non-case at 2);
+    logistic_overlap([0, 1], [0, 0]) = False (no case).
+    """
+    x, y = np.asarray(x, float), np.asarray(y)
+    x1, x0 = x[y == 1], x[y == 0]
+    return bool(len(x1) and len(x0) and x1.min() < x0.max() and x0.min() < x1.max())
+
+
+def logistic_newton(X, y, tol: float = 1e-10, max_iter: int = 100) -> dict:
+    """Logistic risk score fitted by maximum likelihood with Newton's method (iteratively reweighted least squares), with
+    standard errors from the curvature of the log-likelihood at its peak.
+
+    🗣️ Plain: the risk score turns a marker reading into a chance of disease. Its two weights are the values under
+    which the patients' actual outcomes were most likely; there is no formula for them, so the computer climbs to them
+    in a few Newton jumps. How sharply the likelihood bends at the top says how sure each weight, and each patient's
+    predicted risk, is.
+    💻 Developer: A = [1 | X]; β = 0; repeat: p = σ(Aβ); g = Aᵀ(y − p); H = Aᵀ diag(p(1 − p)) A; step = H⁻¹g; β += step
+    until max|step| < tol (converged) or max_iter; converged False also if H is singular or β is not finite (separated
+    data: β grows without limit). Returns {"beta", "cov" = H⁻¹, "se", "n_iter", "converged", "loglik"}; O(n·d²) per step.
+    🔬 Technical: ℓ(β) = Σ yᵢaᵢᵀβ − ln(1 + e^{aᵢᵀβ}); U = Aᵀ(y − p), J = AᵀWA, W = diag(p(1 − p)). ℓ is concave, so a
+    finite maximiser is unique when it exists, and it exists iff the classes are not separated (Albert and Anderson
+    1984). cov = J(β̂)⁻¹; se = √diag(cov), model-based.
+
+    Hand-derived: x = [0,0,0,0,1,1,1,1], y = [0,0,0,1,0,1,1,1]: β̂ = [−ln 3, 2 ln 3]; every W = 3/16, so
+    J = [[1.5, 0.75], [0.75, 0.75]], J⁻¹ = [[4/3, −4/3], [−4/3, 8/3]], se = [1.15470054, 1.63299316].
+    """
+    from .classification import sigmoid
+    X = np.asarray(X, float)
+    A = np.column_stack([np.ones(len(X)), X])
+    y = np.asarray(y, float)
+    beta, H, ok, it = np.zeros(A.shape[1]), None, False, 0
+    for it in range(1, max_iter + 1):
+        p = sigmoid(A @ beta)
+        H = A.T @ (A * (p * (1 - p))[:, None])
+        try:
+            step = np.linalg.solve(H, A.T @ (y - p))
+        except np.linalg.LinAlgError:
+            break
+        if not np.isfinite(step).all():
+            break
+        beta = beta + step
+        if np.abs(step).max() < tol:
+            ok = True
+            break
+    p = sigmoid(A @ beta)
+    H = A.T @ (A * (p * (1 - p))[:, None])
+    with np.errstate(all="ignore"):
+        try:
+            cov = np.linalg.inv(H)
+        except np.linalg.LinAlgError:
+            cov = np.full(H.shape, np.nan)
+        ll = float(np.sum(y * (A @ beta) - np.logaddexp(0, A @ beta)))
+    return {"beta": beta, "cov": cov, "se": np.sqrt(np.abs(np.diag(cov))), "n_iter": it, "converged": ok, "loglik": ll}
+
+
+def logistic_risk_interval(x0, beta, cov, level: float = 0.95):
+    """A one-marker risk score's predicted chance of disease at a reading x0, with its interval from the fit's curvature.
+
+    🗣️ Plain: the score's chance of disease for one patient, and a range for that chance reflecting how sure the fit
+    is. The range is built on the log-odds scale and then turned into chances, so it never leaves 0 to 1.
+    💻 Developer: a = [1, x0]; η = a·β; s = √(aᵀ cov a); z = Φ⁻¹((1 + level)/2); returns (σ(η), σ(η − z·s), σ(η + z·s));
+    vectorised over x0; O(len(x0)).
+    🔬 Technical: delta method on the linear predictor: Var(aᵀβ̂) ≈ aᵀJ(β̂)⁻¹a; the interval for p = σ(η) is
+    σ(η̂ ± z·se(η̂)), the image under the monotone σ of a Wald interval for η.
+
+    Hand-derived: beta = [−ln 3, 2 ln 3], cov = [[4/3, −4/3], [−4/3, 8/3]]: at x0 = 1, η = ln 3, s² = 4/3 − 8/3 + 8/3 =
+    4/3, risk 0.75, interval (σ(ln 3 − 1.959964·1.15470054), σ(ln 3 + 1.959964·1.15470054)) = (0.23783984, 0.96648860).
+    """
+    from scipy.special import ndtri
+
+    from .classification import sigmoid
+    x0 = np.asarray(x0, float)
+    beta, cov = np.asarray(beta, float), np.asarray(cov, float)
+    eta = beta[0] + beta[1] * x0
+    s = np.sqrt(cov[0, 0] + 2 * x0 * cov[0, 1] + x0 ** 2 * cov[1, 1])
+    z = float(ndtri((1 + level) / 2))
+    return sigmoid(eta), sigmoid(eta - z * s), sigmoid(eta + z * s)
+
+
+def best_gaussian(weights, means, sds) -> tuple[float, float]:
+    """The Normal curve that maximum likelihood settles on when the data are really a mixture of Normal curves: the
+    one with the mixture's own mean and SD.
+
+    🗣️ Plain: fit one bell curve to a population that is really two groups, most well and a few ill with higher
+    readings, and with enough patients it lands on the bell curve with the population's average and spread. It is the
+    closest bell curve, not a true one, and its tails are where it goes wrong.
+    💻 Developer: m = Σwⱼμⱼ; v = Σwⱼ(σⱼ² + μⱼ²) − m²; returns (m, √v); O(k).
+    🔬 Technical: for any density g with finite variance, argmin over (μ, σ) of KL(g ‖ N(μ, σ²)) is (E_g X, SD_g X),
+    since E_g[−ln φ_{μ,σ}(X)] = ½ ln 2πσ² + E_g(X − μ)²/(2σ²). The Normal MLE converges to it (White 1982).
+
+    Hand-derived: best_gaussian([0.5, 0.5], [0, 2], [1, 1]) = (1, √2) = (1, 1.41421356);
+    best_gaussian([0.85, 0.15], [0, 1.6], [1, 1]) = (0.24, √1.3264) = (0.24, 1.1516944).
+    """
+    w, mu, sd = (np.asarray(a, float) for a in (weights, means, sds))
+    m = float((w * mu).sum())
+    return m, math.sqrt(float((w * (sd ** 2 + mu ** 2)).sum()) - m ** 2)
+
+
+def gaussian_mixture(x, weights, means, sds):
+    """Density and upper-tail share of a mixture of Normal curves at x.
+
+    🗣️ Plain: when a population is a few groups, each with its own bell curve, how crowded the readings are at x and
+    the share reading above x: each group's value, weighted by the group's size.
+    💻 Developer: pdf = Σwⱼ φ((x − μⱼ)/σⱼ)/σⱼ; sf = Σwⱼ(1 − Φ((x − μⱼ)/σⱼ)); returns (pdf, sf); vectorised over x;
+    O(len(x)·k).
+    🔬 Technical: f(x) = Σⱼ wⱼ φ_{μⱼ,σⱼ}(x), S(x) = Σⱼ wⱼ Φ̄((x − μⱼ)/σⱼ), with Σwⱼ = 1.
+
+    Hand-derived: gaussian_mixture(0, [0.5, 0.5], [0, 2], [1, 1]): sf = ½·½ + ½·Φ(2) = 0.73862493;
+    pdf = ½(φ(0) + φ(2)) = ½(0.39894228 + 0.05399097) = 0.22646663.
+    """
+    from scipy.special import ndtr
+    x = np.asarray(x, float)[..., None]
+    w, mu, sd = (np.asarray(a, float) for a in (weights, means, sds))
+    z = (x - mu) / sd
+    pdf = (w * np.exp(-0.5 * z ** 2) / (sd * math.sqrt(2 * math.pi))).sum(-1)
+    sf = (w * ndtr(-z)).sum(-1)
+    return (pdf, sf) if pdf.ndim else (float(pdf), float(sf))

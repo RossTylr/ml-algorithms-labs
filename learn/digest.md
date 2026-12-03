@@ -2,6 +2,19 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 02.08.01
+
+BUILT — skeptic PASS, 0 findings standing (attempt 2). Round 1's F1–F2 were revised; round 2 passed. The screening generator has no clock, so "arrival rate" is cases per session of 20 patients in row order (ASSUMED).
+
+Round 2:
+PASS — no findings.
+U1: JAGGED — Unknown — needs the loop's ledger.jsonl entry for 02.08.01. None has been written yet, and validate.py printed only the gate list, no attempt count.
+
+Round 1:
+F1: AMRHEIN — cell 9 (Experiment 2 suptitle), cell 10 (Experiment 2 result), cell 16 ("What a clinician would do differently", bullet 1) — The 95% band that random variation alone would produce over 2000 simulated clinics (0.9404–0.9596) is used as a pass/fail test, and its edge becomes a sample-size rule: "from 200 patients its 95% interval held the truth as often as it claimed" and "reading the stated 95% as accurate only from about 200 patients". Landing inside the band is read as "held the truth as often as it claimed", which is also the ASA error of treating "not significant" as "no difference". — At 100 patients holds_truth is 0.9605, 0.0009 above the band edge, about 2 of 2000 clinics. That miss is over-coverage (intervals too wide, not too narrow). Meanwhile 0.9575 at 500 patients counts as "accurate". The cut-off of 200 is set by where the band edge falls, not by any real change in coverage. The clinical bullet's "(0.9470 to 0.9575 from 200 to 1000, more often below)" does not say below what: only 1 of those 3 values is below 0.95.
+F2: LEVEL — cell 16 ("What a clinician would do differently", bullet 3) — "with a few hundred patients, predict how many will exceed a referral cut by counting, not from one bell curve" turns one tested cut into a rule for any referral cut. It also places the crossover below where it was measured. — Cell 12 output, T3 at 200 patients: rmse_gauss 0.0107 < rmse_count 0.0124; counting won only from 500 ("counting had the smaller RMSE at every size from 500 patients"). The same cell's "What they must not conclude", bullet 5, forbids exactly this generalisation: "That counting wins from 500 patients at any cut: it was measured at one cut, 2.5, in one population". The Results bullet in the same cell also says "from 500 patients".
+U1: DOMINGOS — Unknown — Cell 10 says the all-clinic slope SD, 2.1783–3.0791 times the curvature SE up to 50 patients, was "pulled up by a few outlying clinics". To decide whether that cause was tested would need a count of the finite-fit clinics in the slope tails at n ≤ 50. The robust-SD vs raw-SD gap (0.9058–1.1396 vs 2.1783–3.0791) fits that cause, but no cell counts those clinics.
+
 ## 02.07.01
 
 BUILT — 2 reviewer findings standing (attempt 2; teachback on, the explainer's 🗣️ paragraph not judged). Round 2's F1 and F2 stand in the notebook's review cell; round 1's F1–F2 were revised. Round 2's F1 is the round-1 F1 fix ("200 patients too few") stated without a synthetic limit; round 2's F2 is round 1's AMRHEIN finding recurring in the interval results the revision did not reach.

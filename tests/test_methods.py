@@ -1620,3 +1620,66 @@ def test_statistics_lognormal_median_interval():
     assert (r["est"], r["se"], r["lo"], r["hi"]) == approx((7.3890561, 8.53214706, -9.33364484, 24.11175704))
     r = st.lognormal_median_interval([e, e], [1, 1])
     assert r["est"] == approx(1.71828183) and r["se"] == approx(0) and r["lo"] == approx(r["hi"])
+
+
+# ── statistics: maximum likelihood in practice (02.08.01) ───────────────────────────────────────────────────────────
+def test_statistics_poisson_loglik():
+    assert st.poisson_loglik(2, [1, 3]) == approx(-3.01917075)
+    assert np.isnan(st.poisson_loglik(-1, [1, 3])) and st.poisson_loglik(0, [1, 3]) == -np.inf
+    assert st.poisson_loglik(0, [0, 0]) == 0
+    grid = st.poisson_loglik(np.array([1.0, 2.0, 3.0]), [1, 3])
+    assert grid[1] == approx(-3.01917075) and grid.argmax() == 1          # peaks at the mean, 2
+
+
+def test_statistics_mle_poisson():
+    assert st.mle_poisson([1, 3]) == {"lam": 2, "se": 1, "m": 2}
+    r = st.mle_poisson([2, 4, 6])
+    assert r["lam"] == 4 and r["se"] == approx(1.15470054)
+
+
+def test_statistics_newton_mle():
+    r = st.newton_mle(lambda t: -(t - 3) ** 2, 0.0)
+    assert r["converged"] and r["path"][:2] == approx([0, 3]) and r["theta"] == approx(3) and r["se"] == approx(0.70710678)
+    k = [1, 3]                                                             # Poisson: the formula's answer and se
+    r = st.newton_mle(lambda lam: st.poisson_loglik(lam, k), 1.0)
+    assert r["converged"] and r["theta"] == approx(2, abs=1e-8) and r["se"] == approx(1, rel=1e-5)
+    r = st.newton_mle(lambda lam: st.poisson_loglik(lam, k), 5.0)          # start beyond 2λ̂: the step leaves λ > 0
+    assert not r["converged"] and r["path"][1] < 0
+
+
+def test_statistics_logistic_overlap():
+    assert st.logistic_overlap([0, 1, 2, 3], [0, 0, 1, 1]) is False
+    assert st.logistic_overlap([0, 2, 1, 3], [0, 0, 1, 1]) is True
+    assert st.logistic_overlap([0, 1], [0, 0]) is False
+    assert st.logistic_overlap([3, 2, 1, 0], [0, 0, 1, 1]) is False        # separated the other way
+
+
+def test_statistics_logistic_newton():
+    x, y = [0, 0, 0, 0, 1, 1, 1, 1], [0, 0, 0, 1, 0, 1, 1, 1]
+    r = st.logistic_newton(x, y)
+    assert r["converged"] and r["beta"] == approx([-LN3, 2 * LN3])
+    assert r["cov"] == approx(np.array([[4 / 3, -4 / 3], [-4 / 3, 8 / 3]])) and r["se"] == approx([1.15470054, 1.63299316])
+    assert r["beta"] == approx(cl.logistic_fit(x, y), abs=1e-6)           # the gradient-descent fit agrees
+    assert not st.logistic_newton([0, 1, 2, 3], [0, 0, 1, 1])["converged"]  # separated: no finite maximum
+
+
+def test_statistics_logistic_risk_interval():
+    p, lo, hi = st.logistic_risk_interval(1, [-LN3, 2 * LN3], [[4 / 3, -4 / 3], [-4 / 3, 8 / 3]])
+    assert (p, lo, hi) == approx((0.75, 0.23783984, 0.9664886))
+    p, lo, hi = st.logistic_risk_interval(np.array([0.0, 1.0]), [-LN3, 2 * LN3], np.zeros((2, 2)))
+    assert p == approx([0.25, 0.75]) and lo == approx(p) and hi == approx(p)
+
+
+def test_statistics_best_gaussian():
+    assert st.best_gaussian([0.5, 0.5], [0, 2], [1, 1]) == approx((1, 1.41421356))
+    assert st.best_gaussian([0.85, 0.15], [0, 1.6], [1, 1]) == approx((0.24, 1.1516944))
+    rng = np.random.default_rng(0)                                         # the Normal MLE on mixture draws lands there
+    z = rng.normal(0, 1, 400_000) + 1.6 * (rng.random(400_000) < 0.15)
+    assert (z.mean(), z.std()) == approx((0.24, 1.1516944), abs=0.01)
+
+
+def test_statistics_gaussian_mixture():
+    pdf, sf = st.gaussian_mixture(0, [0.5, 0.5], [0, 2], [1, 1])
+    assert sf == approx(0.73862493) and pdf == approx(0.22646663)
+    pdf, sf = st.gaussian_mixture(np.array([-50.0, 50.0]), [1.0], [0], [1])
+    assert sf == approx([1, 0]) and pdf == approx([0, 0])

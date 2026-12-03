@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 25 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 26 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -213,3 +213,15 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P3 · explain · `02_statistical_foundations/07_resampling/01_bootstrap_permutation_jackknife.ipynb`</sub>
+
+### MLE in Practice
+
+Every estimate in this notebook answers one question: of all the values a quantity could take, which one makes what we actually saw most likely? That value is the **maximum-likelihood estimate** (MLE). A ward sister guessing the usual number of admissions a shift can try a guess, ask "if this were the true rate, how likely would the counts in the book be?", and try another. The **likelihood** is that "how likely" score, and the guess with the highest score wins. Drawn against the guess, the scores make a hill, and the MLE is its top. In practice we add up the logarithms of the chances (a logarithm turns multiplying into adding) instead of multiplying many tiny chances together; that total is the **log-likelihood**, and its top is in the same place.
+
+Sometimes the top has a formula: the best guess of the average number of cases a session is the average seen. Often there is none. A **risk score** turns a patient's reading on a blood marker into a chance of disease, and its two weights (where the risk starts and how fast it rises with the reading) have no formula. Then the computer climbs the hill by **Newton's method**: stand at a guess, feel how steep the ground is and how it bends, and jump to where the top would be if the hill were a perfect dome. A few jumps usually reach the top. Like a patrol feeling for a ridge line in fog, a jump from too far away can overshoot off the map, so where a formula exists it is the check on the climb.
+
+The shape of the top says how sure to be. A sharp peak means only a narrow range of values explains the patients well; a flat one means many do. The width of the dome that fits the peak gives the **standard error** (SE): if the shape assumed is right, how far the estimate would typically move if the study were repeated on the same number of new patients. Two warnings. With few patients the hill may have no top at all: if every patient with the disease reads higher than every patient without it, a steeper score always fits better, and the computer heads for "certain". And the hill belongs to the shape assumed. Fit a bell curve (the **Normal**, or Gaussian, curve) to readings that are lopsided (**skewed**, with a longer tail on one side) and the MLE finds the closest bell curve: it gets the average and the spread right, but not the lopsided tails. More patients make it surer, not righter.
+
+> 📈 *Experiment 2: the fitted risk at bm_01 = 2.0 narrowed from {T2.risk_p05[50]:.4f}–{T2.risk_p95[50]:.4f} at 50 patients to {T2.risk_p05[1000]:.4f}–{T2.risk_p95[1000]:.4f} at 1000; only {T2.finite_fit[10]:.4f} of 10-patient clinics had a finite score*
+
+<sub>P1 · predict · `02_statistical_foundations/08_mle/01_mle_in_practice.ipynb`</sub>

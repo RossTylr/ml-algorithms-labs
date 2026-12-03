@@ -2,6 +2,20 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 03.02.01
+
+BUILT — skeptic PASS, 0 findings standing (attempt 2; teachback on, 🗣️ not judged). Round 1's F1–F3 were revised; round 2 passed. Round 1's F2 was fixed by adding a test to cell 6 (symmetric bell with true/model mean and spread), which showed the single narrow spread, not the bell's shape, did most of the understating.
+
+Round 2:
+PASS — no findings.
+U1: PLAIN — Unknown — the explainer's Plain paragraph is still the `_teachback: Ross writes this_` placeholder (cell 2). It needs the written paragraph before anyone can judge whether a nurse would follow it first time.
+
+Round 1:
+F1: LEVEL — cell 0 (hook), cell 1 (setup comment), cell 7 (Experiment 1 result) — The 20,000 test admissions are called "20,000 later ones to score", "the next 20,000 admissions" and "the 20,000 later patients". That presents a random draw from the same period as a later cohort, implying the risk model held up on admissions after the ones it was fitted to. No cell tests this over time. — TEST = load_admissions(n=20_000, seed=SEED + 1) uses the generator's default start="2022-01-01". Both draws span 2022-01-01 to 2024-12-30, and 99.86% of test admissions come before the last training admission.
+F2: 🔬 — cell 7 (Experiment 1 result) — "days, which reads lopsided misses as a symmetric bell, 0.0364" gives a cause that no cell tests, and it is the wrong cause. — Cell 9's own table changes only the mean (adds the product), and that alone moves raw-scale referrals from 0.250 to 0.655 per 100 and sensitivity from 0.0435 to 0.0964. I refitted cell 6's raw model on the same TRAIN/TEST for the 1,405 patients the true risk refers. A symmetric Normal with the true mean and true SD gives 0.2169, which is above the true 0.1822, so a symmetric bell overstates the risk rather than understating it. The 0.0364 comes from one shared spread (σ̂ 3.954 against a true SD of 7.25 for these patients) and from a straight-line mean (13.58 against 15.31 days).
+F3: 🔬 — cell 10 (Experiment 2 result) — "In log days ... test error moved −0.02%" gets the sign wrong: test error went up, not down. — Cell 9 output: log test MSE 0.2054 without the product, 0.2055 with it. The printed −0.02 is "% of test MSE removed" (the wrapper gain). The same paragraph reads that quantity correctly for days ("test error down 1.32%").
+U1: 🗣️ — Unknown — the Plain paragraph is a `_teachback_` placeholder; deciding needs the written paragraph.
+
 ## 03.01.01
 
 BUILT — 3 reviewer findings standing (attempt 2). Round 2's F1–F3 stand in the notebook's review cell; round 1's F1–F3 were revised (F2 by fixing `validate` in shared/methods/pipelines.py so failures pandera reports without a row index are logged, with tests). The builder installed pandera (in requirements/dev.txt) into the venv; the permission system allowed it.

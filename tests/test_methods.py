@@ -1937,3 +1937,77 @@ def test_pipelines_agreement():
     assert (a["sensitivity"], a["specificity"], a["n_flag"]) == (0, 1, 1)
     a = pl.agreement(truth.iloc[:0], truth)                                  # nothing delivered: all blank
     assert a["hr"] == approx((0, 0, 1, np.nan), nan_ok=True) and a["sensitivity"] == 0
+
+
+# ── features ────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import features as fe  # noqa: E402
+
+E = math.e
+
+
+def test_features_box_cox():
+    assert fe.box_cox(4, 0.5) == approx(2) and fe.box_cox(3, 1) == approx(2) and fe.box_cox(E, 0) == approx(1)
+    assert fe.box_cox(5.0, 1e-7) == approx(math.log(5), abs=1e-6)            # continuous at λ = 0
+    with pytest.raises(ValueError):
+        fe.box_cox([1, 0], 0.5)
+
+
+def test_features_box_cox_inverse():
+    assert fe.box_cox_inverse(2, 0.5) == approx(4) and fe.box_cox_inverse(1, 0) == approx(E)
+    y = np.array([0.5, 7.0, 40.0])
+    for lam in (-0.5, 0, 0.5, 1):
+        assert fe.box_cox_inverse(fe.box_cox(y, lam), lam) == approx(y)
+
+
+def test_features_box_cox_profile():
+    r = fe.box_cox_profile([1, E, E ** 2], lams=[0, 1])
+    assert r["loglik"] == approx([-1.5 * math.log(2 / 3) - 3, -1.5 * math.log(21.86290 / 3)], abs=1e-5)
+    assert r["loglik"] == approx([-2.39180, -2.97927], abs=1e-5) and r["lam"] == 0
+    rng = np.random.default_rng(0)                                             # log-normal outcome with a slope: λ̂ near 0
+    x = rng.normal(size=4000)
+    p = fe.box_cox_profile(np.exp(1 + 0.5 * x + rng.normal(0, 0.4, 4000)), x[:, None], lams=np.linspace(-1, 1, 201))
+    assert abs(p["lam"]) < 0.05 and p["lo"] <= 0 <= p["hi"] and p["lo"] < p["lam"] < p["hi"]
+
+
+def test_features_fit_scale():
+    m = fe.fit_scale([1, 3, 5], [0, 1, 2], 1)
+    assert m["beta"] == approx([0, 2]) and m["resid"] == approx([0, 0, 0], abs=1e-12) and m["sigma"] == approx(0, abs=1e-12)
+    assert fe.fit_scale([1, E, E ** 2], [0, 1, 2], 0)["beta"] == approx([0, 1])
+    m = fe.fit_scale([1, 2, 2, 5], [0, 0, 1, 1], 1)                            # z = [0, 1, 1, 4]: beta [0.5, 2], RSS 5, n − p = 2
+    assert m["beta"] == approx([0.5, 2]) and m["sigma"] == approx(math.sqrt(2.5)) and m["se"] == approx([math.sqrt(1.25), math.sqrt(2.5)])
+
+
+def test_features_exceedance():
+    m = {"beta": np.array([0.0, 1.0]), "sigma": 1.0, "lam": 0}
+    p = fe.exceedance(m, [[math.log(21)], [math.log(21) - 1.2815516]], 21)
+    assert p == approx([0.5, 0.1], abs=1e-6)
+
+
+def test_features_interaction():
+    assert fe.interaction([1, 3], [2, 6], centre=False) == approx([2, 18])
+    assert fe.interaction([1, 3], [2, 6]) == approx([2, 2])
+    assert fe.interaction([1, 3], [2, 6], centre=(0, 0)) == approx([2, 18])
+
+
+def test_features_polynomial():
+    assert fe.polynomial([0, 2], 2) == approx(np.array([[-1, 1], [1, 1]]))
+    assert fe.polynomial([3], 3, centre=1, scale=2) == approx(np.array([[1, 1, 1]]))
+    assert fe.polynomial(np.arange(10.0), 10).shape == (10, 10)
+
+
+def test_features_refer_threshold():
+    assert fe.refer_threshold(9, 1) == approx(0.1) and fe.refer_threshold(1, 1) == approx(0.5)
+
+
+def test_features_expected_cost():
+    assert fe.expected_cost([0.05, 0.5], [0, 1], 9, 1) == approx(0.475)
+    p = np.linspace(0, 1, 101)                                                 # the threshold rule is never beaten
+    best = fe.expected_cost(p, p >= fe.refer_threshold(9, 1), 9, 1)
+    for c in (0.05, 0.2, 0.5):
+        assert fe.expected_cost(p, p >= c, 9, 1) >= best
+
+
+def test_features_smearing_factor():
+    assert fe.smearing_factor([0, math.log(3)]) == approx(2)
+    e = np.random.default_rng(1).normal(0, 0.45, 200000)
+    assert fe.smearing_factor(e) == approx(math.exp(0.45 ** 2 / 2), rel=2e-3)

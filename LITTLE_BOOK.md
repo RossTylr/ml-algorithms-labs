@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 29 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 30 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -269,3 +269,11 @@ The morning sheet feeds the warning score. Each hour scores points for how far e
 > 📈 *Extract alone raised a false alert in {md.false[1]:.0f} of every 1,000 quiet hours; conversion took it to {md.false[2]:.1f}*
 
 <sub>P4 · predict · `03_data_engineering/01_pipelines/01_etl_validation_contracts.ipynb`</sub>
+
+### Feature Engineering — Transforms & Interactions
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Age×severity: the age gap grew {gap.iloc[0]:.2f}→{gap.iloc[4]:.2f} days, its ratio stayed ×{rat.min():.2f}–{rat.max():.2f}; the product helped only in days*
+
+<sub>P2 · decide · `03_data_engineering/02_feature_engineering/01_feature_engineering_transforms_interactions.ipynb`</sub>

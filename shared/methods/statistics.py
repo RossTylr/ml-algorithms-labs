@@ -10,7 +10,8 @@ __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bo
            "pearson_r", "spearman_rho", "partial_corr", "correlation_interval", "compare_correlations", "median",
            "quantile", "iqr", "mad", "trimmed_mean", "skewness", "excess_kurtosis", "describe", "welch_test",
            "mann_whitney", "sample_means", "clt_moments", "berry_esseen", "clt_interval", "median_se",
-           "two_proportion_test", "power_two_proportions", "n_two_proportions", "design_effect"]
+           "two_proportion_test", "power_two_proportions", "n_two_proportions", "design_effect",
+           "bootstrap_distribution", "permutation_distribution", "jackknife", "lognormal_median_interval"]
 
 
 def mean(x) -> float:
@@ -674,3 +675,149 @@ def design_effect(m, icc: float) -> float:
     """
     m = np.asarray(m, float)
     return float(1 + ((m ** 2).sum() / m.sum() - 1) * icc)
+
+
+# ── resampling: bootstrap, permutation and jackknife for any statistic (02.07.01) ──────────────────────────────────
+def _resample_stat(x, stat, n_boot: int, rng, chunk: int) -> np.ndarray:
+    """stat of n_boot resamples of x, drawn with replacement in blocks of at most `chunk` indices."""
+    n, out = len(x), np.empty(n_boot)
+    rows = max(1, chunk // max(n, 1))
+    for s in range(0, n_boot, rows):
+        k = min(rows, n_boot - s)
+        out[s:s + k] = stat(x[rng.integers(0, n, (k, n))], axis=1)
+    return out
+
+
+def bootstrap_distribution(x, y=None, stat=np.median, n_boot: int = 2000, level: float = 0.95, seed: int = 42,
+                           chunk: int = 2_000_000) -> dict:
+    """Bootstrap distribution of a statistic of one sample, or of the gap stat(x) − stat(y) between two samples, with
+    its standard error and percentile interval.
+
+    🗣️ Plain: the trial's patients stand in for every patient like them. Make up a new trial of the same size from
+    them by picking patients at random and putting each back after picking, so some are picked twice and some not at
+    all; work the statistic out again; repeat a few thousand times. How widely those answers spread is how much the
+    statistic would wobble from one trial to the next, and the middle 95% of them is the interval. With two groups,
+    each group is re-drawn from its own patients, so each keeps its size.
+    💻 Developer: rng = default_rng(seed); reps = stat(x[rng.integers(0, n_x, (n_boot, n_x))], axis=1), minus the same for
+    y when given (drawn in blocks of at most `chunk` indices); est = stat(x) [− stat(y)]; se = SD(reps, ddof 1);
+    lo, hi = the (1 − level)/2 and (1 + level)/2 quantiles of reps (linear, numpy's default). `stat` must accept
+    axis=1 (np.median, np.mean). Returns {"est", "se", "lo", "hi", "reps"}. O(n_boot·n) time, O(n_boot + chunk) memory.
+    🔬 Technical: Efron (1979). θ̂* = θ(F̂*), F̂* the empirical distribution of n i.i.d. draws from F̂_n (each sample from
+    its own F̂ when there are two: a stratified bootstrap); the law of θ̂* − θ̂ given the data stands in for that of
+    θ̂ − θ. The percentile interval is [G*⁻¹((1 − level)/2), G*⁻¹((1 + level)/2)], G* the law of θ̂*. For the sample
+    median it is consistent when F has a positive density at the median (Bickel and Freedman 1981), but G* is a
+    lattice on the order statistics and the bootstrap variance converges slowly, with relative error of order n^{−1/4}
+    (Hall and Martin 1988). It fails for the sample maximum.
+
+    Hand-derived: bootstrap_distribution([5, 5, 5, 5]): every resample is identical, est 5, se 0, interval (5, 5).
+    bootstrap_distribution([0, 1]): a resample is (0, 0), (0, 1), (1, 0) or (1, 1), median 0, 0.5, 0.5 or 1, so the
+    replicates have mean 0.5 and SD √0.125 = 0.35355339 (each within 0.01 over 40,000 replicates) and the interval
+    is (0, 1). bootstrap_distribution([3, 3], [1, 1]): every replicate gap is 2, se 0.
+    """
+    rng = np.random.default_rng(seed)
+    x = np.asarray(x, float)
+    reps, est = _resample_stat(x, stat, n_boot, rng, chunk), float(stat(x))
+    if y is not None:
+        y = np.asarray(y, float)
+        reps, est = reps - _resample_stat(y, stat, n_boot, rng, chunk), est - float(stat(y))
+    lo, hi = np.quantile(reps, [(1 - level) / 2, (1 + level) / 2])
+    return {"est": est, "se": float(reps.std(ddof=1)), "lo": float(lo), "hi": float(hi), "reps": reps}
+
+
+def permutation_distribution(a, b, stat=np.median, n_perm: int = 10000, seed: int = 42) -> dict:
+    """Permutation (re-randomisation) test of the gap stat(a) − stat(b) between two groups, for any statistic: the
+    gap's distribution when the group labels are shuffled, and the two-sided p-value.
+
+    🗣️ Plain: if the treatment did nothing, each patient would have had the same stay whichever group the coin put
+    them in, so the labels are arbitrary. Keep every patient's stay, deal the labels out again at random, and work out
+    the gap again; do it thousands of times. The p-value is the share of re-dealt labels that give a gap at least as
+    large, either way, as the one seen: how often chance alone would produce it.
+    💻 Developer: obs = stat(a) − stat(b); pool = a ++ b. If C(n, n_a) ≤ n_perm, every split is enumerated (exact) and
+    p = share(|null| ≥ |obs|); else n_perm random relabellings (argsort of uniforms) and
+    p = (1 + #{|null| ≥ |obs|})/(1 + n_perm), never 0. `stat` must accept axis=1. Returns {"obs", "null", "p", "exact"}.
+    O(n_perm·n) time and memory.
+    🔬 Technical: Fisher (1935), Pitman (1937). Under H₀: the labels are exchangeable (F_a = F_b, or the sharp null that
+    treatment changes no patient's outcome, which randomisation makes exact), the permutation law of T is its exact
+    null law, so P(p ≤ α) ≤ α for every α. The Monte Carlo p with the +1 keeps that guarantee (Phipson and Smyth
+    2010). It tests F_a = F_b, not equal medians: with different shapes and equal medians the size is not controlled
+    (Romano 1990).
+
+    Hand-derived: permutation_distribution([1, 2], [3, 4], stat=np.mean): obs −2; the six splits give gaps −2, −1, 0,
+    0, 1, 2; two reach |2|, p = 1/3 (as permutation_test). permutation_distribution(range(10), range(10, 20),
+    n_perm=99): no random relabelling reaches the observed median gap −10, so p = (1 + 0)/(1 + 99) = 0.01.
+    """
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    pool, na = np.concatenate([a, b]), len(a)
+    obs = float(stat(a) - stat(b))
+    exact = math.comb(len(pool), na) <= n_perm
+    if exact:
+        idx = np.array(list(itertools.combinations(range(len(pool)), na)))
+        rest = np.array([np.setdiff1d(np.arange(len(pool)), i) for i in idx])
+    else:
+        order = np.random.default_rng(seed).random((n_perm, len(pool))).argsort(axis=1)
+        idx, rest = order[:, :na], order[:, na:]
+    null = stat(pool[idx], axis=1) - stat(pool[rest], axis=1)
+    hits = int(np.sum(np.abs(null) >= abs(obs) - 1e-12))
+    p = hits / len(null) if exact else (1 + hits) / (1 + n_perm)
+    return {"obs": obs, "null": null, "p": float(p), "exact": exact}
+
+
+def jackknife(x, stat=np.median) -> dict:
+    """Jackknife: leave each patient out in turn, recompute the statistic, and read its bias and standard error from
+    how much the answers move.
+
+    🗣️ Plain: take one patient out, work the statistic out on the rest, put them back, and do the same for every
+    patient. If no single patient moves the answer much, the statistic is steady. For an average every patient moves
+    it a little; for a median only the patients in the middle of the line can move it at all.
+    💻 Developer: loo[i] = stat(x without x[i]) for i = 1..n, via an (n, n − 1) index array and stat(..., axis=1);
+    bias = (n − 1)(mean(loo) − stat(x)); se = √((n − 1)/n · Σ(loo − mean(loo))²), exactly 0 when every loo value is
+    equal (no floating-point residue). `stat` must accept axis=1. Returns {"est", "loo", "bias", "se"}. O(n²) time
+    and memory.
+    🔬 Technical: Quenouille (1949) for bias, Tukey (1958) for variance: v_J = (n − 1)/n Σ(θ̂₍ᵢ₎ − θ̂₍·₎)². For the mean
+    v_J = s²/n exactly; for smooth functions of means it is consistent. For the sample median it is not: with n = 2m
+    the leave-one-out medians take only the two middle values, so se_J = √(n − 1)·(x₍ₘ₊₁₎ − x₍ₘ₎)/2, and
+    n·v_J·4f(θ)² ⇒ (χ²₂/2)² (Efron 1982): se_J divided by the true standard error tends to an Exp(1) variable.
+
+    Hand-derived: jackknife([1, 2, 3, 4], np.mean): loo 3, 8/3, 7/3, 2; se = √(3/4 × 5/9) = 0.64549722 = s/√n; bias 0.
+    jackknife([1, 2, 3, 4]): loo medians 3, 3, 2, 2; se = √(3/4 × 1) = 0.8660254 = √3 × (3 − 2)/2; bias 0.
+    jackknife([1, 2, 2, 4]): every loo median is 2, se 0.
+    """
+    x = np.asarray(x, float)
+    n = len(x)
+    keep = np.arange(n)[None, :].repeat(n, 0)[~np.eye(n, dtype=bool)].reshape(n, n - 1)
+    loo, est = stat(x[keep], axis=1), float(stat(x))
+    spread = 0.0 if np.ptp(loo) == 0 else (n - 1) / n * float(((loo - loo.mean()) ** 2).sum())  # identical loo: se exactly 0
+    return {"est": est, "loo": loo, "bias": float((n - 1) * (loo.mean() - est)), "se": math.sqrt(spread)}
+
+
+def lognormal_median_interval(x, y=None, level: float = 0.95) -> dict:
+    """Parametric interval for a median under a log-normal model, or for the gap between two groups' medians.
+
+    🗣️ Plain: assume stays follow one particular lopsided curve, the log-normal, which is a bell curve once each stay
+    is replaced by its logarithm. The curve's middle is then the exponential of the average log-stay, and its wobble
+    follows from the spread of the log-stays. If the curve is right this uses every patient's stay, not just the
+    middle ones, and gives a narrower interval; if it is wrong, the interval can sit in the wrong place.
+    💻 Developer: l = log(x); m = exp(mean(l)); se = m·SD(l, ddof 1)/√n (delta method); for two groups est = m_x − m_y,
+    se = √(se_x² + se_y²); z = Φ⁻¹((1 + level)/2); returns {"est", "se", "lo", "hi"} = est ∓ z·se. O(n). Values must
+    be positive.
+    🔬 Technical: if log X ~ N(μ, σ²), the median is e^μ and its maximum-likelihood estimate e^{μ̂}, μ̂ the mean
+    log; by the delta method Var e^{μ̂} ≈ e^{2μ}σ²/n. The sample median's asymptotic variance under the same model is
+    (π/2)e^{2μ}σ²/n, so when the model holds this interval is √(2/π) = 0.798 times as wide. When it does not, e^{μ̂}
+    estimates e^{E log X}, which need not be the median.
+
+    Hand-derived: lognormal_median_interval([1, e², e⁴]): logs 0, 2, 4, mean 2, SD 2; est e² = 7.3890561,
+    se = 7.3890561 × 2/√3 = 8.53214706, interval −9.33364484 to 24.11175704. lognormal_median_interval([e, e], [1, 1]):
+    est e − 1 = 1.71828183, se 0.
+    """
+    from scipy.special import ndtri
+
+    def one(v):
+        lv = np.log(np.asarray(v, float))
+        m = math.exp(lv.mean())
+        return m, m * math.sqrt(variance(lv)) / math.sqrt(len(lv))
+    est, se = one(x)
+    if y is not None:
+        my, sy = one(y)
+        est, se = est - my, math.sqrt(se ** 2 + sy ** 2)
+    z = float(ndtri((1 + level) / 2))
+    return {"est": est, "se": se, "lo": est - z * se, "hi": est + z * se}

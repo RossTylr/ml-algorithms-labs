@@ -1579,3 +1579,44 @@ def test_statistics_n_two_proportions():
 
 def test_statistics_design_effect():
     assert st.design_effect([1, 1, 4], 0.2) == approx(1.4) and st.design_effect([1, 1, 1], 0.5) == 1
+
+
+# ── statistics: resampling — bootstrap, permutation, jackknife (02.07.01) ───────────────────────────────────────────
+def test_statistics_bootstrap_distribution():
+    r = st.bootstrap_distribution([5, 5, 5, 5])
+    assert (r["est"], r["se"], r["lo"], r["hi"]) == (5, 0, 5, 5)
+    r = st.bootstrap_distribution([0, 1], n_boot=40_000, seed=3)
+    assert set(np.unique(r["reps"])) == {0.0, 0.5, 1.0}
+    assert r["reps"].mean() == approx(0.5, abs=0.01) and r["se"] == approx(0.35355339, abs=0.01)
+    assert (r["lo"], r["hi"]) == (0, 1)
+    r = st.bootstrap_distribution([3, 3], [1, 1])
+    assert r["est"] == 2 and r["se"] == 0 and set(r["reps"]) == {2.0}
+    big = st.bootstrap_distribution(np.arange(50.0), n_boot=3000, chunk=1000)   # blocks give the same law as one draw
+    assert big["reps"].mean() == approx(24.5, abs=0.5)
+
+
+def test_statistics_permutation_distribution():
+    r = st.permutation_distribution([1, 2], [3, 4], stat=np.mean)
+    assert r["exact"] and r["obs"] == -2 and r["p"] == approx(1 / 3)
+    assert sorted(r["null"]) == approx([-2, -1, 0, 0, 1, 2])
+    assert st.permutation_distribution([1, 2], [3, 4], stat=np.mean)["p"] == approx(st.permutation_test([1, 2], [3, 4]))
+    r = st.permutation_distribution(range(10), range(10, 20), n_perm=99)
+    assert not r["exact"] and r["obs"] == -10 and r["p"] == approx(0.01)
+
+
+def test_statistics_jackknife():
+    r = st.jackknife([1, 2, 3, 4], np.mean)
+    assert r["loo"] == approx([3, 8 / 3, 7 / 3, 2]) and r["se"] == approx(0.64549722) and r["bias"] == approx(0)
+    assert r["se"] == approx(math.sqrt(st.variance([1, 2, 3, 4]) / 4))
+    r = st.jackknife([1, 2, 3, 4])
+    assert list(r["loo"]) == [3, 3, 2, 2] and r["se"] == approx(0.8660254) and r["bias"] == approx(0)
+    assert st.jackknife([1, 2, 2, 4])["se"] == 0
+    assert st.jackknife([5.3] * 9 + [1.0, 9.0])["se"] == 0          # identical loo values: exactly 0, not 1e-15
+
+
+def test_statistics_lognormal_median_interval():
+    e = math.e
+    r = st.lognormal_median_interval([1, e ** 2, e ** 4])
+    assert (r["est"], r["se"], r["lo"], r["hi"]) == approx((7.3890561, 8.53214706, -9.33364484, 24.11175704))
+    r = st.lognormal_median_interval([e, e], [1, 1])
+    assert r["est"] == approx(1.71828183) and r["se"] == approx(0) and r["lo"] == approx(r["hi"])

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 24 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 25 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -205,3 +205,11 @@ An **A/B test** sends half the patients the old reminder and half the redesign, 
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `02_statistical_foundations/06_ab_testing/01_designing_running_interpreting_experiments.ipynb`</sub>
+
+### Bootstrap, Permutation & Jackknife
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P3 · explain · `02_statistical_foundations/07_resampling/01_bootstrap_permutation_jackknife.ipynb`</sub>

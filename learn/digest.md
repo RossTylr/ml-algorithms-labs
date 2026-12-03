@@ -2,6 +2,17 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 03.05.01
+
+BUILT — skeptic PASS, 0 findings standing (attempt 2). Round 1's F1–F2 (both in cell 16) were revised; round 2 passed with no U-lines. Experiment 1 could not show a random split inflating the promise: the admissions generator has no change over time and its patient ids are random labels.
+
+Round 2:
+PASS — no findings.
+
+Round 1:
+F1: LEVEL — cell 16 (Clinical Reading, "What a clinician would do differently", bullet 3) — The bullet recommends the temporal split and cites Experiment 1 as support. Experiment 1 shows no difference between the splits, and its direction, if read at all, favours the random split. — The bullet says "Prefer the temporal split: the random split's promise ran −0.0015 to +0.0082 AUC above it here (Experiment 1)". In cell 6 both promises fell short of the later AUC: the mean AUC gap was −0.0035 for random and −0.0069 for temporal. So the random split's higher promise was the closer one, and its cost gap was also closer (+0.84 against +1.04 per 100). The paired interval −0.0015 to +0.0082 includes zero. The notebook's own Technical paragraph (cell 2) says that in this generator "all three splits target one M(f̂; P)", and its first must-not-conclude bullet says Experiment 1 "could not show one flattering the promise". The other reason given ("it alone tests patients who arrived after the training ones") is a design argument, not a result of this notebook.
+F2: ASA — cell 16 (Clinical Reading, "What they must not conclude", bullet 2) — The bullet takes "no change" in one metric, sensitivity, to mean stratifying has no effect on the test as a whole. The notebook's own outputs show stratifying did steady the quantities this decide-goal notebook promises: referrals and cost per 100. — The bullet says "That stratifying steadies a small test: the sensitivity gap's SD was 0.0709 stratified, 0.0694 not". Cell 12 prints, for 95/5 unstratified → stratified: cost gap SD 6.39 → 5.94 and referred gap SD 3.32 → 2.91 over 500 refits. With one model fitted once, cost SD went 6.64 → 5.81 and referred SD 3.01 → 2.90. The cell 13 prose itself reports "cost's from 6.64 to 5.81". The Technical paragraph (cell 2) predicts exactly this: mixed-class metrics lose the Var π̂ term, while sensitivity's variance changes only by a factor of about 1 + Var K/(E K)², a change too small for 500 splits to show.
+
 ## 03.04.01
 
 BUILT — 2 reviewer findings standing (attempt 2). Round 2's F1–F2 stand in the notebook's review cell; round 1's F1–F2 were revised. Both round-2 findings grew out of the round-1 F2 fix: the revision added the separation diagnosis but stated the existence condition per column (false: any linear combination, including the dropped reference level), and attributed GP one-hot's cost to the missing optimum when its own refit points to overfitting 399 coefficients on a median of 12 patients per practice.

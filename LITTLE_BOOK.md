@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 32 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 33 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -295,3 +295,15 @@ Target encoding has a trap called *leakage*. The *training patients* are those a
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `03_data_engineering/04_encoding/01_encoding_strategies.ipynb`</sub>
+
+### Leakage, Stratification & Temporal Splits
+
+A *model* here is a formula that reads what is known about a patient on the day of admission (age, how ill they are, their other conditions, past admissions) and gives a *risk*: the chance they will be back in hospital within 30 days of going home, *readmitted*. The team refers every patient whose risk is one in five or more. Before trusting it, they check it on patients whose outcome is already known: some past admissions are *held back* (the *test* patients), the model learns from the rest (the *training* patients), and its referrals among the held-back patients are counted. That count is a promise about what will happen on the ward. It works like a mock exam: it predicts the real exam only if its questions are like the real ones and the student cannot see the answers.
+
+A *split* is the rule for choosing who is held back. A *random* split holds back a random fifth of admissions, so one admission of a patient can be held back while their others are in training. A split *by patient* holds back whole patients. A *temporal* split holds back the most recent fifth, so the model is tested on patients who arrived after everyone it learned from, as it will be in use. A *stratified* split holds back the same share of readmitted patients as in all past admissions, so luck cannot leave the test with more or fewer readmissions. *Leakage* is a column that would not be known when the decision is made, such as the *discharge destination* (home, care home, rehabilitation, or the mortuary if the patient died), filled in when the patient leaves. It is the answer sheet stapled to the mock: it flatters the promise and is blank on the day.
+
+Besides referrals per 100 patients, the promise is counted three ways. *Sensitivity*: of the patients who were readmitted, the share referred. *Specificity*: of those who were not, the share not referred. *AUC*: the chance that a readmitted patient was given a higher risk than one who was not; one half is a coin toss, 1 a perfect ranking. Every patient here is made up by a *generator*, a program that draws patients from fixed rules, so each patient's true risk is known.
+
+> 📈 *Destination raised the promised AUC by a mean {dif(*
+
+<sub>P2 · decide · `03_data_engineering/05_splitting/01_leakage_stratification_temporal_splits.ipynb`</sub>

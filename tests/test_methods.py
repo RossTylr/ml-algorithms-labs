@@ -2150,3 +2150,73 @@ def test_encoding_level_uplift():
     risk = lambda t: 0.2 + 0.1 * (t["d"] == "b").to_numpy()                       # noqa: E731
     assert enc.level_uplift(risk, T, "d", "b") == approx(0.1)
     assert enc.level_uplift(risk, T, "d", "a") == approx(-0.05)
+
+
+# ── splitting ───────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import splitting as spl  # noqa: E402
+
+
+class _ByFirst:
+    """A stand-in classifier whose probability for a row is its first column."""
+    def fit(self, X, y):
+        return self
+
+    def predict_proba(self, X):
+        x = np.asarray(X, float)[:, 0]
+        return np.column_stack([1 - x, x])
+
+
+def _partition(tr, te, n):
+    return len(np.intersect1d(tr, te)) == 0 and sorted(np.concatenate([tr, te]).tolist()) == list(range(n))
+
+
+def test_splitting_random_split():
+    tr, te = spl.random_split(10, 0.3, seed=0)
+    assert len(tr) == 7 and len(te) == 3 and _partition(tr, te, 10)
+    assert len(spl.random_split(5, 0.5)[1]) == 3                                   # ⌊2.5 + ½⌋ = 3
+    assert spl.random_split(10, 0.3, seed=0)[1].tolist() == te.tolist()            # same seed, same split
+
+
+def test_splitting_stratified_split():
+    y = np.array([1, 1, 1, 0, 0, 0, 0, 0, 0, 0])
+    tr, te = spl.stratified_split(y, 0.3, seed=0)
+    assert _partition(tr, te, 10) and y[te].sum() == 1 and len(te) == 3
+    y = np.random.default_rng(1).binomial(1, 0.2, 5000)                            # every split has the same count
+    assert len({int(y[spl.stratified_split(y, 0.05, seed=s)[1]].sum()) for s in range(20)}) == 1
+
+
+def test_splitting_temporal_split():
+    tr, te = spl.temporal_split([1, 2, 2, 3, 4, 5, 6, 7, 8, 9], 0.3)
+    assert tr.tolist() == list(range(7)) and te.tolist() == [7, 8, 9]
+    tr, te = spl.temporal_split([1, 2, 3, 4, 5, 6, 7, 7, 8, 9], 0.3)                # the tie at 7 stays in training
+    assert te.tolist() == [8, 9] and _partition(tr, te, 10)
+    d = np.array(["2024-01-03", "2024-01-01", "2024-01-02"], dtype="datetime64[D]")
+    assert spl.temporal_split(d, 0.34)[1].tolist() == [0]
+
+
+def test_splitting_group_split():
+    g = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+    for s in range(10):
+        tr, te = spl.group_split(g, 0.4, seed=s)
+        assert len(te) == 4 and _partition(tr, te, 10) and not set(g[tr]) & set(g[te])
+    g = np.random.default_rng(2).integers(0, 300, 1000)
+    tr, te = spl.group_split(g, 0.2, seed=0)
+    assert 200 <= len(te) < 200 + np.bincount(g).max() and spl.shared_groups(g, tr, te) == 0
+
+
+def test_splitting_shared_groups():
+    assert spl.shared_groups(["a", "a", "b", "c"], [0, 2], [1, 3]) == 0.5
+    assert spl.shared_groups(["a", "a", "b", "b"], [0, 1], [2, 3]) == 0.0
+
+
+def test_splitting_level_screen():
+    t = spl.level_screen(["m", "m", "m", "h", "h", "h", "h", "h", "h"], [0, 0, 0, 1, 1, 1, 1, 1, 1])
+    assert t.loc["m", "n"] == 3 and t.loc["m", "events"] == 0 and t.loc["m", "rate"] == 0
+    assert t.loc["m", "chance"] == approx((1 / 3) ** 3) and t.loc["h", "chance"] == approx((2 / 3) ** 6)
+    assert t.index.tolist() == ["m", "h"]                                           # sorted by chance
+    assert spl.level_screen(["a", "a", "b", "b"], [1, 0, 1, 0]).chance.tolist() == [1.0, 1.0]
+
+
+def test_splitting_adversarial_auc():
+    assert spl.adversarial_auc(_ByFirst, [[0], [1], [0], [1]], [0, 1, 0, 1], k=2) == 1.0
+    assert spl.adversarial_auc(_ByFirst, [[0], [0], [0], [0]], [0, 1, 0, 1], k=2) == 0.5

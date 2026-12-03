@@ -656,6 +656,50 @@ def test_regression_bias_variance():
     assert r["total"] == approx(2.5) and r["mse"] == approx(2.5)
 
 
+def _en_data(n=60, d=6, seed=0):
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(n, d))
+    X[:, 1] = X[:, 0] + 0.1 * rng.normal(size=n)   # a near-twin pair, where coordinate descent crawls
+    return X, X[:, 0] + 0.5 * X[:, 2] + rng.normal(size=n)
+
+
+def test_regression_elastic_net_cd():
+    assert rg.elastic_net_cd([-1, 1], [-2, 2], alpha=1, l1_ratio=0.5) == approx([0, 1])
+    X, y = _en_data()
+    Z = (X - X.mean(0)) / X.std(0)
+    assert rg.elastic_net_cd(Z, y, 0.05, 1.0) == approx(rg.lasso_cd(Z, y, 0.05), abs=1e-8)        # l1_ratio 1: lasso
+    assert rg.elastic_net_cd(Z, y, 0.05, 0.0) == approx(rg.ridge_fit(Z, y, 0.05 * 60), abs=1e-8)  # 0: ridge, alpha·n
+
+
+def test_regression_elastic_net_path():
+    al, P = rg.elastic_net_path([-1, 1], [-2, 2], l1_ratio=1, alphas=[2, 1, 0.5])
+    assert P[:, 1] == approx([0, 1, 1.5]) and P[:, 0] == approx([0, 0, 0])
+    assert rg.elastic_net_path([-1, 1], [-2, 2], l1_ratio=0.5)[0][0] == approx(4)
+    assert rg.elastic_net_path([-1, 1], [-2, 2], l1_ratio=0.5, alphas=[1])[1][0] == approx([0, 1])
+    X, y = _en_data()   # the exact path solver agrees with coordinate descent on standardised columns
+    Z = (X - X.mean(0)) / X.std(0)
+    al, P = rg.elastic_net_path(Z, y, l1_ratio=0.5)
+    assert np.all(P[0, 1:] == 0) and P[-1, 1:] == approx(rg.elastic_net_cd(Z, y, al[-1], 0.5)[1:], abs=1e-7)
+    rng = np.random.default_rng(1)   # fewer patients than inputs: the lasso's active block goes singular; KKT still hold
+    X, y = rng.normal(size=(15, 30)), rng.normal(size=15)
+    al, P = rg.elastic_net_path(X, y, l1_ratio=1, eps=1e-3)
+    Z, yc = (X - X.mean(0)) / X.std(0), y - y.mean()
+    g = Z.T @ (yc - Z @ (P[-1, 1:] * X.std(0))) / 15
+    assert np.abs(g).max() <= al[-1] * (1 + 1e-3) and np.sum(P[-1, 1:] != 0) <= 14
+
+
+def test_regression_elastic_net_cv():
+    r = rg.elastic_net_cv([0, 1, 2, 3], [0, 0, 0, 4], l1_ratio=1, alphas=[1e6], k=4)
+    assert r["mean"] == approx([16 / 3]) and r["best"] == 0 and r["coef"] == approx([1, 0])
+    X, y = _en_data()
+    r = rg.elastic_net_cv(X, y, l1_ratio=1, k=5, seed=0)
+    assert r["cv"].shape == (5, 50) and r["mean"][r["best"]] == r["mean"].min() and r["coef"][1] != 0
+
+
+def test_regression_relative_risk():
+    assert rg.relative_risk([0, 0], [-1, 1]) == approx(1) and rg.relative_risk([-0.5, 0.5], [-1, 1]) == approx(0.25)
+
+
 # ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
 def test_classification_sigmoid():
     assert cl.sigmoid(0) == 0.5 and cl.sigmoid(LN3) == approx(0.75)

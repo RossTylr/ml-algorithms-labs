@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 37 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 38 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -355,3 +355,15 @@ A coefficient learned from a sliver is unsteady. Its *standard error*, the typic
 > 📈 *Severity: SD {w0[*
 
 <sub>P2 · explain · `04_regression/02_multiple_linear/01_multiple_linear_regression_multicollinearity.ipynb`</sub>
+
+### Ridge, Lasso & Elastic Net
+
+A *biomarker* is one blood-test result. The clinic wants one number per patient, a *score*, that is higher the more likely the patient is to have the disease. The score adds up the tests, each multiplied by a *weight*. The weights are learned from past patients whose diagnosis is known. *Least squares* picks the weights that make the gaps between each past patient's score and their diagnosis (1 for the disease, 0 for none) as small as possible, with each gap squared and the squares added. Each test is first measured in *SDs* (standard deviations: the typical distance of a result from the test's average), so every weight is per SD and the charge described below falls on every test alike.
+
+Picture the 50 tests as 50 sentries reporting on one stretch of ground, most of whom cannot see it. Least squares listens to every sentry. So it also picks up the chance mutterings of the blind ones about these particular patients, and those mutterings mislead it about the next patients. A *penalty* charges for every weight: a sentry is heard only if what they add pays the charge. *Ridge* charges by the square of each weight; it turns every sentry down, but none to silence. The *lasso* charges by each weight's size. Any sentry whose contribution does not cover the charge is silenced: their weight is exactly zero. Two sentries standing side by side report the same thing; call them *near-twins*. Ridge splits the credit between them. The lasso tends to keep one, and which one can turn on a chance difference in a few patients. The *elastic net* charges a blend of the two, so it can silence sentries yet keep twins together. How hard to charge, the *penalty strength*, is chosen by *cross-validation*. Hide a fifth of the past patients, fit at each strength on the rest, and score the hidden fifth. Repeat until every patient has been hidden once, and keep the strength that scored best.
+
+To judge a score we use new patients. The program that made up every patient, the *generator*, also fixes the *true score*: the best any weighted sum of these tests can do. An input whose true weight is 0 is a *null*. *Relative risk* is the yardstick of the study this notebook follows; it is not the risk ratio of epidemiology. It is how far a fitted score sits from the true score over new patients, on a scale where 0 is the true score and 1 is giving everyone the same average score. The *AUC* is the chance that a randomly chosen patient with the disease scores above a randomly chosen patient without it. A cut-off on the score flags patients. *Sensitivity* is the share of patients with the disease whom it flags; *specificity* is the share of patients without it whom it leaves unflagged. Here the cut-off keeps specificity at 0.90: one healthy patient in ten is flagged. The *signal-to-noise ratio* (SNR) compares how much the true score varies between patients with how much the diagnoses scatter around it. This generator fixes it, so the number of past patients is varied instead, as a rough stand-in.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `04_regression/04_regularised/01_ridge_lasso_elastic_net.ipynb`</sub>

@@ -2,6 +2,17 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 04.04.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 2). No findings stand. Round 1's F1–F2 were revised in the 🔬 explainer (cell 2) and the Experiment 2 result (cell 10), with no code change. F1: the gap from Hastie et al.'s sequence model came from the fixed 52-input, non-orthogonal design, not the noise shape. F2: u = 1/(1 + α) follows from the paragraph's own premises without the extra condition. Round 2 re-derived the age undo-share and re-tested Exp 3's "ridge's 0.1824 comes from the nulls" (nulls zeroed: 0.0946 vs lasso 0.0875), and the reading holds. The builder's revision report was not delivered; the pre-revision diff shows only cells 2 and 10 changed.
+
+Round 2:
+PASS — no findings.
+
+Round 1:
+F1: 🔬 — cell 2, 🔬 "Signal axis" (carried into cell 10) — The paragraph uses a result from the orthogonal Gaussian sequence model ("n·SNR is the information"; least squares variance "growing like dσ²/n") to justify "n moves along the axis". It says the match is only approximate because the noise is not Gaussian. That is not the main reason. The number of inputs stays at d = 52 while n runs from 50 to 3,200, so n is below d at 50 patients, whereas Hastie's medium setting keeps n/p = 5. The inputs are also far from orthogonal: the twins correlate at 0.9963. So an assumption is presented as a result, and the wrong cause is given for where it fails. — Evidence: cell 9 prints least squares RR 2.0662 at 100 patients, where n × SNR = 57.4. The sequence model predicts d/(n·SNR) = 52/57.4 ≈ 0.91. That is a 2.3-fold gap, close to the random-design factor n/(n − d − 1) = 100/47 ≈ 2.1, so the gap comes from the design, not the noise shape. At 50 patients (n × SNR 28.7, which cell 10 places inside "Hastie et al.: 25 to 3,000") least squares cannot be fitted at all (NaN). Cell 10's range comparison therefore rests on that assumption.
+F2: 🔬 — cell 2, 🔬 "Age" — The paragraph says "If bm_02 were also uncorrelated with the other inputs, ridge would give β̂_age/β̂_02 = −ρ/(1 + α), so u = 1/(1 + α); here bm_02 also correlates with the other informative markers through the disease, so that is a guide, not the measured u." That condition is not needed, and the reason given is false. The paragraph's own premises are that c_age = 0 and that age correlates only with bm_02. Under those premises, age's row of (G + αI)β = c is (1 + α)β_age + ρβ_02 = 0. So u = 1/(1 + α) holds exactly in the population, whatever bm_02's other correlations. Any gap between this and the measured u comes from sampling and from α varying across studies. — Evidence: the algebra on the notebook's own normal equations and premises. In addition, I re-ran the 50 ridge fits at 400 patients with the notebook's seeds and CV settings: the median of 1/(1 + α̂) is 0.654, the same as cell 14's printed ridge median u at 400 (0.654).
+
 ## 04.03.01
 
 BUILT — 1 reviewer finding standing (attempt 2). Round 2's F1 stands in the notebook's review cell; round 1's F1–F3 were revised (F2 by proving the variance infinite once 2p ≥ n − 1, hatching degrees 10–15 in the CENTRAL figure and qualifying `bias_variance`'s docstring; F3 by scoring the five fold curves behind each CV score). The builder itself flagged the cell 6 mean-at-degree-15 title as out of its scope; round 2's F1 is that cell. Round 2's U1 (is Var f̂_9 finite at n = 20?) remains open.

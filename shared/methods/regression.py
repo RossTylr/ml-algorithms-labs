@@ -6,7 +6,8 @@ import numpy as np
 
 __all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "leverage", "ols_intervals", "cooks_distance",
            "ridge_fit", "soft_threshold", "lasso_cd", "vif", "ols_coef", "ols_bootstrap", "poly_design", "poly_fit",
-           "poly_predict", "poly_weights", "poly_cv_mse", "bias_variance"]
+           "poly_predict", "poly_weights", "poly_cv_mse", "bias_variance", "elastic_net_cd", "elastic_net_path",
+           "elastic_net_cv", "relative_risk"]
 
 
 def _X(X) -> np.ndarray:
@@ -407,3 +408,173 @@ def bias_variance(preds, truth, noise_var: float = 0.0) -> dict:
     b2, v = plug - float(var.mean()) / R, float(var.mean())
     return {"bias2": b2, "variance": v, "noise": float(noise_var), "total": b2 + v + noise_var, "bias2_plugin": plug,
             "mse": float(((P - t) ** 2).mean()) + noise_var}
+
+
+def elastic_net_cd(X, y, alpha: float, l1_ratio: float = 0.5, n_iter: int = 100000, tol: float = 1e-12) -> np.ndarray:
+    """Elastic net by coordinate descent: least squares plus a blend of the lasso's and ridge's penalties.
+
+    🗣️ Plain: a blend of two ways to stop a model trusting noise. The lasso part sets weak weights to exactly zero;
+    the ridge part shrinks every weight a little and shares weight between tests that measure the same thing, so
+    near-twins are kept together rather than one dropped at random.
+    💻 Developer: centre X and y; G = XcᵀXc/n, c = Xcᵀyc/n; cycle over columns,
+    βⱼ ← S(cⱼ − Σ_{k≠j} Gⱼₖβₖ, α·l1_ratio) / (Gⱼⱼ + α(1 − l1_ratio)), until no βⱼ moves more than tol; O(n·d²) once
+    for G, then O(d²) per sweep. Scale X first. Nearly collinear columns make the sweeps crawl (hundreds per α).
+    🔬 Technical: argmin (1/2n)‖y − b0 − Xβ‖² + α(ρ‖β‖₁ + ½(1 − ρ)‖β‖²₂) with ρ = l1_ratio (Zou and Hastie 2005, in
+    glmnet's scaling); strictly convex for ρ < 1, so the minimiser is unique. ρ = 1 is the lasso (lasso_cd); ρ = 0 is
+    ridge, equal to ridge_fit with its alpha = nα. Coordinate descent converges for a smooth loss plus a separable
+    convex penalty (Tseng 2001).
+
+    Hand-derived: X = [−1, 1], y = [−2, 2]: G = 1, c = 2; β = S(2, 1·0.5)/(1 + 1·0.5) = 1.5/1.5 = 1, so
+    elastic_net_cd([−1, 1], [−2, 2], alpha=1, l1_ratio=0.5) = [0, 1].
+    """
+    X, y = _X(X), np.asarray(y, float)
+    xm, ym = X.mean(0), y.mean()
+    Xc = X - xm
+    G, c = Xc.T @ Xc / len(y), Xc.T @ (y - ym) / len(y)
+    H = G + alpha * (1 - l1_ratio) * np.eye(X.shape[1])
+    beta = _cd_gram(H, c, alpha * l1_ratio, np.zeros(X.shape[1]), n_iter, tol)
+    return np.concatenate([[ym - xm @ beta], beta])
+
+
+def _cd_gram(H, c, l1: float, b, n_iter: int = 100000, tol: float = 1e-12) -> np.ndarray:
+    """argmin ½bᵀHb − cᵀb + l1‖b‖₁ by cyclic coordinate descent from b: bⱼ ← S(cⱼ − Σ_{k≠j} Hⱼₖbₖ, l1) / Hⱼⱼ."""
+    b = np.array(b, float)
+    g = c - H @ b                                                  # c − Hb, kept up to date as each weight moves
+    for _ in range(n_iter):
+        move = 0.0
+        for j in range(len(b)):
+            new = soft_threshold(g[j] + H[j, j] * b[j], l1) / H[j, j] if H[j, j] > 0 else 0.0
+            if new != b[j]:
+                g -= H[:, j] * (new - b[j])
+                move, b[j] = max(move, abs(new - b[j])), new
+        if move < tol:
+            break
+    return b
+
+
+def _feature_sign(H, c, l1: float, b) -> np.ndarray:
+    """argmin ½bᵀHb − cᵀb + l1‖b‖₁ by feature-sign search (Lee, Battle, Raina and Ng 2007), warm-started at b.
+    Its step needs the active block of H invertible; where it is not (a lasso with as many active weights as the
+    patients allow), or the steps run out, coordinate descent finishes from where the search stopped."""
+    d, b = len(c), np.array(b, float)
+    if l1 == 0:                                                    # ridge: no kinks, one linear solve
+        return np.linalg.solve(H, c)
+    f = lambda v: 0.5 * v @ H @ v - c @ v + l1 * np.abs(v).sum()
+    tol = 1e-12 + 1e-9 * max(np.abs(c).max(), l1)
+    for _ in range(4 * d + 50):
+        g, nz = c - H @ b, b != 0
+        gap = np.where(nz, -np.inf, np.abs(g) - l1)                # how far each zero weight breaks optimality
+        j = int(np.argmax(gap))
+        if gap[j] <= tol and np.all(np.abs(g[nz] - l1 * np.sign(b[nz])) <= tol):
+            return b
+        th = np.sign(b)
+        if gap[j] > tol:
+            th[j] = np.sign(g[j])                                  # activate the worst violator
+        for _ in range(4 * d + 50):                                # feature-sign steps with the signs th fixed
+            A = np.flatnonzero(th)
+            new = np.zeros(d)
+            new[A], _, rank, _ = np.linalg.lstsq(H[np.ix_(A, A)], c[A] - l1 * th[A], rcond=None)
+            if rank < len(A):                                      # singular active block: no unique step
+                return _cd_gram(H, c, l1, b, 2000, 1e-9)
+            cand = [new]
+            for k in A[(b[A] != 0) & (np.sign(new[A]) != np.sign(b[A]))]:   # where a weight crosses zero on b → new
+                q = b + b[k] / (b[k] - new[k]) * (new - b)
+                q[k] = 0.0
+                cand.append(q)
+            b = min(cand, key=f)
+            b[np.abs(b) < 1e-15] = 0.0
+            th, g, nz = np.sign(b), c - H @ b, b != 0
+            if np.all(np.abs(g[nz] - l1 * th[nz]) <= tol):
+                break
+    return _cd_gram(H, c, l1, b, 2000, 1e-9)                       # out of steps: finish by coordinate descent
+
+
+def elastic_net_path(X, y, l1_ratio: float = 0.5, alphas=None, n_alphas: int = 50, eps: float | None = None,
+                     standardise: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    """The elastic net (the lasso at l1_ratio = 1, ridge at 0) at every penalty strength on a grid, strongest first.
+
+    🗣️ Plain: start with a penalty so strong that every test's weight is zero, then relax it step by step and watch
+    which tests come in, in what order, and how far each weight grows.
+    💻 Developer: standardise X (column mean, SD with divisor n) and centre y; G, c as in elastic_net_cd. Grid:
+    α_max = max|c|/max(l1_ratio, 0.001) (for l1_ratio > 0 the smallest α at which every weight is 0) down to
+    eps·α_max, log-spaced (eps 0.001 if n ≥ d, else 0.01, as glmnet). At each α, warm-started from the last, solve
+    exactly by feature-sign search (Lee et al. 2007): bring in the zero weight whose gradient most exceeds the l1
+    penalty, solve the active weights' linear system with their signs fixed, stop at the first sign change if that
+    lowers the objective, repeat. Returns (alphas, coefs), coefs on X's own scale, intercept first, shape
+    (n_alphas, d + 1). O(n·d²) once for G, then O(|A|³) per step for |A| active weights, a few steps per α. Where
+    the active block is singular (a lasso with fewer patients than inputs, near the weak end of its path) coordinate
+    descent takes over (until no weight moves 1e-9 in a sweep, at most 2,000 sweeps), so those weights are close, not
+    exact.
+    🔬 Technical: the objective of elastic_net_cd on standardised columns z = (x − x̄)/s, so the penalty counts every
+    column's SD as one unit, mapped back by β = β_z/s, b0 = ȳ − x̄ᵀβ. Feature-sign search reaches the exact minimiser
+    in finitely many steps, the objective falling strictly at each (Lee et al. 2007); it needs the active block of
+    G + α(1 − ρ)I invertible, which holds for ρ < 1 and, for the lasso, for columns in general position.
+
+    Hand-derived: X = [−1, 1], y = [−2, 2] is already standardised and c = 2. For l1_ratio = 1 the slope is S(2, α):
+    alphas [2, 1, 0.5] → slopes [0, 1, 1.5]. For l1_ratio = 0.5 the default α_max is 2/0.5 = 4, and at α = 1 the
+    slope is S(2, 0.5)/1.5 = 1.
+    """
+    X, y = _X(X), np.asarray(y, float)
+    n, d = X.shape
+    xm, s = X.mean(0), X.std(0)
+    s = np.where((s > 0) & standardise, s, 1.0)
+    Z, ym = (X - xm) / s, y.mean()
+    G, c = Z.T @ Z / n, Z.T @ (y - ym) / n
+    if alphas is None:
+        amax = np.abs(c).max() / max(l1_ratio, 1e-3)
+        alphas = amax * np.logspace(0, np.log10(eps or (1e-3 if n >= d else 1e-2)), n_alphas)
+    alphas = np.asarray(alphas, float)
+    b, out = np.zeros(d), np.empty((len(alphas), d + 1))
+    for i, a in enumerate(alphas):
+        b = _feature_sign(G + a * (1 - l1_ratio) * np.eye(d), c, a * l1_ratio, b)
+        beta = b / s
+        out[i] = np.concatenate([[ym - xm @ beta], beta])
+    return alphas, out
+
+
+def elastic_net_cv(X, y, l1_ratio: float = 0.5, alphas=None, k: int = 5, seed: int | None = None,
+                   n_alphas: int = 50, eps: float | None = None) -> dict:
+    """k-fold cross-validated mean squared error along an elastic net path, and the fit at the α it picks.
+
+    🗣️ Plain: to choose how hard to penalise, hide a fifth of the patients, fit at every penalty strength on the
+    rest, score each fit on the hidden fifth, and repeat until every patient has been hidden once; keep the strength
+    with the smallest average miss, and refit on all the patients at that strength.
+    💻 Developer: alphas from elastic_net_path on all patients unless given; folds = evaluation.kfold_indices(n, k,
+    seed); per fold, elastic_net_path(X_train, y_train, l1_ratio, alphas) and mean((y_test − ŷ)²) at each α.
+    Returns {"alphas", "cv" (k × m fold scores), "mean", "se" (fold SD/√k), "best" (index of the least mean),
+    "alpha", "coef" (all patients at that α, intercept first), "path" (all patients, every α)}. O((k + 1)·path).
+    🔬 Technical: mean(α) estimates the expected squared error on a new patient of the procedure fitted to
+    (k − 1)n/k patients at α (Stone 1974); the least of m such estimates is optimistic as an estimate of its own
+    error, and the fold scores share patients, so "se" understates the uncertainty. Each fold is standardised on
+    its own training patients.
+
+    Hand-derived: x = [0, 1, 2, 3], y = [0, 0, 0, 4], k = 4 in order (leave one out), one α so large that every
+    slope is 0: each fit predicts its training mean, missing the hidden 0s by 4/3 and the hidden 4 by 4; mean
+    (3·16/9 + 16)/4 = 16/3.
+    """
+    from .evaluation import kfold_indices
+    X, y = _X(X), np.asarray(y, float)
+    alphas, path = elastic_net_path(X, y, l1_ratio, alphas, n_alphas, eps)
+    cv = np.array([((y[te, None] - add_intercept(X[te]) @ elastic_net_path(X[tr], y[tr], l1_ratio, alphas)[1].T) ** 2)
+                   .mean(0) for tr, te in kfold_indices(len(y), k, seed)])
+    m = cv.mean(0)
+    best = int(np.argmin(m))
+    return {"alphas": alphas, "cv": cv, "mean": m, "se": cv.std(0, ddof=1) / np.sqrt(k), "best": best,
+            "alpha": float(alphas[best]), "coef": path[best], "path": path}
+
+
+def relative_risk(pred, truth) -> float:
+    """Relative risk in the sense of Hastie, Tibshirani and Tibshirani (2018): a fit's mean squared distance from the
+    true mean, as a share of the true mean's own variance. Not the epidemiologists' risk ratio.
+
+    🗣️ Plain: how far a fitted score sits from the true score, over new patients, on a scale where 0 is the truth
+    itself and 1 is giving every patient the same average score.
+    💻 Developer: mean((pred − truth)²) / var(truth), both over the same new patients (var with divisor n); O(n).
+    🔬 Technical: RR(f̂) = E(f̂(x₀) − f(x₀))² / Var f(x₀). For linear f = b₀ + xᵀβ₀ and f̂ = b̂₀ + xᵀβ̂ with
+    x₀ ~ (μ, Σ): [(β̂ − β₀)ᵀΣ(β̂ − β₀) + (b̂₀ − b₀ + μᵀ(β̂ − β₀))²] / β₀ᵀΣβ₀, Hastie et al.'s §3.1 definition plus
+    the intercept they omit. The constant f̂ = E f(x₀) scores 1.
+
+    Hand-derived: truth [−1, 1]: pred [0, 0] → 1/1 = 1; pred [−0.5, 0.5] → 0.25/1 = 0.25.
+    """
+    p, t = np.asarray(pred, float), np.asarray(truth, float)
+    return float(((p - t) ** 2).mean() / t.var())

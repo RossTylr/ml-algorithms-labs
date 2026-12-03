@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 33 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 34 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -307,3 +307,13 @@ Besides referrals per 100 patients, the promise is counted three ways. *Sensitiv
 > 📈 *Destination raised the promised AUC by a mean {dif(*
 
 <sub>P2 · decide · `03_data_engineering/05_splitting/01_leakage_stratification_temporal_splits.ipynb`</sub>
+
+### Resampling & Cost-Sensitive Learning
+
+A sentry who has seen two real attacks in a hundred nights can be right on almost every night by always calling "all clear", and be useless on the two that matter. A triage model, a formula fitted to the records of past casualties, feels the same pull. It gives each casualty a *risk*, its estimate of the chance that they are *T1* (need immediate treatment), and flags them when the risk reaches a *cut-off*. When only about 2 in 100 are T1, a model that hardly ever flags anyone scores well on *accuracy*, the share of its calls that are right. There are four ways to stop that. *Weights*: count each T1 in the records as many casualties, so that the T1 and the rest weigh the same. *Undersampling*: learn from every T1 and an equal number of the others, picked by lottery; the rest are thrown away. *SMOTE*: invent extra T1 casualties, each part of the way between two real T1 casualties who are alike, until the two groups are equal. *The cost rule*: leave the records as they are and move the cut-off instead. If missing a T1 costs as much as ten *over-triaged* casualties (sent to the immediate team when they did not need it), flag anyone whose risk is 1 in 11 or more.
+
+The first three methods teach the model that half of everyone is T1, so its risks come out far too high. Cut at the usual halfway mark of 0.5, such a model flags roughly as if a miss cost as many over-triages as there are other casualties for each T1. Shifting its risks back to the real share of T1 brings them roughly back to chances. Three yardsticks judge any rule. *Sensitivity* is the share of T1 casualties flagged. *Specificity* is the share of the others not flagged. *Cost* is ten for every missed T1 plus one for every over-triage, counted per 1,000 casualties. Two summaries slide the cut-off through every value. *ROC-AUC* is the chance that a T1 casualty gets a higher risk than one who is not T1: 0.5 is a coin toss and 1 is perfect. *PR-AUC* averages *precision*, the share of the flagged who really are T1, as the cut-off comes down. A model with no skill scores the T1 share itself on PR-AUC, not 0.5.
+
+> 📈 *(central figure)*
+
+<sub>P5 · decide · `03_data_engineering/06_imbalance/01_resampling_cost_sensitive_learning.ipynb`</sub>

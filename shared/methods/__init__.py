@@ -7,7 +7,7 @@ with its docstring and its test, in the same commit.
 
     from shared.methods import linalg, calculus, optimisation, probability, statistics, regression, classification, ensembles, evaluation
     from shared.methods import numerics, streams, arrays, frames, charts, wrangling, queries, versioning, reproducibility
-    from shared.methods import engineering, pipelines, features, scaling, encoding, splitting
+    from shared.methods import engineering, pipelines, features, scaling, encoding, splitting, imbalance
     linalg.cosine_similarity([1, 0], [1, 1])      # 0.7071…
 """
 from . import (
@@ -21,6 +21,7 @@ from . import (
     evaluation,
     features,
     frames,
+    imbalance,
     linalg,
     numerics,
     optimisation,
@@ -37,5 +38,5 @@ from . import (
     wrangling,
 )
 
-__all__ = ["linalg", "calculus", "optimisation", "probability", "statistics", "regression", "classification", "ensembles", "evaluation", "numerics", "streams", "arrays", "frames", "charts", "wrangling", "queries", "versioning", "reproducibility", "engineering", "pipelines", "features", "scaling", "encoding", "splitting"]
+__all__ = ["linalg", "calculus", "optimisation", "probability", "statistics", "regression", "classification", "ensembles", "evaluation", "numerics", "streams", "arrays", "frames", "charts", "wrangling", "queries", "versioning", "reproducibility", "engineering", "pipelines", "features", "scaling", "encoding", "splitting", "imbalance"]
 FAMILIES = tuple(__all__)

@@ -2220,3 +2220,56 @@ def test_splitting_level_screen():
 def test_splitting_adversarial_auc():
     assert spl.adversarial_auc(_ByFirst, [[0], [1], [0], [1]], [0, 1, 0, 1], k=2) == 1.0
     assert spl.adversarial_auc(_ByFirst, [[0], [0], [0], [0]], [0, 1, 0, 1], k=2) == 0.5
+
+
+# ── evaluation: precision–recall (03.06.01) ─────────────────────────────────────────────────────────────────────────
+def test_evaluation_pr_points():
+    r, p, t = ev.pr_points([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8])
+    assert t.tolist() == [0.8, 0.4, 0.35, 0.1]
+    assert r.tolist() == [0.5, 0.5, 1, 1] and p == approx([1, 0.5, 2 / 3, 0.5])
+    r, p, t = ev.pr_points([1, 0, 1], [0.5, 0.5, 0.2])               # a tie counts once, both rows together
+    assert t.tolist() == [0.5, 0.2] and r.tolist() == [0.5, 1] and p == approx([0.5, 2 / 3])
+
+
+def test_evaluation_average_precision():
+    from sklearn.metrics import average_precision_score
+    assert ev.average_precision([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8]) == approx(0.8333333)
+    rng = np.random.default_rng(0)
+    y, s = rng.random(2000) < 0.05, np.round(rng.normal(size=2000), 1)   # rare positives and heavy ties
+    assert ev.average_precision(y, s + y) == approx(average_precision_score(y, s + y))
+
+
+# ── imbalance (03.06.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import imbalance as imb  # noqa: E402
+
+
+def test_imbalance_class_weights():
+    w = imb.class_weights([1, 0, 0, 0])
+    assert w == approx([2, 2 / 3, 2 / 3, 2 / 3]) and w[:1].sum() == approx(w[1:].sum())
+    with pytest.raises(ValueError):
+        imb.class_weights([0, 0])
+
+
+def test_imbalance_undersample():
+    i = imb.undersample([1, 0, 0, 1, 0], seed=0)
+    assert len(i) == 4 and {0, 3} <= set(i.tolist()) and set(i.tolist()) <= {0, 1, 2, 3, 4} and list(i) == sorted(i)
+    assert np.asarray([1, 0, 0, 1, 0])[i].sum() == 2
+
+
+def test_imbalance_smote():
+    X = np.array([[0, 0], [2, 0], [10, 0]], float)                     # the docstring's three rare patients, k = 1
+    S, pairs, u = imb.smote(X, [1, 1, 1], k=1, n_new=300, seed=0)
+    assert S.shape == (300, 2) and ((u >= 0) & (u < 1)).all()
+    assert {tuple(p) for p in pairs.tolist()} == {(0, 1), (1, 0), (2, 1)}
+    assert S == approx(X[pairs[:, 0]] + u[:, None] * (X[pairs[:, 1]] - X[pairs[:, 0]]))
+    X2, y2 = np.vstack([X[:1], [[5, 5]], X[1:], [[6, 6]], [[7, 7]], [[8, 8]]]), np.array([1, 0, 1, 1, 0, 0, 0])
+    S2, pairs2, _ = imb.smote(X2, y2, k=1, seed=0)                     # pairs index X2's rows; default n₀ − n₁ = 1
+    assert S2.shape == (1, 2) and set(pairs2.ravel().tolist()) <= {0, 2, 3}
+    assert imb.smote(X, [1, 1, 1], k=1)[0].shape == (0, 2)            # no common patients: nothing to balance
+
+
+def test_imbalance_prior_shift():
+    assert imb.prior_shift(0.5, 0.5, 0.02) == approx(0.02)
+    assert imb.prior_shift(0.8, 0.5, 0.1) == approx(0.30769, abs=1e-5)
+    p = np.array([0.1, 0.5, 0.9])
+    assert imb.prior_shift(imb.prior_shift(p, 0.5, 0.02), 0.02, 0.5) == approx(p)

@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 __all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "mcc",
-           "cohens_kappa", "brier_score", "kfold_indices"]
+           "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision"]
 
 
 def confusion(y_true, y_pred) -> tuple[int, int, int, int]:
@@ -182,3 +182,48 @@ def kfold_indices(n: int, k: int, seed: int | None = None) -> list[tuple[np.ndar
     idx = np.arange(n) if seed is None else np.random.default_rng(seed).permutation(n)
     folds = np.array_split(idx, k)
     return [(np.concatenate([f for j, f in enumerate(folds) if j != i]), folds[i]) for i in range(k)]
+
+
+def pr_points(y_true, score) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Precision–recall curve: at every threshold on the score, the share of ill patients caught and the share of the
+    flagged who are ill.
+
+    🗣️ Plain: slide the cut-off down from the highest score; at each step count how many of the ill are now flagged
+    (recall, the same as sensitivity) and, of everyone flagged so far, how many are ill (precision, the same as the
+    positive predictive value). When the condition is rare, precision falls fast as the cut-off comes down, because
+    each step flags many well patients for every ill one.
+    💻 Developer: sort by score, descending; cumulative true and false positives at the last row of each distinct
+    score; recall = TP/P, precision = TP/(TP + FP); returns (recall, precision, thresholds) with thresholds the
+    distinct scores, descending; O(n log n) time, O(n) memory.
+    🔬 Technical: {(TPR(t), PPV(t)) : t a distinct score}, PPV(t) = π·TPR(t) / (π·TPR(t) + (1 − π)·FPR(t)) with π the
+    share of ill patients: unlike the ROC curve it depends on π, and a score with no skill has PPV = π at every t.
+    Invariant to any strictly increasing transform of the score.
+
+    Hand-derived: y = [0, 0, 1, 1], score = [0.1, 0.4, 0.35, 0.8]: thresholds [0.8, 0.4, 0.35, 0.1], TP [1, 1, 2, 2],
+    FP [0, 1, 1, 2] → recall [0.5, 0.5, 1, 1], precision [1, 0.5, 0.6667, 0.5].
+    """
+    y, s = np.asarray(y_true).astype(bool), np.asarray(score, float)
+    o = np.argsort(-s, kind="stable")
+    y, s = y[o], s[o]
+    last = np.r_[np.flatnonzero(np.diff(s)), len(s) - 1]       # last row of each run of equal scores
+    tp = np.cumsum(y)[last]
+    fp = (last + 1) - tp
+    return tp / y.sum(), tp / (tp + fp), s[last]
+
+
+def average_precision(y_true, score) -> float:
+    """Average precision: the area under the precision–recall curve, as a step sum (often called PR-AUC).
+
+    🗣️ Plain: walk down the list from the highest score; every time another ill patient is caught, note what share of
+    those flagged so far are ill; average those shares. 1 means every ill patient was ranked above every well one; a
+    score with no skill gets the share of ill patients, not one half.
+    💻 Developer: recall, precision = pr_points(y, score)[:2]; Σ (R_k − R_{k−1})·P_k with R_0 = 0; O(n log n). The same
+    value as sklearn.metrics.average_precision_score.
+    🔬 Technical: AP = Σ_k (R_k − R_{k−1}) P_k, the PR curve integrated as a right-continuous step function (no
+    trapezoids, which overstate it); its expected value for a random score is π, and it changes with π for a fixed
+    score, whereas the ROC AUC does not.
+
+    Hand-derived: the pr_points example: 0.5·1 + 0·0.5 + 0.5·0.6667 + 0·0.5 = 0.8333.
+    """
+    r, p, _ = pr_points(y_true, score)
+    return float(np.sum(np.diff(np.r_[0.0, r]) * p))

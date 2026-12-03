@@ -1683,3 +1683,25 @@ def test_statistics_gaussian_mixture():
     assert sf == approx(0.73862493) and pdf == approx(0.22646663)
     pdf, sf = st.gaussian_mixture(np.array([-50.0, 50.0]), [1.0], [0], [1])
     assert sf == approx([1, 0]) and pdf == approx([0, 0])
+
+
+def test_statistics_normal_posterior():
+    r = st.normal_posterior(-0.5, 0.5, 0, 0.5)
+    assert (r["weight"], r["mean"], r["sd"]) == approx((0.5, -0.25, 0.35355339))
+    assert (r["lo"], r["hi"], r["p_below"]) == approx((-0.94295191, 0.44295191, 0.76024994))
+    f = st.normal_posterior(-0.5, 0.5)                                     # flat prior: the Wald interval
+    assert (f["mean"], f["sd"], f["lo"], f["hi"], f["p_below"], f["weight"]) == approx((-0.5, 0.5, -1.47998199, 0.47998199, 0.84134475, 1))
+    r = st.normal_posterior(0.1, 0.4, -0.3, 0.2)
+    assert (r["weight"], r["mean"], r["sd"], r["p_below"]) == approx((0.2, -0.22, 0.17888544, 0.89062100))
+    v = st.normal_posterior(np.array([-0.5, 0.1]), np.array([0.5, 0.4]), np.array([0, -0.3]), np.array([0.5, 0.2]))
+    assert v["mean"] == approx([-0.25, -0.22]) and v["weight"] == approx([0.5, 0.2])
+    c = st.clt_interval([1, 2, 3], [4, 5, 6])                              # flat prior = the z interval on the same data
+    f = st.normal_posterior(c["est"], c["se"])
+    assert (f["lo"], f["hi"]) == approx((c["lo"], c["hi"]))
+
+
+def test_statistics_prior_patients():
+    assert st.prior_patients(0.5, 1.0) == approx(16) and st.prior_patients(1.0, 1.0) == approx(4)
+    n0 = st.prior_patients(0.3, 0.9)                                       # weight on n patients is n/(n + n0)
+    se = np.sqrt(4 * 0.9 ** 2 / 50)
+    assert st.normal_posterior(0, se, 0, 0.3)["weight"] == approx(50 / (50 + n0))

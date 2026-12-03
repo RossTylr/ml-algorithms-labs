@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 26 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 27 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -225,3 +225,17 @@ The shape of the top says how sure to be. A sharp peak means only a narrow range
 > 📈 *Experiment 2: the fitted risk at bm_01 = 2.0 narrowed from {T2.risk_p05[50]:.4f}–{T2.risk_p95[50]:.4f} at 50 patients to {T2.risk_p05[1000]:.4f}–{T2.risk_p95[1000]:.4f} at 1000; only {T2.finite_fit[10]:.4f} of 10-patient clinics had a finite score*
 
 <sub>P1 · predict · `02_statistical_foundations/08_mle/01_mle_in_practice.ipynb`</sub>
+
+### Two Philosophies, One Trial
+
+A trial gives one number for the drug: the average symptom score of the patients given it minus the average of those not given it. Call it the **effect**; here, below zero means the drug helped. The number wobbles: a different handful of patients would give a different one. The **standard error** (SE) is the size of that wobble, the typical distance between a trial's number and the true effect. It comes from how spread out the patients' scores are, and it shrinks as patients are added. Over many trials the numbers would pile up in a bell-shaped curve around the true effect. There are two ways to turn the number and its wobble into a range.
+
+The **frequentist** way gives a **95% confidence interval**: the number plus or minus a multiple of the SE, about two for a trial of fair size and more for a tiny one. Think of a fisherman casting a net of fixed size: the recipe catches the fish in 95 of every hundred casts. Any one cast either caught it or did not; the 95% belongs to the casting, not to this cast. Its companion, the **p-value**, asks: if the drug did nothing, how often would a trial show a number at least this favourable?
+
+The **Bayesian** way starts before the trial, with a **prior**: a belief about the effect, written as a best guess and how sure it is. A triage nurse's first impression of how ill a patient is works like this, and a set of observations then revises it. The trial's patients revise the prior into a **posterior**, which sits between the prior's guess and the trial's number, nearer whichever is surer. Its **95% credible interval** is the range that holds the effect with a 95% chance, given that prior and these patients, and the posterior gives what a clinician usually wants: the chance that the drug helps. A prior can be counted in patients: a prior as sure as a trial of forty patients outweighs a trial of ten, and is a fifth of the weight of a trial of two hundred. With no prior belief at all (a **flat** prior) the credible interval is the number plus or minus 1.96 SEs, and the chance the drug helps is one minus that p-value worked out from the same bell-shaped curve: the frequentist's numbers, read as a different claim.
+
+Two warnings. A credible interval is only as good as its prior: a confident prior centred in the wrong place carries its error into the answer, most of all in a small trial. And both ranges are about "the" effect, one number assumed for every patient; if the drug helps some patients more than others, neither says how much it helps the patient in front of you.
+
+> 📈 *Experiment 3: same patients, five priors (number = P(drug helps)): the posterior means spread over {SPREAD.iloc[0, 0]:.2f} SD at 10 patients and {SPREAD.iloc[3, 0]:.4f} SD at all 800*
+
+<sub>P3 · explain · `02_statistical_foundations/09_bayes_vs_freq/01_two_philosophies_one_trial.ipynb`</sub>

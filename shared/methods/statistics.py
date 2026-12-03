@@ -13,7 +13,7 @@ __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bo
            "two_proportion_test", "power_two_proportions", "n_two_proportions", "design_effect",
            "bootstrap_distribution", "permutation_distribution", "jackknife", "lognormal_median_interval",
            "poisson_loglik", "mle_poisson", "newton_mle", "logistic_overlap", "logistic_newton", "logistic_risk_interval",
-           "best_gaussian", "gaussian_mixture"]
+           "best_gaussian", "gaussian_mixture", "normal_posterior", "prior_patients"]
 
 
 def mean(x) -> float:
@@ -1029,3 +1029,51 @@ def gaussian_mixture(x, weights, means, sds):
     pdf = (w * np.exp(-0.5 * z ** 2) / (sd * math.sqrt(2 * math.pi))).sum(-1)
     sf = (w * ndtr(-z)).sum(-1)
     return (pdf, sf) if pdf.ndim else (float(pdf), float(sf))
+
+
+# ── a Normal prior meets a trial's estimate (02.09.01) ─────────────────────────────────────────────────────────────
+def normal_posterior(est, se, prior_mean=0.0, prior_sd=math.inf, level: float = 0.95, below: float = 0.0) -> dict:
+    """Posterior of an effect when a Normal prior meets a trial's estimate and standard error (the conjugate update).
+
+    🗣️ Plain: before the trial there is a belief about the drug's effect, a best guess and how sure (the prior). The
+    trial gives its own best guess and how sure (the estimate and its standard error). The answer after both (the
+    posterior) sits between the two guesses, closer to whichever is surer, and is surer than either. With no prior
+    belief at all the answer is the trial's own, and its credible interval is the usual estimate ± 1.96 standard errors.
+    💻 Developer: w = 1/(1 + se²/prior_sd²) (the data's share); mean = prior_mean + w·(est − prior_mean);
+    sd = √(w)·se; (lo, hi) = mean ∓ Φ⁻¹((1 + level)/2)·sd; p_below = Φ((below − mean)/sd). prior_sd = inf is a flat
+    prior (w = 1). Vectorised over arrays of est, se and the prior; O(1) per estimate. Returns
+    {"mean", "sd", "lo", "hi", "p_below", "weight"}.
+    🔬 Technical: with θ ~ N(m₀, s₀²) and θ̂ | θ ~ N(θ, se²), se treated as known, θ | θ̂ ~ N(m₁, s₁²), precisions adding:
+    1/s₁² = 1/s₀² + 1/se², m₁ = s₁²(m₀/s₀² + θ̂/se²). Equal-tailed credible interval m₁ ∓ z·s₁. With s₀ → ∞ it is the
+    Wald interval θ̂ ∓ z·se, and P(θ ≥ 0 | θ̂) = Φ(θ̂/se) is the one-sided z p-value for H₀: θ ≥ 0 against θ < 0, so
+    p_below (below = 0) is 1 − p.
+
+    Hand-derived: normal_posterior(−0.5, 0.5, 0, 0.5): w = 0.5, mean −0.25, sd √0.125 = 0.35355339,
+    interval (−0.94295191, 0.44295191), p_below = Φ(0.70710678) = 0.76024994. Flat: normal_posterior(−0.5, 0.5) gives
+    mean −0.5, sd 0.5, interval (−1.47998199, 0.47998199), p_below Φ(1) = 0.84134475. normal_posterior(0.1, 0.4, −0.3,
+    0.2): w = 6.25/31.25 = 0.2, mean −0.22, sd 1/√31.25 = 0.17888544, p_below 0.89062100.
+    """
+    from scipy.special import ndtr, ndtri
+    est, se = np.asarray(est, float), np.asarray(se, float)
+    m0, s0 = np.asarray(prior_mean, float), np.asarray(prior_sd, float)
+    w = 1 / (1 + se ** 2 / s0 ** 2)                                    # s0 = inf gives w = 1: a flat prior
+    mean, sd = m0 * (1 - w) + w * est, np.sqrt(w) * se
+    z = float(ndtri((1 + level) / 2))
+    out = {"mean": mean, "sd": sd, "lo": mean - z * sd, "hi": mean + z * sd, "p_below": ndtr((below - mean) / sd), "weight": w}
+    return {k: (float(v) if np.ndim(v) == 0 else v) for k, v in out.items()}
+
+
+def prior_patients(prior_sd, sd: float):
+    """How many patients a Normal prior on a difference in means is worth, in a trial split equally between two arms.
+
+    🗣️ Plain: a prior belief can be counted in patients: a trial of this many patients would give an estimate exactly
+    as sure as the prior is. A prior worth 40 patients outweighs a 10-patient trial four to one, and is a fifth of the
+    weight of a 200-patient trial.
+    💻 Developer: n₀ = 4·sd²/prior_sd², sd the outcome's SD within an arm; vectorised over prior_sd; O(1).
+    🔬 Technical: with n patients split equally, the difference in means has variance σ²(2/n + 2/n) = 4σ²/n; setting it to
+    s₀² gives n₀ = 4σ²/s₀². The posterior weight on the data is then n/(n + n₀) (normal_posterior's w).
+
+    Hand-derived: prior_patients(0.5, 1.0) = 4·1/0.25 = 16; prior_patients(1.0, 1.0) = 4.
+    """
+    n0 = 4 * sd ** 2 / np.asarray(prior_sd, float) ** 2
+    return float(n0) if np.ndim(n0) == 0 else n0

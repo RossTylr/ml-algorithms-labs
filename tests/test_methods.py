@@ -1760,3 +1760,180 @@ def test_statistics_inverse_variance_pool():
     assert (r["est"], r["se"]) == approx((2, 0.70710678))
     r = st.inverse_variance_pool([0, 3], [1, 2])
     assert (r["est"], r["se"], r["lo"], r["hi"]) == approx((0.6, 0.89442719, -1.15304508, 2.35304508))
+
+
+# ── pipelines ───────────────────────────────────────────────────────────────────────────────────────────────────────
+import pandas as pd  # noqa: E402
+
+from shared.methods import pipelines as pl  # noqa: E402
+
+
+def _pl_vitals(n_hours=24, **vals):
+    """A one-patient vitals table in load_vitals' columns, every vital constant unless given as a list."""
+    base = {"hr": 80.0, "rr": 16.0, "spo2": 96.5, "sbp": 120.0, "temp": 37.0}
+    base.update(vals)
+    return pd.DataFrame({"patient_id": 0, "hour": np.arange(n_hours),
+                         **{k: (v if isinstance(v, list) else [v] * n_hours) for k, v in base.items()}})
+
+
+def _pl_line(raw, code):
+    return raw[raw["code"] == code].iloc[0]
+
+
+def test_pipelines_raw_feed():
+    raw, truth = pl.raw_feed(_pl_vitals(), 0, lost=0, code_127=0, monitors={"B": 1})
+    t = _pl_line(raw, "TEMP")
+    assert (t["value"], t["unit"], t["taken"], t["patient_id"]) == ("98.60", "[degF]", "2024-03-01 00:00", "P0000")
+    assert len(raw) == 24 * 5 and len(truth) == 24 and truth["temp"].iloc[0] == 37.0 and (truth["monitor"] == "B").all()
+    raw, _ = pl.raw_feed(_pl_vitals(), 0, lost=0, code_127=0, monitors={"C": 1})
+    assert (_pl_line(raw, "SPO2")["value"], _pl_line(raw, "SPO2")["unit"]) == ("0.965", "ratio")
+    raw, _ = pl.raw_feed(_pl_vitals(), 0, lost=0, code_127=0, monitors={"C": 1}, mislabel_from=0)
+    assert (_pl_line(raw, "SPO2")["value"], _pl_line(raw, "SPO2")["unit"]) == ("0.965", "%")
+    raw, _ = pl.raw_feed(_pl_vitals(), 0, lost=0, code_127=1, monitors={"C": 1})
+    s = raw[raw["code"] == "SPO2"]
+    assert (s["value"] == "127").all() and (s["unit"] == "%").all()
+    assert len(pl.raw_feed(_pl_vitals(), 0, lost=1)[0]) == 0
+    raw, _ = pl.raw_feed(_pl_vitals(spo2=[np.nan] + [96.5] * 23), 0, lost=0, code_127=0, monitors={"A": 1})
+    assert _pl_line(raw, "SPO2")["value"] == ""                                 # a dropout arrives blank
+    assert pl.raw_feed(_pl_vitals(48), 1, lost=0)[0]["taken"].iloc[0] == "2024-03-02 00:00"
+
+
+def test_pipelines_extract():
+    raw = pd.DataFrame({"patient_id": ["P0003", "P0003"], "taken": ["2024-03-02 05:00"] * 2, "code": ["TEMP", "SPO2"],
+                        "value": ["98.60", ""], "unit": ["[degF]", "%"]})
+    t = pl.extract(raw)
+    assert len(t) == 1 and (t["patient_id"].iloc[0], t["hour"].iloc[0]) == (3, 29)
+    assert t["temp"].iloc[0] == 98.6 and t["temp_unit"].iloc[0] == "[degF]" and np.isnan(t["spo2"].iloc[0])
+    assert t[["hr", "rr", "sbp"]].isna().all(axis=None)
+    with pytest.raises(ValueError):                                         # two lines for one patient, hour, vital
+        pl.extract(pd.concat([raw, raw]))
+
+
+def _pl_units(temp, tu, spo2, su):
+    return pd.DataFrame({"patient_id": range(len(temp)), "hour": 0, "hr": 80.0, "rr": 16.0, "spo2": spo2, "sbp": 120.0,
+                         "temp": temp, "temp_unit": tu, "spo2_unit": su})
+
+
+def test_pipelines_convert_units():
+    T = _pl_units([98.6, 98.24, 37.0], ["[degF]", "[degF]", "Cel"], [0.965, 0.95, 96.0], ["ratio", "%", "%"])
+    c = pl.convert_units(T)
+    assert c["temp"].tolist() == approx([37.0, 36.8, 37.0]) and (c["temp_unit"] == "Cel").all()
+    assert c["spo2"].tolist() == approx([96.5, 0.95, 96.0]) and (c["spo2_unit"] == "%").all()
+    assert c.equals(pl.convert_units(c))                                    # idempotent
+    assert T["temp"].iloc[0] == 98.6                                       # the input is not changed
+    with pytest.raises(ValueError):
+        pl.convert_units(_pl_units([310.0], ["K"], [96.0], ["%"]))
+
+
+def test_pipelines_gap_fill():
+    T = pd.DataFrame({"patient_id": 0, "hour": [0, 1, 2, 3, 4], "hr": [80.0, np.nan, np.nan, np.nan, 90.0], "rr": 16.0,
+                      "spo2": 96.0, "sbp": 120.0, "temp": 37.0, "temp_unit": "Cel", "spo2_unit": "%"})
+    out, filled = pl.gap_fill(T, 0, limit=2)
+    hr = out["hr"].to_numpy()
+    assert len(out) == 24 and hr[:5] == approx([80, 80, 80, np.nan, 90], nan_ok=True)
+    assert hr[5:7] == approx([90, 90]) and np.isnan(hr[7:]).all()
+    assert filled[:, 0].nonzero()[0].tolist() == [1, 2, 5, 6] and "temp_unit" not in out
+    with pytest.raises(ValueError):
+        pl.gap_fill(T.assign(temp_unit="[degF]"), 0)
+
+
+def _pl_table(spo2, pid=None, hour=None):
+    n = len(spo2)
+    return pd.DataFrame({"patient_id": pid if pid is not None else [0] * n, "hour": hour if hour is not None else range(n),
+                         "hr": 80.0, "rr": 16.0, "spo2": spo2, "sbp": 120.0, "temp": 37.0})
+
+
+def test_pipelines_contract():
+    import pandera.pandas as pa
+    s = pl.contract()
+    s.validate(_pl_table([96.5, np.nan]))
+    for bad in (127.0, 0.95):
+        with pytest.raises(pa.errors.SchemaError):
+            s.validate(_pl_table([96.5, bad]))
+    with pytest.raises(pa.errors.SchemaErrors) as e:
+        s.validate(_pl_table([96.0, 96.0], hour=[0, 0]), lazy=True)
+    assert sorted(e.value.failure_cases["index"].unique().tolist()) == [0, 1]
+
+
+def test_pipelines_validate():
+    T = _pl_table([96.0, 127.0])
+    out, log = pl.validate(T, policy="off")
+    assert out["spo2"].tolist() == [96.0, 127.0] and len(log) == 1
+    assert (log["column"].iloc[0], log["value"].iloc[0], log["hour"].iloc[0]) == ("spo2", 127.0, 1)
+    out, _ = pl.validate(T, policy="quarantine")
+    assert out["spo2"].tolist() == approx([96.0, np.nan], nan_ok=True) and len(out) == 2
+    assert len(pl.validate(T, policy="reject")[0]) == 0
+    out, log = pl.validate(_pl_table([96.0, 96.0], hour=[0, 0]), policy="quarantine")   # a key failure refuses the table
+    assert len(out) == 0 and len(log) == 4
+    out, log = pl.validate(_pl_table([96.0, 97.0]), policy="reject")
+    assert len(out) == 2 and log.empty
+    wide = T.assign(hour=T["hour"].astype(float))                          # a table-wide failure: hour stored as float
+    for pol in ("quarantine", "reject"):
+        out, log = pl.validate(wide, policy=pol)
+        assert len(out) == 0 and (log["column"] == "hour").any()
+    assert log.loc[log["column"] == "hour", ["patient_id", "hour"]].isna().all(axis=None)
+    assert len(pl.validate(wide, policy="off")[0]) == 2
+    for bad in (_pl_table([96.0, 97.0]).assign(extra=1.0), _pl_table([96.0, 97.0]).assign(hr="80")):
+        for pol in ("quarantine", "reject"):
+            out, log = pl.validate(bad, policy=pol)
+            assert len(out) == 0 and len(log) >= 1
+
+
+def test_pipelines_etl():
+    raw = pd.DataFrame({"patient_id": ["P0003", "P0003"], "taken": ["2024-03-02 05:00"] * 2, "code": ["TEMP", "SPO2"],
+                        "value": ["98.60", ""], "unit": ["[degF]", "%"]})
+    T, log = pl.etl(raw, 1, steps=2)
+    assert T["temp"].iloc[0] == approx(37.0) and T["temp_unit"].iloc[0] == "Cel" and log.empty
+    T, _ = pl.etl(raw, 1, steps=3)
+    t = T.set_index("hour")["temp"]
+    assert len(T) == 24 and t.loc[29:31].tolist() == approx([37.0] * 3) and t.loc[32:].isna().all() and t.loc[:28].isna().all()
+    T, log = pl.etl(raw, 1, steps=4)
+    assert len(T) == 24 and log.empty
+
+
+def test_pipelines_etl_days():
+    V = _pl_vitals(48)
+    T, log, truth = pl.etl_days([pl.raw_feed(V, d, lost=0, code_127=0) for d in range(2)])
+    assert len(T) == 48 and T["hour"].tolist() == list(range(48)) and log.empty and len(truth) == 48
+    assert T["temp"].to_numpy() == approx(V["temp"].to_numpy())
+
+
+def test_pipelines_load():
+    S = pd.DataFrame({"patient_id": [0], "hour": [0], "hr": [80.0]})
+    B = pd.DataFrame({"patient_id": [0, 0], "hour": [0, 1], "hr": [82.0, 85.0]})
+    assert pl.load(S, B, "append")["hr"].tolist() == [80, 82, 85]
+    assert pl.load(S, B, "insert")["hr"].tolist() == [80, 85]
+    assert pl.load(S, B, "upsert")["hr"].tolist() == [82, 85]
+    assert len(pl.load(pl.load(S, B, "append"), B, "append")) == 5
+    for m in ("insert", "upsert"):
+        once = pl.load(S, B, m)
+        assert pl.load(once, B, m).equals(once)
+    assert pl.load(None, B)["hr"].tolist() == [82, 85]
+    with pytest.raises(ValueError):
+        pl.load(S, B, "merge")
+
+
+def test_pipelines_digest():
+    S = pd.DataFrame({"patient_id": [0, 0, 1], "hour": [0, 1, 0], "hr": [80.0, 81.0, 70.0]})
+    d = pl.digest(S)
+    assert len(d) == 12 and pl.digest(S.iloc[::-1]) == d
+    assert pl.digest(S.assign(hr=[81.0, 81.0, 70.0])) != d
+    assert pl.digest(pd.concat([S, S.iloc[:1]])) != d
+
+
+def test_pipelines_news2():
+    T = pd.DataFrame({"patient_id": [0, 1, 2, 3], "hour": 0, "hr": [131, 112, np.nan, 80], "rr": [16, 21, np.nan, 16],
+                      "spo2": [96, 94, np.nan, 0.95], "sbp": [120, 105, np.nan, 120], "temp": [37.0, 38.5, np.nan, 37.0]})
+    r = pl.news2(T)
+    assert r["score"].tolist() == [3, 7, 0, 3] and r["red"].tolist() == [True, False, False, True]
+    assert r["flag"].tolist() == [True, True, False, True]
+
+
+def test_pipelines_agreement():
+    truth = pd.DataFrame({"patient_id": [0, 0, 0], "hour": [0, 1, 2], "hr": [80.0, 90.0, 135.0], "rr": 16.0,
+                          "spo2": 97.0, "sbp": 120.0, "temp": 37.0})
+    a = pl.agreement(truth.assign(hr=[80.0, np.nan, 70.0]), truth)
+    assert a["hr"] == approx((1 / 3, 1 / 3, 1 / 3, 65)) and a["rr"] == approx((1, 0, 0, np.nan), nan_ok=True)
+    assert (a["sensitivity"], a["specificity"], a["n_flag"]) == (0, 1, 1)
+    a = pl.agreement(truth.iloc[:0], truth)                                  # nothing delivered: all blank
+    assert a["hr"] == approx((0, 0, 1, np.nan), nan_ok=True) and a["sensitivity"] == 0

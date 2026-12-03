@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 28 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 29 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -253,3 +253,19 @@ Two traps follow. If only trials with a small p get published (**publication bia
 > 📈 *Experiment 1: a {TS[*
 
 <sub>P3 · explain · `02_statistical_foundations/10_effect_sizes/01_practical_vs_statistical_significance.ipynb`</sub>
+
+## 03 — Data Engineering Essentials
+
+### ETL, Validation & Contracts
+
+Think of the night nurse who builds the morning handover sheet from every monitor's chart. The charts do not agree on how to write things: one model of monitor writes temperature in Fahrenheit, another writes oxygen saturation (**SpO2**, the share of the blood's oxygen carriers that are loaded, normally in the high nineties) as a fraction, so 0.978 means 97.8%. Some readings never reach the sheet, and now and then an oximeter writes 127, a fault code, in place of a reading. The nurse works in three steps, and so does a **pipeline**, the program that does this every day: **extract** (copy every chart's numbers onto one sheet, one row per patient per hour), **transform** (rewrite every number in the ward's units, and where a reading is missing write "as before", the last reading, for up to two hours, no longer), and **load** (file the sheet where the ward reads it). Together these are called **ETL**.
+
+Before filing, the sheet is checked against a **contract**: a written list of what every column must hold. Here it says each patient has one row per hour and each reading, when present, lies in a range a living patient can have; SpO2, for instance, can never be above 100%, and here must be at least 50%. A blank is allowed: missing is not wrong. Everything that breaks the contract is written in a **failure log**, and then one of three things happens: nothing (**off**), the reading is crossed out and the rest filed (**quarantine**; a sheet with two rows for one hour, or a column of the wrong kind, missing or not on the list, is refused whole), or the whole day's sheet is refused (**reject**). The contract can only ask "is this possible?", never "is this the reading the monitor took?": a wrong number inside the range passes.
+
+The sheet is filed by patient and hour. If the same day is filed twice (the computer retried, or the hospital re-sent it), filing must not double it. A step that gives the same result however many times it runs is **idempotent**. Three ways of filing are compared: **append** (add every row, so a second filing doubles the day), **insert** (add only rows not yet filed, so a corrected re-send is ignored) and **upsert** (update or insert: a new row replaces the filed row for the same patient and hour).
+
+The morning sheet feeds the warning score. Each hour scores points for how far each vital sign is from normal; the hour is **flagged**, an **alert**, at 5 points or more, or when one sign scores 3 (a red flag). The feed carries five of the score's seven items. The pipeline is judged against what the monitors actually **measured**: of the hours the score would flag on the measured readings, the share it still flags on the delivered sheet is the **sensitivity**; of the hours it would leave quiet, the share still quiet is the **specificity**.
+
+> 📈 *Extract alone raised a false alert in {md.false[1]:.0f} of every 1,000 quiet hours; conversion took it to {md.false[2]:.1f}*
+
+<sub>P4 · predict · `03_data_engineering/01_pipelines/01_etl_validation_contracts.ipynb`</sub>

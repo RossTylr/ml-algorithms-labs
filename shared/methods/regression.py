@@ -5,7 +5,8 @@ from __future__ import annotations
 import numpy as np
 
 __all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "leverage", "ols_intervals", "cooks_distance",
-           "ridge_fit", "soft_threshold", "lasso_cd", "vif", "ols_coef", "ols_bootstrap"]
+           "ridge_fit", "soft_threshold", "lasso_cd", "vif", "ols_coef", "ols_bootstrap", "poly_design", "poly_fit",
+           "poly_predict", "poly_weights", "poly_cv_mse", "bias_variance"]
 
 
 def _X(X) -> np.ndarray:
@@ -279,3 +280,130 @@ def ols_bootstrap(X, y, n_boot: int = 1000, seed: int = 42) -> np.ndarray:
         i = rng.integers(0, n, n)
         out[b] = ols_fit(X[i], y[i])
     return out
+
+
+def poly_design(x, degree: int, domain=(0.0, 10.0)) -> np.ndarray:
+    """Polynomial columns of one input, up to a degree, in a well-conditioned (Legendre) basis.
+
+    🗣️ Plain: turn each patient's dose into a row of numbers (a constant, the dose, its square, its cube, …, each
+    rescaled) so that a curve of that degree can be fitted by ordinary least squares.
+    💻 Developer: z = (2x − lo − hi)/(hi − lo) maps the domain to [−1, 1]; numpy.polynomial.legendre.legvander(z, degree)
+    gives columns P₀(z) … P_degree(z), P₀ = 1. Returns an (n, degree + 1) array; O(n·degree) time and memory. Inputs
+    outside the domain are allowed (z beyond ±1: extrapolation).
+    🔬 Technical: the columns span the same space as 1, x, …, x^degree, so every least-squares fit, fitted value and
+    hat matrix is identical to the raw-power one; only the conditioning differs (Legendre polynomials are orthogonal
+    on [−1, 1], so a design spread evenly over the domain is far better conditioned than a raw-power Vandermonde).
+
+    Hand-derived: poly_design([0, 5, 10], 2) has z = [−1, 0, 1], P₁ = z, P₂ = (3z² − 1)/2, so
+    [[1, −1, 1], [1, 0, −0.5], [1, 1, 1]].
+    """
+    from numpy.polynomial import legendre
+    lo, hi = domain
+    z = (2 * np.asarray(x, float) - lo - hi) / (hi - lo)
+    return legendre.legvander(z, int(degree))
+
+
+def poly_fit(x, y, degree: int, domain=(0.0, 10.0)) -> np.ndarray:
+    """Least-squares polynomial of one input: the curve of a given degree closest to the outcomes.
+
+    🗣️ Plain: degree 1 is a straight line, degree 2 a single bend (a hump or a dip), degree 15 a curve that can bend
+    fourteen times; each is drawn to make the squared misses, added over every patient, as small as possible.
+    💻 Developer: A = poly_design(x, degree, domain); β̂ = numpy.linalg.lstsq(A, y) (SVD, no normal equations).
+    Returns degree + 1 Legendre coefficients for poly_predict. Raises ValueError if fewer than degree + 1 patients.
+    O(n·degree²) time, O(n·degree) memory.
+    🔬 Technical: β̂ = argmin ‖y − Aβ‖² with A of full column rank when the n ≥ degree + 1 inputs are distinct; with
+    n = degree + 1 the curve passes through every point (interpolation) and the training error is 0. Nested in the
+    degree, so the training error never rises as the degree does.
+
+    Hand-derived: poly_fit([0, 5, 10], [0, 25, 100], 2) is x² exactly: x = 5(z + 1), x² = 25(z² + 2z + 1) and
+    z² = (2P₂ + 1)/3, so β̂ = [100/3, 50, 50/3], and poly_predict(β̂, [2]) = [4].
+    """
+    A, y = poly_design(x, degree, domain), np.asarray(y, float)
+    if len(y) < degree + 1:
+        raise ValueError(f"degree {degree} needs at least {degree + 1} patients, not {len(y)}")
+    return np.linalg.lstsq(A, y, rcond=None)[0]
+
+
+def poly_predict(coef, x, domain=(0.0, 10.0)) -> np.ndarray:
+    """Fitted values of a polynomial from poly_fit at new inputs.
+
+    🗣️ Plain: read the fitted curve's height at each new patient's dose.
+    💻 Developer: poly_design(x, len(coef) − 1, domain) @ coef; O(m·degree).
+    🔬 Technical: f̂(x) = Σₖ β̂ₖ Pₖ(z(x)); the same domain as the fit must be used.
+
+    Hand-derived: poly_predict([100/3, 50, 50/3], [2]) = [4] (the curve x²).
+    """
+    coef = np.asarray(coef, float)
+    return poly_design(x, len(coef) - 1, domain) @ coef
+
+
+def poly_weights(x, degree: int, x0, domain=(0.0, 10.0)) -> np.ndarray:
+    """The weight each patient's outcome carries in the fitted curve's height at new inputs x0.
+
+    🗣️ Plain: the fitted height at one dose is a weighted vote of every patient's response. A straight line gives
+    each patient a modest say; a very bendy curve gives some large positive votes and others large negative ones, so
+    each patient's random part is multiplied up.
+    💻 Developer: A = poly_design(x), A₀ = poly_design(x0); W = A₀ (AᵀA)⁻¹ Aᵀ, via pinv(A). Returns an (m, n) array:
+    row j holds the weights for x0[j], and W @ y = poly_predict(poly_fit(x, y), x0). O(n·degree² + m·n·degree).
+    🔬 Technical: f̂(x₀) = w(x₀)ᵀy is linear in y. With yᵢ = f(xᵢ) + εᵢ, εᵢ iid (0, σ²), the inputs held fixed:
+    E f̂(x₀) = wᵀf(x), so bias(x₀) = wᵀf(x) − f(x₀), and Var f̂(x₀) = σ²‖w‖². Σᵢwᵢ = 1 (the constant is in the basis),
+    and bias(x₀) = 0 whenever f is a polynomial of at most this degree.
+
+    Hand-derived: x = [0, 1, 2], degree 1, x0 = [1, 2]: at the mean input each weight is 1/3; at x0 = 2 the weights
+    are 1/3 + (xᵢ − 1)(2 − 1)/2 = [−1/6, 1/3, 5/6].
+    """
+    return poly_design(x0, degree, domain) @ np.linalg.pinv(poly_design(x, degree, domain))
+
+
+def poly_cv_mse(x, y, degrees, k: int = 5, seed: int | None = None, domain=(0.0, 10.0)) -> np.ndarray:
+    """k-fold cross-validated mean squared error of a polynomial fit, for each degree.
+
+    🗣️ Plain: hide a fifth of the patients, fit the curve to the rest, and see how badly it misses the hidden ones;
+    do it five times so every patient is hidden once; the degree with the smallest average miss wins.
+    💻 Developer: folds = evaluation.kfold_indices(n, k, seed) (the same folds for every degree); for each degree d,
+    mean over folds of mean((y_test − poly_predict(poly_fit(x_train, y_train, d), x_test))²). Returns one value per
+    degree. O(len(degrees)·k·n·d²) time.
+    🔬 Technical: estimates the expected squared error on a new patient of the procedure fitted to (k − 1)n/k
+    patients (Stone 1974); the fold scores share patients, so their spread understates its uncertainty; degrees need
+    (k − 1)n/k ≥ d + 1.
+
+    Hand-derived: x = [0, 1, 2, 3], y = [1, 1, 1, 5], degree 0 (a constant), k = 4 in order (leave one out): the
+    hidden 1s are predicted 7/3, each missing by 4/3; the hidden 5 is predicted 1, missing by 4; mean
+    (3·16/9 + 16)/4 = 16/3. A straight line through y = 1 + 2x is never missed: 0.
+    """
+    from .evaluation import kfold_indices
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    folds = kfold_indices(len(y), k, seed)
+    return np.array([np.mean([np.mean((y[te] - poly_predict(poly_fit(x[tr], y[tr], d, domain), x[te], domain)) ** 2)
+                              for tr, te in folds]) for d in degrees])
+
+
+def bias_variance(preds, truth, noise_var: float = 0.0) -> dict:
+    """Split the expected squared error of a fitting procedure into squared bias, variance and noise, from refits on
+    many independent studies.
+
+    🗣️ Plain: fit the same kind of curve to many separate studies. *Bias* is how far the average of all those curves
+    sits from the truth: a miss every study shares. *Variance* is how much the curves scatter around their own
+    average: a miss that changes from study to study. *Noise* is the patients' own variation, which no curve can
+    predict. For a new patient the expected squared miss is the three added together.
+    💻 Developer: preds is (R studies, m points), truth (m,). mean = preds.mean(0); var = preds.var(0, ddof=1);
+    bias2 = mean((mean − truth)²) − mean(var)/R (the plug-in squared bias minus its own Monte Carlo inflation);
+    variance = mean(var); total = bias2 + variance + noise_var. Returns {"bias2", "variance", "noise", "total",
+    "bias2_plugin", "mse"}, mse = mean((preds − truth)²) + noise_var, equal to total up to rounding. O(R·m).
+    🔬 Technical: at a fixed x, E(Y − f̂(x))² = (E f̂(x) − f(x))² + Var f̂(x) + σ² when the new patient's noise is
+    independent of the study (Geman, Bienenstock and Doursat 1992); averaged here over the m points. With R
+    independent refits and Var f̂(x) finite, E[(f̄ − f)²] = bias² + Var/R, so subtracting var/R makes bias2 unbiased
+    (it can fall slightly below 0 when the true bias is 0); bias2 + variance = mean((preds − truth)²) exactly. If
+    Var f̂(x) is infinite (e.g. a high-degree polynomial whose random design can bunch), the returned means are set
+    by the most extreme refits and estimate nothing finite.
+
+    Hand-derived: preds = [[1, 3], [3, 5]], truth = [1, 3], noise 0.5: means [2, 4], plug-in bias² 1, var (ddof 1)
+    [2, 2] → 2, bias2 = 1 − 2/2 = 0, total = 0 + 2 + 0.5 = 2.5 = mse ((0 + 0 + 4 + 4)/4 + 0.5).
+    """
+    P, t = np.asarray(preds, float), np.asarray(truth, float)
+    R = P.shape[0]
+    var = P.var(0, ddof=1)
+    plug = float(((P.mean(0) - t) ** 2).mean())
+    b2, v = plug - float(var.mean()) / R, float(var.mean())
+    return {"bias2": b2, "variance": v, "noise": float(noise_var), "total": b2 + v + noise_var, "bias2_plugin": plug,
+            "mse": float(((P - t) ** 2).mean()) + noise_var}

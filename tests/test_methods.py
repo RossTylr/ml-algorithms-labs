@@ -620,6 +620,42 @@ def test_regression_ols_bootstrap():
     assert B.shape == (200, 2) and np.abs(B - [1, 2]).max() < 1e-9
 
 
+def test_regression_poly_design():
+    assert rg.poly_design([0, 5, 10], 2) == approx(np.array([[1, -1, 1], [1, 0, -0.5], [1, 1, 1]]))
+
+
+def test_regression_poly_fit():
+    b = rg.poly_fit([0, 5, 10], [0, 25, 100], 2)
+    assert b == approx([100 / 3, 50, 50 / 3]) and rg.poly_predict(b, [2]) == approx([4])
+    with pytest.raises(ValueError):
+        rg.poly_fit([0, 5], [0, 25], 2)
+    x = np.linspace(0, 10, 12)   # same fitted values as raw powers
+    y = np.sin(x)
+    assert rg.poly_predict(rg.poly_fit(x, y, 4), x) == approx(np.polyval(np.polyfit(x, y, 4), x))
+
+
+def test_regression_poly_predict():
+    assert rg.poly_predict([100 / 3, 50, 50 / 3], [2]) == approx([4])
+
+
+def test_regression_poly_weights():
+    W = rg.poly_weights([0, 1, 2], 1, [1, 2])
+    assert W[0] == approx([1 / 3, 1 / 3, 1 / 3]) and W[1] == approx([-1 / 6, 1 / 3, 5 / 6])
+    x, y = np.array([0.5, 2, 3.5, 6, 8, 9.5]), np.array([0.3, 1.0, 2.2, 3.1, 2.6, 1.4])
+    assert rg.poly_weights(x, 3, [6.0]) @ y == approx(rg.poly_predict(rg.poly_fit(x, y, 3), [6.0]))
+
+
+def test_regression_poly_cv_mse():
+    assert rg.poly_cv_mse([0, 1, 2, 3], [1, 1, 1, 5], [0], k=4) == approx([16 / 3])
+    assert rg.poly_cv_mse([0, 1, 2, 3], [1, 3, 5, 7], [1], k=4) == approx([0], abs=1e-12)
+
+
+def test_regression_bias_variance():
+    r = rg.bias_variance([[1, 3], [3, 5]], [1, 3], noise_var=0.5)
+    assert (r["bias2_plugin"], r["bias2"], r["variance"], r["noise"]) == (approx(1), approx(0), approx(2), 0.5)
+    assert r["total"] == approx(2.5) and r["mse"] == approx(2.5)
+
+
 # ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
 def test_classification_sigmoid():
     assert cl.sigmoid(0) == 0.5 and cl.sigmoid(LN3) == approx(0.75)

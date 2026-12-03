@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 34 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 35 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -317,3 +317,11 @@ The first three methods teach the model that half of everyone is T1, so its risk
 > 📈 *(central figure)*
 
 <sub>P5 · decide · `03_data_engineering/06_imbalance/01_resampling_cost_sensitive_learning.ipynb`</sub>
+
+### Systematic Exploration
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `03_data_engineering/07_eda/01_systematic_exploration.ipynb`</sub>

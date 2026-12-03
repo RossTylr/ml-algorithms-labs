@@ -2273,3 +2273,64 @@ def test_imbalance_prior_shift():
     assert imb.prior_shift(0.8, 0.5, 0.1) == approx(0.30769, abs=1e-5)
     p = np.array([0.1, 0.5, 0.9])
     assert imb.prior_shift(imb.prior_shift(p, 0.5, 0.02), 0.02, 0.5) == approx(p)
+
+
+# ── eda (03.07.01) ──────────────────────────────────────────────────────────────────────────────────────────────────
+import pandas as pd  # noqa: E402
+
+from shared.methods import eda  # noqa: E402
+
+
+def test_eda_deidentify():
+    df = pd.DataFrame({"a": [1], "b": [2], "y": [0]})
+    X, key = eda.deidentify(df, hide=("y",))
+    assert list(X.columns) == ["c01", "c02"] and "y" not in key.values() and set(key.values()) == {"a", "b"}
+    assert all(X[c].tolist() == df[key[c]].tolist() for c in X)
+    assert eda.deidentify(df, hide=("y",))[1] == key                                 # same seed, same key
+
+
+def test_eda_column_kinds():
+    k = eda.column_kinds(pd.DataFrame({"s": ["F", "M", "F"], "b": [0, 1, 1], "w": [1.0, 3.0, 7.0], "d": [0.5, 2.0, 3.0]}))
+    assert k.kind.tolist() == ["text", "binary", "whole", "decimal"]
+    assert k.loc["w", "min"] == 1 and k.loc["w", "max"] == 7 and k.loc["w", "distinct"] == 3 and k.blanks.sum() == 0
+
+
+def test_eda_oddities():
+    x = pd.DataFrame({"a": [1.0] * 98 + [0.0, -30.0], "b": [0.0, 1.0] * 50})
+    o = eda.oddities(x, z=4)
+    assert list(o["negative"].columns) == ["a"]                                        # b has 2 values: skipped
+    assert o["negative"].a.tolist() == [False] * 99 + [True] and o["far"].a.tolist() == [False] * 99 + [True]
+    assert 30.68 / math.sqrt(9.5176) == approx(9.94, abs=0.005) and 0.68 / math.sqrt(9.5176) == approx(0.22, abs=0.005)
+    assert not eda.oddities(pd.DataFrame({"a": [1.0] * 97 + [0.0, -1.0, -1.0]}), z=4)["negative"].a.any()   # 0.98 < 0.99
+
+
+def test_eda_humps():
+    h = eda.humps([0] * 10 + [1] * 50 + [2] * 20 + [3] * 40 + [4] * 10)
+    assert h["peaks"] == [1, 3] and h["dips"] == [2] and h["depth"] == approx([0.5])
+    assert eda.humps([0] * 10 + [1] * 50 + [2] * 45 + [3] * 48 + [4] * 10)["peaks"] == [1]
+    assert eda.humps(list(range(0, 120)) * 3)["counts"].sum() == 360                 # wide whole column: 3 values a pile
+
+
+def test_eda_within_group_corr():
+    a = np.array([[0, 1], [1, 0], [0, 0], [1, 1]], float)
+    X, g = np.vstack([a, a + 10]), [1] * 4 + [2] * 4
+    assert eda.within_group_corr(X, g).iloc[0, 1] == approx(0, abs=1e-12)
+    assert np.corrcoef(X.T)[0, 1] == approx(200 / 202)
+
+
+def test_eda_k_criteria():
+    t, m = eda.k_criteria([[0], [1], [10], [11]], [2])
+    assert t.loc[2, "silhouette"] == approx(0.899749, abs=1e-6) and sorted(np.bincount(m[2].labels_)) == [2, 2]
+    rng = np.random.default_rng(0)
+    Z = np.vstack([rng.normal(0, 1, (100, 2)), rng.normal(8, 1, (100, 2))])
+    t, _ = eda.k_criteria(Z, [2, 3, 4])
+    assert t.silhouette.idxmax() == 2 and t.bic.idxmin() == 2
+
+
+def test_eda_profile():
+    ov, al = eda.profile(pd.DataFrame({"a": [0, 0, 0, 0, 1, 2], "b": [1, 2, 3, 4, 5, 6], "c": ["x"] * 6}))
+    assert ov == {"rows": 6, "columns": 3, "blank cells": 0, "repeated rows": 0}
+    assert sorted(zip(al.column, al.alert)) == [("a", "ZEROS"), ("a ~ b", "HIGH_CORRELATION"), ("b", "UNIQUE"), ("c", "CONSTANT")]
+    assert al.set_index("alert").value["HIGH_CORRELATION"] == approx(6.5 / math.sqrt(3.5 * 17.5)) == approx(0.830540, abs=1e-6)
+    _, al2 = eda.profile(pd.DataFrame({"u": [1, 2, 3] * 4, "s": ["F"] * 11 + ["M"]}))
+    assert sorted(al2.alert) == ["DUPLICATES", "IMBALANCE", "UNIFORM"]                 # 1 − H/ln 2 = 0.5862 > 0.5

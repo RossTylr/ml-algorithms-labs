@@ -8,7 +8,7 @@ __all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "levera
            "ridge_fit", "soft_threshold", "lasso_cd", "vif", "ols_coef", "ols_bootstrap", "poly_design", "poly_fit",
            "poly_predict", "poly_weights", "poly_cv_mse", "bias_variance", "elastic_net_cd", "elastic_net_path",
            "elastic_net_cv", "relative_risk", "bayes_linear_fit", "bayes_linear_predict", "bayes_linear_sample",
-           "prior_coverage", "pinball_loss", "quantile_fit"]
+           "prior_coverage", "pinball_loss", "quantile_fit", "huber_fit", "ransac_trials", "ransac_fit"]
 
 
 def _X(X) -> np.ndarray:
@@ -787,3 +787,119 @@ def quantile_fit(X, y, tau: float) -> np.ndarray:
     if res.status != 0:
         raise RuntimeError(f"quantile_fit: linprog status {res.status}: {res.message}")
     return res.x[:p]
+
+
+# ── robust regression (04.07.01) ────────────────────────────────────────────────────────────────────────────────────
+def huber_fit(X, y, epsilon: float = 1.345, scale: float | None = None, n_iter: int = 500, tol: float = 1e-10) -> dict:
+    """Huber regression by iteratively reweighted least squares: squared misses while small, absolute once large.
+
+    🗣️ Plain: least squares lets every patient pull on the line with a force that grows with their distance from it,
+    so one wildly mistyped stay can pull harder than many honest records together. Huber caps the pull: a patient
+    within ε typical misses of the line pulls as in least squares; one farther out pulls no harder than a patient at
+    ε. The far patient is kept but turned down (given a smaller weight), never dropped. A large ε is least squares; a
+    small ε moves towards the median line.
+    💻 Developer: start at least squares; repeat: r = y − Aβ; s = median|r| / 0.6745 (unless scale is given);
+    w = min(1, ε·s/|r|); β = solve(AᵀWA, AᵀWy); stop when max|Δβ| < tol. O(n·p² + p³) per iteration, tens of
+    iterations; memory O(n·p). Returns beta (intercept first), scale, weights (from the final β), n_iter.
+    epsilon=np.inf gives least squares.
+    🔬 Technical: β̂ = argmin_β Σ ρ_ε((yᵢ − aᵢᵀβ)/s), ρ_ε(u) = u²/2 for |u| ≤ ε and ε|u| − ε²/2 beyond (Huber 1964);
+    estimating equation Σ ψ_ε(rᵢ/s)·aᵢ = 0 with ψ_ε(u) = clip(u, −ε, ε). For fixed s the objective is convex and,
+    because ψ(u)/u falls as |u| grows, each IRLS step does not increase it. With s re-estimated each step as
+    median|r|/Φ⁻¹(¾) (the MAD scale of Venables and Ripley's rlm) the answer is a fixed point of the pair (β, s), not a
+    minimiser of one objective. ε = 1.345 gives 95% asymptotic efficiency at the Normal with s known. ψ is bounded in
+    the residual but the estimating equation is not bounded in aᵢ: a record with a wild input (a bad leverage point)
+    can carry β̂ arbitrarily far on its own.
+
+    Hand-derived: X = [0, 0, 0, 1, 1, 1], y = [0, 1, 10, 2, 3, 4], epsilon = 1, scale = 1. The design splits the
+    records into two groups, so the intercept is group 0's Huber centre and the slope is group 1's centre minus it.
+    Group 0 at m = 1: misses −1, 0, 9; ψ sums to −1 + 0 + 1 = 0, so m = 1 (its mean is 3.6667). Group 1 is symmetric
+    about 3. β̂ = [1, 2]; weights [1, 1, 1/9, 1, 1, 1].
+    """
+    A, y = add_intercept(X), np.asarray(y, float)
+    beta = np.linalg.lstsq(A, y, rcond=None)[0]
+    for k in range(1, n_iter + 1):
+        r = y - A @ beta
+        s = float(scale) if scale is not None else float(np.median(np.abs(r)) / 0.6744897501960817)
+        a = np.abs(r)
+        w = np.where(a > epsilon * s, epsilon * s / np.where(a > 0, a, 1.0), 1.0)
+        new = np.linalg.solve(A.T @ (w[:, None] * A), A.T @ (w * y))
+        done = np.max(np.abs(new - beta)) < tol
+        beta = new
+        if done:
+            break
+    r = y - A @ beta
+    s = float(scale) if scale is not None else float(np.median(np.abs(r)) / 0.6744897501960817)
+    a = np.abs(r)
+    w = np.where(a > epsilon * s, epsilon * s / np.where(a > 0, a, 1.0), 1.0)
+    return {"beta": beta, "scale": s, "weights": w, "n_iter": k}
+
+
+def ransac_trials(inlier_share, p: int, confidence: float = 0.99):
+    """Random picks RANSAC needs so that, with the given confidence, at least one pick holds no corrupted record.
+
+    🗣️ Plain: if 9 records in 10 are honest and one pick takes 6 records, a pick is all honest a little over half the
+    time (0.9⁶ = 0.53), and 7 picks make it 99% sure that at least one is. With half the records corrupted a pick of 6
+    is all honest 1 time in 64, and it takes 293 picks.
+    💻 Developer: ceil(log(1 − confidence) / log(1 − w^p)); vectorised over w; O(1). w = 1 needs 1 pick.
+    🔬 Technical: with N independent p-subsets, each all-clean with probability w^p, P(no clean subset) =
+    (1 − w^p)^N ≤ 1 − c ⇔ N ≥ log(1 − c)/log(1 − w^p) (Fischler and Bolles 1981). Drawing a subset without replacement
+    from a finite n gives C(wn, p)/C(n, p) < w^p, so the count is slightly optimistic; it also ignores degenerate
+    subsets (skipped) and noise (an all-clean subset can still give a poor hypothesis).
+
+    Hand-derived: w = 0.9, p = 6: 0.9⁶ = 0.531441, log 0.01 / log 0.468559 = 6.07 → 7. w = 0.5, p = 6: 1/64,
+    log 0.01 / log(63/64) = 292.4 → 293. w = 0.5, p = 2: log 0.01 / log 0.75 = 16.01 → 17.
+    """
+    w = np.asarray(inlier_share, float)
+    with np.errstate(divide="ignore"):
+        n = np.where(w >= 1, 1.0, np.ceil(np.log(1 - confidence) / np.log1p(-(w ** p))))
+    return int(n) if n.ndim == 0 else n.astype(int)
+
+
+def ransac_fit(X, y, threshold: float, n_trials: int = 1000, seed: int = 42, chunk: int = 500) -> dict:
+    """RANSAC (random sample consensus): the line the most records agree with, refitted on those records only.
+
+    🗣️ Plain: pick the fewest records that fix a line (two for a straight line on one input), draw that line, and
+    count the records within an agreed distance of it (the threshold). Repeat with many random picks. Keep the line the
+    most records agree with: those records are the inliers, the rest are set aside as outliers. Then refit by least
+    squares on the inliers alone. A pick that includes a mistyped record rarely wins, because few honest records sit
+    near the line it draws.
+    💻 Developer: A = [1 | X], p columns. For each of n_trials: draw p rows without replacement; skip the pick if
+    A[rows] is singular (degenerate); β_t = solve(A[rows], y[rows]); inliers_t = |y − Aβ_t| ≤ threshold. Best = most
+    inliers, ties to the smaller inlier sum of squares. Returns beta (least squares on the best inliers, intercept
+    first), inliers (bool mask), beta_sample (the winning pick's line), n_inliers, n_degenerate. Vectorised in chunks:
+    O(n_trials·(p³ + n·p)) time, O(chunk·n) memory. Random: another seed can give another answer.
+    🔬 Technical: Fischler and Bolles (1981). Maximises the consensus |{i : |yᵢ − aᵢᵀβ| ≤ t}| over the finite set of
+    minimal-sample hypotheses drawn, then refits by least squares on the winner's consensus set. With clean share w,
+    some draw is all-clean with probability 1 − (1 − w^p)^N (ransac_trials). t is a tuning input in the units of y:
+    clean records with |εᵢ| > t are trimmed too, and a corrupted record within t of the winner is kept. No 50% bound:
+    it fails when some wrong hypothesis gathers more records within t than the right one, which can happen below half
+    corrupted (a tight cluster of errors) or not until above it (scattered errors).
+
+    Hand-derived: X = [0, 1, 2, 3, 4, 5], y = [1, 3, 5, 7, 9, 30], threshold 0.5. Any pair from the first five gives
+    y = 1 + 2x with 5 inliers and inlier sum of squares 0; a pair with the sixth gives a line no third record lies within
+    0.5 of (2 inliers). So inliers = [1, 1, 1, 1, 1, 0] and β̂ = [1, 2]. Least squares on all six: [−2.6190, 4.7143].
+    """
+    A, y = add_intercept(X), np.asarray(y, float)
+    n, p = A.shape
+    rng = np.random.default_rng(seed)
+    best, n_deg = (-1, np.inf, None), 0
+    for start in range(0, n_trials, chunk):
+        m = min(chunk, n_trials - start)
+        idx = np.argpartition(rng.random((m, n)), p - 1, axis=1)[:, :p]       # m picks of p distinct rows
+        S = A[idx]                                                            # m × p × p
+        ok = np.linalg.matrix_rank(S) == p
+        n_deg += int(m - ok.sum())
+        if not ok.any():
+            continue
+        B = np.linalg.solve(S[ok], y[idx[ok]][..., None])[..., 0]             # k × p
+        R = np.abs(y[None, :] - B @ A.T)                                      # k × n
+        inl = R <= threshold
+        cnt, sse = inl.sum(1), np.where(inl, R ** 2, 0).sum(1)
+        j = np.lexsort((sse, -cnt))[0]
+        if (cnt[j], -sse[j]) > (best[0], -best[1]):
+            best = (int(cnt[j]), float(sse[j]), (B[j], inl[j]))
+    if best[2] is None:
+        raise RuntimeError("ransac_fit: every pick was degenerate")
+    b_s, mask = best[2]
+    return {"beta": np.linalg.lstsq(A[mask], y[mask], rcond=None)[0], "inliers": mask, "beta_sample": b_s,
+            "n_inliers": best[0], "n_degenerate": n_deg}

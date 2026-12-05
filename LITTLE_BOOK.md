@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 40 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 41 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -385,3 +385,17 @@ Think of booking a bed for a new admission. Every day the patient stays past the
 > 📈 *40 other wards\*
 
 <sub>P4 · predict · `04_regression/06_quantile/01_conditional_quantiles.ipynb`</sub>
+
+### RANSAC & Huber
+
+A *regression line* turns what is known at admission (age, severity score, long-term conditions, whether the admission was an emergency, whether the patient is orthopaedic) into a predicted stay. It is fitted to the ward's *extract*, its 5,000 past admission records. Every line here is drawn on the *log* of the stay, a scale on which multiplying a stay by 3 always adds the same step, wherever the stay starts. The usual line, *least squares*, makes the squared gaps between each recorded stay and the line, added over every patient, as small as possible. Squaring makes a big gap count hugely. In the ten records worked by hand below, one 9.2-day stay typed in hours, so that it reads 220.8 days, changed the line's *slope*, the rise in predicted log stay per severity point, from 0.0409 to 0.1783. *Robust regression* draws the line so that a few wrong stays cannot drag it far. This notebook teaches two ways. Neither guards against a wrong admission detail: a record whose severity score was mistyped can still swing the line (Where it breaks).
+
+*Huber regression* caps the pull of a stay that sits far from the line. Picture every record tied to the line by a rope. Under least squares a rope pulls harder the farther its record's stay sits above or below the line. Huber's ropes pull as least squares does up to a length of ε (epsilon) *typical gaps*, and then no harder, however long the gap. The cap is on the gap, not on how unusual a record's admission details are. The typical gap, the *scale*, is set from the middle-sized gap, so a few wild records barely move it. A far record stays in the fit but counts for less: its *weight*, how much it counts against an ordinary record, falls below 1. A large ε gives back least squares; a very small ε gives the *median line*, with about as many records above it as below.
+
+*RANSAC* (random sample consensus) holds a vote instead. It picks a handful of records at random (6 here, the fewest that fix the line), draws the line through them, and counts the records within an agreed distance of it, the *threshold*: here, a recorded stay no more than 3 times the line's and no less than a third of it. It repeats this 2,000 times, keeps the line most records agree with, and redraws it by least squares from those records alone, the *inliers*. The rest, the *outliers*, are set aside entirely. The list of which records were kept is the *inlier mask*. Because the picks are random, the answer can change with the *seed*, the number that starts the random draws.
+
+The ward refers a patient when the line's *median stay* for them is over 10 days. A *missed referral* is a patient whose true median stay is over 10 days who is not referred; a *needless referral* is a patient referred whose true median is 10 days or less. *Sensitivity* is the share of patients needing referral who are referred; *specificity* is the share of those not needing it who are not.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `04_regression/07_robust/01_ransac_huber.ipynb`</sub>

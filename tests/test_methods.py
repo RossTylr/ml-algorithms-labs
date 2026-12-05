@@ -786,6 +786,41 @@ def test_regression_quantile_fit():
         assert below <= 200 * tau + 1e-9 <= below + on + 2e-9 and on >= 4
 
 
+def test_regression_huber_fit():
+    h = rg.huber_fit([0, 0, 0, 1, 1, 1], [0, 1, 10, 2, 3, 4], epsilon=1, scale=1)
+    assert h["beta"] == approx([1, 2], abs=1e-8) and h["weights"] == approx([1, 1, 1 / 9, 1, 1, 1], abs=1e-8)
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(300, 2))
+    Y = 1 + X @ [2.0, -1.0] + rng.normal(0, 0.5, 300)
+    assert rg.huber_fit(X, Y, epsilon=np.inf)["beta"] == approx(rg.ols_fit(X, Y))      # ε = ∞ is least squares
+    f = rg.huber_fit(X, Y)                                                            # estimating equation Σψ(r/s)a = 0
+    u = (Y - rg.predict(X, f["beta"])) / f["scale"]
+    assert rg.add_intercept(X).T @ np.clip(u, -1.345, 1.345) == approx(np.zeros(3), abs=1e-6)
+    assert f["scale"] == approx(np.median(np.abs(u * f["scale"])) / 0.6744897501960817)
+    Yc = Y.copy(); Yc[:30] += 20                                                       # 10% wild stays: bounded pull
+    assert abs(rg.huber_fit(X, Yc)["beta"][0] - 1) < 0.3 < abs(rg.ols_fit(X, Yc)[0] - 1)
+
+
+def test_regression_ransac_trials():
+    assert rg.ransac_trials(0.9, 6) == 7 and rg.ransac_trials(0.5, 6) == 293 and rg.ransac_trials(0.5, 2) == 17
+    assert list(rg.ransac_trials([1.0, 0.9], 6)) == [1, 7]
+
+
+def test_regression_ransac_fit():
+    r = rg.ransac_fit([0, 1, 2, 3, 4, 5], [1, 3, 5, 7, 9, 30], 0.5, n_trials=200)
+    assert r["beta"] == approx([1, 2]) and list(r["inliers"]) == [True] * 5 + [False] and r["n_inliers"] == 5
+    assert rg.ols_fit([0, 1, 2, 3, 4, 5], [1, 3, 5, 7, 9, 30]) == approx([-2.6190476, 4.7142857])
+    rng = np.random.default_rng(1)                                                     # 30% wild stays: removed
+    X = rng.normal(size=(400, 2))
+    Y = 1 + X @ [2.0, -1.0] + rng.normal(0, 0.2, 400)
+    Y[:120] += rng.uniform(3, 10, 120)
+    r = rg.ransac_fit(X, Y, 0.6, n_trials=300, seed=0)
+    assert not r["inliers"][:120].any() and r["inliers"][120:].mean() > 0.98
+    assert r["beta"] == approx([1, 2, -1], abs=0.05)
+    collinear = rg.ransac_fit([[0, 0], [1, 1], [2, 2], [3, 0]], [0, 1, 2, 3], 0.1, n_trials=20)   # rows 1-3 lie on a line
+    assert collinear["n_degenerate"] > 0
+
+
 # ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
 def test_classification_sigmoid():
     assert cl.sigmoid(0) == 0.5 and cl.sigmoid(LN3) == approx(0.75)

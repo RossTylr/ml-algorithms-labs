@@ -700,6 +700,70 @@ def test_regression_relative_risk():
     assert rg.relative_risk([0, 0], [-1, 1]) == approx(1) and rg.relative_risk([-0.5, 0.5], [-1, 1]) == approx(0.25)
 
 
+def test_regression_bayes_linear_fit():
+    x, y = [0, 1, 2, 3], [1, 3, 2, 4]
+    f = rg.bayes_linear_fit(x, y)                                          # flat prior: the OLS t interval
+    o = rg.ols_coef(x, y)
+    assert f["mean"] == approx([1.3, 0.8]) and (f["df"], f["s2"]) == (approx(2), approx(0.9))
+    assert f["scale"] == approx(o["se"]) and f["lo"] == approx(o["ci_lo"]) and f["hi"] == approx(o["ci_hi"])
+    assert np.isinf(f["sd"]).all()                                         # ν = 2: a t with no finite variance
+    assert f["p_below"][1] == approx(0.1)
+    b = rg.bayes_linear_fit(x, y, [0, 0], np.diag([0, 5.0]))               # a prior on the slope only
+    assert b["mean"] == approx([1.9, 0.4]) and (b["df"], b["s2"]) == (approx(3), approx(3.4 / 3))
+    assert b["cov"] == approx(np.array([[0.475, -0.15], [-0.15, 0.1]])) and b["scale"][1] == approx(0.33665016)
+    assert b["sd"][1] == approx(0.58309519)                                # scale·√(ν/(ν − 2)), ν = 3
+    assert (b["t"], b["lo"][1], b["hi"][1], b["p_below"][1]) == approx((3.18244631, -0.67137107, 1.47137107, 0.16012768))
+    rng = np.random.default_rng(0)                                         # yesterday's posterior as today's prior = batch
+    X, Y = rng.normal(size=(30, 2)), rng.normal(size=30)
+    L0, m0 = np.diag([0, 0, 4.0]), np.array([0, 0, -0.5])
+    one = rg.bayes_linear_fit(X, Y, m0, L0)
+    a = rg.bayes_linear_fit(X[:10], Y[:10], m0, L0)
+    two = rg.bayes_linear_fit(X[10:], Y[10:], a["mean"], a["prec"], a["df"], np.sqrt(a["s2"]))
+    assert two["mean"] == approx(one["mean"]) and (two["df"], two["s2"]) == (approx(one["df"]), approx(one["s2"]))
+    Xb, Yb = rng.normal(size=(5, 12, 2)), rng.normal(size=(5, 12))      # batched = one at a time
+    bb = rg.bayes_linear_fit(Xb, Yb, m0, L0)
+    for i in range(5):
+        r = rg.bayes_linear_fit(Xb[i], Yb[i], m0, L0)
+        assert bb["mean"][i] == approx(r["mean"]) and bb["lo"][i] == approx(r["lo"]) and bb["s2"][i] == approx(r["s2"])
+
+
+def test_regression_bayes_linear_predict():
+    x, y = [0, 1, 2, 3], [1, 3, 2, 4]
+    p = rg.bayes_linear_predict(rg.bayes_linear_fit(x, y), [1.5, 3.0])
+    o = rg.ols_intervals(x, y, [1.5, 3.0])
+    assert p["fit"][0] == approx(2.5) and (p["scale_mean"][0], p["scale_pred"][0]) == approx((0.47434165, 1.06066017))
+    for k, j in [("lo", "ci_lo"), ("hi", "ci_hi"), ("pred_lo", "pi_lo"), ("pred_hi", "pi_hi")]:
+        assert p[k] == approx(o[j])
+    b = rg.bayes_linear_predict(rg.bayes_linear_fit(x, y, [0, 0], np.diag([0, 5.0])), [1.5, 3.0])
+    assert b["fit"] == approx([2.5, 3.1]) and b["scale_mean"] == approx([0.53229065, 0.73371202])
+    Xb, Yb = np.random.default_rng(1).normal(size=(4, 9, 1)), np.random.default_rng(2).normal(size=(4, 9))
+    pb = rg.bayes_linear_predict(rg.bayes_linear_fit(Xb, Yb), [0.0, 2.0])
+    assert pb["hi"].shape == (4, 2) and pb["hi"][2] == approx(rg.bayes_linear_predict(rg.bayes_linear_fit(Xb[2], Yb[2]), [0.0, 2.0])["hi"])
+    own = rg.bayes_linear_predict(rg.bayes_linear_fit(Xb, Yb), np.array([[[0.0]], [[1.0]], [[2.0]], [[3.0]]]))  # a row per posterior
+    assert own["hi"].shape == (4, 1) and own["hi"][2, 0] == approx(pb["hi"][2, 1])
+
+
+def test_regression_bayes_linear_sample():
+    post = rg.bayes_linear_fit([0, 1, 2, 3], [1, 3, 2, 4], [0, 0], np.diag([0, 5.0]))
+    B = rg.bayes_linear_sample(post, 200_000, seed=0)
+    assert B.shape == (200_000, 2) and B.mean(0) == approx([1.9, 0.4], abs=0.01)
+    assert np.var(B[:, 1]) == approx(0.34, rel=0.1)                           # ν/(ν − 2)·s²·Λ⁻¹ = 3 · 3.4/3 · 0.1
+    big = rg.bayes_linear_fit(np.arange(12.0), np.arange(12.0) % 3, [0, 0], np.diag([0, 5.0]))   # ν = 11: draws' SD = fit's sd
+    assert np.std(rg.bayes_linear_sample(big, 200_000, seed=1)[:, 1]) == approx(big["sd"][1], rel=0.01)
+    assert np.mean(B[:, 1] < 0) == approx(0.16012768, abs=0.005)
+
+
+def test_regression_prior_coverage():
+    assert rg.prior_coverage(1, 0, 1) == approx(0.95) and rg.prior_coverage(0.5, 0, 1) == approx(0.99442540)
+    assert rg.prior_coverage(0.5, 1, 1) == approx(0.96170572) and rg.prior_coverage(1, 0, 1, df=5) == approx(0.95, abs=1e-3)
+    assert rg.prior_coverage([1, 0.5], 0, 1, df=np.array([5, 1e6])) == approx([0.95, 0.99442540], abs=1e-3)
+    rng = np.random.default_rng(0)                                         # the formula matches a simulation
+    est = rng.normal(-0.35, 0.3, 200_000)
+    w, m0 = 0.6, 0.0
+    m, sd = w * est + (1 - w) * m0, np.sqrt(w) * 0.3
+    assert np.mean(np.abs(m + 0.35) <= 1.959964 * sd) == approx(rg.prior_coverage(w, m0 + 0.35, 0.3), abs=0.003)
+
+
 # ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
 def test_classification_sigmoid():
     assert cl.sigmoid(0) == 0.5 and cl.sigmoid(LN3) == approx(0.75)

@@ -7,7 +7,8 @@ import numpy as np
 __all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "leverage", "ols_intervals", "cooks_distance",
            "ridge_fit", "soft_threshold", "lasso_cd", "vif", "ols_coef", "ols_bootstrap", "poly_design", "poly_fit",
            "poly_predict", "poly_weights", "poly_cv_mse", "bias_variance", "elastic_net_cd", "elastic_net_path",
-           "elastic_net_cv", "relative_risk"]
+           "elastic_net_cv", "relative_risk", "bayes_linear_fit", "bayes_linear_predict", "bayes_linear_sample",
+           "prior_coverage"]
 
 
 def _X(X) -> np.ndarray:
@@ -578,3 +579,155 @@ def relative_risk(pred, truth) -> float:
     """
     p, t = np.asarray(pred, float), np.asarray(truth, float)
     return float(((p - t) ** 2).mean() / t.var())
+
+
+# ── Bayesian linear regression (04.05.01) ───────────────────────────────────────────────────────────────────────────
+def _design(X) -> np.ndarray:
+    """[1 | X] with any leading batch dimensions: X is (n,), (n, d) or (…, n, d)."""
+    X = np.asarray(X, float)
+    X = X[:, None] if X.ndim == 1 else X
+    return np.concatenate([np.ones(X.shape[:-1] + (1,)), X], axis=-1)
+
+
+def bayes_linear_fit(X, y, prior_mean=None, prior_prec=None, nu0: float = 0.0, s0: float = 0.0,
+                     level: float = 0.95) -> dict:
+    """Bayesian linear regression with the noise level unknown: the Normal–inverse-gamma conjugate update.
+
+    🗣️ Plain: before any patient, write down a belief about each coefficient, a best guess and how many patients'
+    worth of evidence it carries, or no belief at all (a flat prior). The patients' outcomes then pull each guess towards
+    what they show, more so the more patients there are. The answer (the posterior) gives each coefficient a best guess
+    and a range that holds it with 95% probability, if the model and the prior are right. With a flat prior the answer
+    is the least-squares line and its usual 95% interval, number for number.
+    💻 Developer: A = [1 | X] (n × p); Λ = Λ₀ + AᵀA; m = solve(Λ, Λ₀m₀ + Aᵀy); ν = ν₀ + n + rank(Λ₀) − p;
+    s² = (ν₀s₀² + ‖y − Am‖² + (m − m₀)ᵀΛ₀(m − m₀))/ν; scale = s·√diag(Λ⁻¹), the scale of each coefficient's t;
+    sd = scale·√(ν/(ν − 2)), its standard deviation (returned as inf for ν ≤ 2: infinite for
+    1 < ν ≤ 2, undefined for ν ≤ 1); limits m ∓ t·scale with t = T⁻¹_ν((1 + level)/2);
+    p_below = P(βⱼ < 0) = T_ν(−m/scale). prior_prec None (or zeros) is the flat prior; a zero row and column leaves that
+    coefficient flat. Leading batch dimensions on X (…, n, d) and y (…, n) fit many data sets in one call. Returns
+    {"mean", "prec", "cov" (Λ⁻¹, in units of σ²), "df", "s2", "scale", "sd", "lo", "hi", "p_below", "t"};
+    O(n·p² + p³) time and O(n·p + p²) memory per data set.
+    🔬 Technical: y | β, σ² ~ N(Aβ, σ²I); σ² ~ Scaled-Inv-χ²(ν₀, s₀²) (ν₀ = 0: the reference prior p(σ²) ∝ 1/σ²);
+    β | σ² ~ N(m₀, σ²Λ₀⁻¹) on the range of Λ₀ and flat on its null space (k = rank Λ₀). Then β | σ², y ~ N(m, σ²Λ⁻¹),
+    σ² | y ~ Scaled-Inv-χ²(ν, s²) and β | y ~ t_ν(m, s²Λ⁻¹), multivariate t, whose covariance is ν/(ν − 2)·s²Λ⁻¹ for
+    ν > 2 (so a t's scale is not its standard deviation); Λ must be invertible and ν > 0. With
+    Λ₀ = 0 and ν₀ = 0, m = β̂_OLS, ν = n − p and s² = RSS/(n − p): the credible intervals are the OLS t intervals.
+    A prior that disagrees with the data raises s² through (m − m₀)ᵀΛ₀(m − m₀). Feeding a posterior back in as the
+    prior (m₀, Λ₀, ν₀, s₀) = (m, Λ, ν, s) and updating on new patients gives the posterior from all patients at once.
+
+    Hand-derived: X = [0, 1, 2, 3], y = [1, 3, 2, 4]. Flat: m = [1.3, 0.8], ν = 2, s² = 0.9, slope scale √0.18 =
+    0.42426407 (ols_coef's se; sd inf at ν = 2), P(slope < 0) = T₂(−1.8856) = ½(1 − 0.8) = 0.1. Slope prior m₀ = 0, Λ₀ = diag(0, 5): Sxx = 5, Sxy = 4,
+    slope (4 + 0)/(5 + 5) = 0.4, intercept 2.5 − 0.4·1.5 = 1.9; residuals [−0.9, 0.7, −0.7, 0.9] give 2.6, plus
+    5·0.4² = 0.8, so s² = 3.4/3; Λ⁻¹ = [[0.475, −0.15], [−0.15, 0.1]], slope scale √(3.4/30) = 0.33665016, slope sd
+    0.33665016·√3 = 0.58309519, t₃ = 3.18244631, interval (−0.67137107, 1.47137107), P(slope < 0) = 0.16012768.
+    """
+    from scipy.special import stdtr, stdtrit
+    A, y = _design(X), np.asarray(y, float)
+    n, p = A.shape[-2], A.shape[-1]
+    m0 = np.zeros(p) if prior_mean is None else np.asarray(prior_mean, float)
+    L0 = np.zeros((p, p)) if prior_prec is None else np.asarray(prior_prec, float)
+    k = np.linalg.matrix_rank(L0) if np.any(L0) else 0
+    At = np.swapaxes(A, -1, -2)
+    L = L0 + At @ A
+    m = np.linalg.solve(L, L0 @ m0[..., None] + At @ y[..., None])[..., 0]
+    nu = nu0 + n + k - p
+    d = m - m0
+    rss = ((y - (A @ m[..., None])[..., 0]) ** 2).sum(-1)
+    s2 = (nu0 * s0 ** 2 + rss + np.einsum("...i,...ij,...j->...", d, L0, d)) / nu
+    cov = np.linalg.inv(L)
+    sc = np.sqrt(np.asarray(s2)[..., None] * np.diagonal(cov, axis1=-2, axis2=-1))
+    nu_a = np.asarray(nu, float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sd = sc * np.where(nu_a > 2, np.sqrt(nu_a / (nu_a - 2)), np.inf)[..., None]
+    t = stdtrit(nu, (1 + level) / 2) * np.ones(np.shape(s2))
+    out = {"mean": m, "prec": L, "cov": cov, "df": nu, "s2": s2, "scale": sc, "sd": sd, "lo": m - t[..., None] * sc,
+           "hi": m + t[..., None] * sc, "p_below": stdtr(nu, -m / sc), "t": t}
+    return {k_: (float(v) if np.ndim(v) == 0 else v) for k_, v in out.items()}
+
+
+def bayes_linear_predict(post: dict, X_new, level: float = 0.95) -> dict:
+    """The posterior's band for the average outcome, and for one new patient, at each row of X_new.
+
+    🗣️ Plain: every line the posterior still allows gives a predicted outcome at each dose; the band holds the true
+    average outcome there with 95% probability, if the model is right. It is narrowest near the middle of the patients'
+    values and widens with distance from it, because a small change in slope moves the line most far from that middle.
+    The band for one new patient adds the patients' own scatter, so it never narrows below that.
+    💻 Developer: a = [1 | x]; fit = aᵀm; q = aᵀΛ⁻¹a; scale_mean = s√q; scale_pred = s√(1 + q) (the t's scales, not
+    standard deviations); band fit ∓ t·scale with
+    t = T⁻¹_ν((1 + level)/2). Batched posteriors from bayes_linear_fit give batched bands; X_new is (m, d) for the same
+    rows under every posterior, or (…, m, d) for rows of its own per posterior. Returns {"fit", "scale_mean",
+    "scale_pred", "lo", "hi", "pred_lo", "pred_hi", "t"}; O(m·p²) per posterior.
+    🔬 Technical: aᵀβ | y ~ t_ν(aᵀm, s²·aᵀΛ⁻¹a) and y_new | y ~ t_ν(aᵀm, s²(1 + aᵀΛ⁻¹a)). Under a flat prior with one
+    input, aᵀΛ⁻¹a = 1/n + (x − x̄)²/Sxx: the band's half-width grows like |x − x̄| far from x̄, whether or not any patient
+    sits near x. It measures distance from the centre of the data in the model's metric, not distance from the nearest
+    patient, and it is conditional on the model's form.
+
+    Hand-derived: X = [0, 1, 2, 3], y = [1, 3, 2, 4], flat, x = 1.5: fit 2.5, scale_mean √(0.9·0.25) = 0.47434165,
+    scale_pred √(0.9·1.25) = 1.06066017 (ols_intervals' se_mean and se_pred). Slope prior Λ₀ = diag(0, 5): fit 1.9 + 0.4·1.5 = 2.5,
+    q = 0.475 − 2·0.15·1.5 + 0.1·2.25 = 0.25, scale_mean √(3.4/3·0.25) = 0.53229065; at x = 3, q = 0.475, scale_mean
+    0.73371202.
+    """
+    from scipy.special import stdtrit
+    a = _design(X_new)
+    fit = np.einsum("...mp,...p->...m", a, post["mean"])
+    q = np.einsum("...mi,...ij,...mj->...m", a, post["cov"], a)
+    s2 = np.asarray(post["s2"])[..., None]
+    sc_mean, sc_pred = np.sqrt(s2 * q), np.sqrt(s2 * (1 + q))
+    t = (stdtrit(post["df"], (1 + level) / 2) * np.ones(np.shape(post["s2"])))[..., None]
+    return {"fit": fit, "scale_mean": sc_mean, "scale_pred": sc_pred, "lo": fit - t * sc_mean, "hi": fit + t * sc_mean,
+            "pred_lo": fit - t * sc_pred, "pred_hi": fit + t * sc_pred, "t": t[..., 0]}
+
+
+def bayes_linear_sample(post: dict, n_draws: int, seed: int = 42) -> np.ndarray:
+    """Coefficient vectors drawn from one posterior: each draw is a line the patients still allow.
+
+    🗣️ Plain: instead of one best line, draw many lines, each as likely as the posterior says; where they fan out,
+    the patients have not pinned the answer down.
+    💻 Developer: σ² = ν s²/χ²_ν, then β = m + σ·Lz with LLᵀ = Λ⁻¹ and z ~ N(0, I); returns an (n_draws, p) array;
+    O(n_draws·p²) time and memory.
+    🔬 Technical: the two-stage draw is exact for β | y ~ t_ν(m, s²Λ⁻¹): σ² | y ~ Scaled-Inv-χ²(ν, s²) and
+    β | σ², y ~ N(m, σ²Λ⁻¹). For ν > 2 the draws have mean m and covariance ν/(ν − 2)·s²Λ⁻¹.
+
+    Hand-derived: X = [0, 1, 2, 3], y = [1, 3, 2, 4], slope prior Λ₀ = diag(0, 5), ν = 3: 200,000 draws average
+    [1.9, 0.4]; their slope variance approaches 3 · (3.4/3) · 0.1 = 0.34.
+    """
+    rng = np.random.default_rng(seed)
+    m, cov, nu, s2 = np.asarray(post["mean"], float), np.asarray(post["cov"], float), post["df"], post["s2"]
+    sig = np.sqrt(nu * s2 / rng.chisquare(nu, n_draws))
+    z = rng.standard_normal((n_draws, len(m))) @ np.linalg.cholesky(cov).T
+    return m + sig[:, None] * z
+
+
+def prior_coverage(w, shift, se, level: float = 0.95, df=None):
+    """How often a Normal-prior credible interval holds one fixed true coefficient, over repeated studies.
+
+    🗣️ Plain: a prior pulls every study's answer part of the way towards the prior's guess. If that guess is right, the
+    range is narrower and still holds the truth more often than promised; if it is wrong, every study is pulled the
+    same wrong way, and the range, now narrower, misses the truth more often than promised. This gives the share of
+    studies whose 95% range holds the truth, from the data's share of the answer and how far off the guess is.
+    💻 Developer: δ = (1 − w)·shift/(w·se); σ known (df None): z = Φ⁻¹((1 + level)/2) and coverage =
+    Φ(z/√w − δ) − Φ(−z/√w − δ). σ estimated on df degrees of freedom: z = T⁻¹_df((1 + level)/2) and the same expression
+    with z·√u in place of z, averaged over u = s²/σ² ~ χ²_df/df at 400 quantile midpoints. shift is prior centre minus
+    truth, se the data's own standard error at the true σ, w the data's share. Vectorised over w, shift, se and df;
+    O(400) per value.
+    🔬 Technical: with β̂ ~ N(β, se²) and m = wβ̂ + (1 − w)m₀, half-width z·√w·se (σ known):
+    m − β ~ N((1 − w)(m₀ − β), w²se²), so P(|m − β| ≤ z√w·se) is the expression above; w = 1 gives level, and shift = 0
+    gives 2Φ(z/√w) − 1 > level for w < 1. With σ² estimated by s², independent of β̂ with νs²/σ² ~ χ²_ν, the half-width
+    is t_ν·√w·se·s/σ and conditioning on s gives the average; at w = 1 it is exactly level. In the Normal–inverse-gamma
+    update s² also carries the prior–data clash term, which this ignores.
+
+    Hand-derived: prior_coverage(1, 0, 1) = 0.95; prior_coverage(0.5, 0, 1) = 2Φ(1.95996·√2) − 1 = 2Φ(2.77181) − 1
+    = 0.99442540; prior_coverage(0.5, 1, 1): δ = 1, Φ(1.77181) − Φ(−3.77181) = 0.96178675 − 0.00008103 = 0.96170572;
+    prior_coverage(1, 0, 1, df=5) = P(|t₅| ≤ t₅,₀.₉₇₅) = 0.95 (to the quadrature's 1e-4).
+    """
+    from scipy.special import chdtri, ndtr, ndtri, stdtrit
+    w, shift, se = (np.asarray(v, float) for v in (w, shift, se))
+    delta = (1 - w) * shift / (w * se)
+    if df is None:
+        z = ndtri((1 + level) / 2)
+        out = ndtr(z / np.sqrt(w) - delta) - ndtr(-z / np.sqrt(w) - delta)
+    else:
+        df = np.asarray(df, float)[..., None]
+        u = chdtri(df, 1 - (np.arange(400) + 0.5) / 400) / df             # quantile midpoints of χ²_df / df
+        z = stdtrit(df, (1 + level) / 2) * np.sqrt(u / np.asarray(w)[..., None])
+        out = (ndtr(z - delta[..., None]) - ndtr(-z - delta[..., None])).mean(-1)
+    return float(out) if np.ndim(out) == 0 else out

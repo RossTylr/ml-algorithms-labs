@@ -2,6 +2,18 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 04.05.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 2). No findings stand. Round 1's F1–F2 were revised. F1: s/√(S + λ) was relabelled as the Student-t posterior's scale, with SD = scale·√(ν/(ν − 2)), in cells 2, 3, 4 and 7, in `bayes_linear_fit`/`bayes_linear_predict` (now returning `scale` and `sd`; `scale_mean`/`scale_pred`) and in the quiz. F2: cell 6's figure titles now report what the panels draw (sceptical centre −0.08 → −0.33, coverage 0.9725). Round 1's U1 (the 🗣️ paragraph) stays open until Ross writes the teach-back. The run was paused mid-notebook between 2026-12-03 and 2026-12-05; an earlier round 1 skeptic was stopped before it reported, and its tokens are counted.
+
+Round 2:
+PASS — no findings.
+
+Round 1:
+F1: 🔬 — cell 2 (explainer, 🔬 *Posterior*), repeated in cell 3 (by-hand, steps 2 and 4) and cell 7 (Experiment 1 result) — The notebook says "sd(β₂ | y) = s/√(S + λ)", but that quantity is the scale of the Student-t posterior, not its standard deviation. The notebook itself states the posterior is β | y ~ t_ν(m, s²Λ⁻¹), and a t_ν has SD = scale·√(ν/(ν−2)). The by-hand step "SD = s/√(Sdd + λ) = 0.4407" and the Experiment 1 sentence "the SD being s/√(S + λ)" carry the same error. — The notebook's own `bayes_linear_sample` docstring gives the covariance as ν/(ν−2)·s²Λ⁻¹. I drew 200,000 samples from the sceptical posterior using the same calls as the notebook. At 5 patients (ν = 3) the draws' SD is 0.379 against the quoted 0.220, a ratio of 1.72 (√3 = 1.73). At 10 patients (ν = 8) it is 0.486 against 0.421. In the by-hand step 4 (ν = 9) the real posterior SD is 0.4407·√(9/7) = 0.4997, not 0.4407. The intervals and P(slope < 0) are still correct, because they use the scale with t quantiles. The error is in the label "SD".
+F2: FIGURES — cell 6 (Experiment 1 figure) — The main title reads "after 40 patients, flat prior: P(slope < 0) = 0.90; across 2000 pilots its 95% interval was a median 1.33 wide". No panel shows either number. The left panel tracks this pilot's centre and interval, the middle panel shows posterior histograms under the sceptical prior, and the right panel shows coverage, not width. The middle panel's title, "Data share 0.16 at 5 patients, 0.79 at 40", is also not shown on that panel. The headline also reports a flat-prior result, which has no prior, for the experiment pre-registered as "prior→posterior". — The headline numbers come from print statements in cell 6 (`TRAJ["flat P(<0)"][40]` and `E1.loc[("flat", 40), "median width"]`), not from anything the figure draws. The figure's actual finding is in the cell 7 prose: the data's share rising from 0.1638 to 0.7896, and the sceptical prior's intervals over-covering (0.9710 and 0.9725, close to its coverage formula). The title does not say that.
+U1: 🗣️ — Unknown — the Plain paragraph is the deliberate `_teachback: Ross writes this_` placeholder, so this check needs the written paragraph.
+
 ## 04.04.01
 
 BUILT — PASS G1–G16, skeptic PASS (attempt 2). No findings stand. Round 1's F1–F2 were revised in the 🔬 explainer (cell 2) and the Experiment 2 result (cell 10), with no code change. F1: the gap from Hastie et al.'s sequence model came from the fixed 52-input, non-orthogonal design, not the noise shape. F2: u = 1/(1 + α) follows from the paragraph's own premises without the extra condition. Round 2 re-derived the age undo-share and re-tested Exp 3's "ridge's 0.1824 comes from the nulls" (nulls zeroed: 0.0946 vs lasso 0.0875), and the reading holds. The builder's revision report was not delivered; the pre-revision diff shows only cells 2 and 10 changed.

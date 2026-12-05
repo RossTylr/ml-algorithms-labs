@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 38 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 39 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -367,3 +367,11 @@ To judge a score we use new patients. The program that made up every patient, th
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `04_regression/04_regularised/01_ridge_lasso_elastic_net.ipynb`</sub>
+
+### Uncertainty Quantification
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Experiment 2: the band was narrowest near the pilot\*
+
+<sub>P3 · explain · `04_regression/05_bayesian_linear/01_uncertainty_quantification.ipynb`</sub>

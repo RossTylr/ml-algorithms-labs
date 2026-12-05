@@ -989,6 +989,24 @@ def test_classification_knn_predict():
     assert cl.knn_predict(X, y, [2, 8], k=1).tolist() == [0, 1] and cl.knn_predict(X, y, [8], k=3).tolist() == [0]
 
 
+def test_classification_knn_neighbours():
+    idx, dist = cl.knn_neighbours([0, 1, 10], [2], k=2)
+    assert idx.tolist() == [[1, 0]] and dist == approx(np.array([[1, 2]]))
+    idx, dist = cl.knn_neighbours([0, 1, 10], [0, 1, 10], k=1, loo=True)
+    assert idx.tolist() == [[1], [0], [1]] and dist == approx(np.array([[1], [1], [9]]))
+    with pytest.raises(ValueError):
+        cl.knn_neighbours([0, 1, 10], [2], k=1, loo=True)
+
+
+def test_classification_knn_proba():
+    X, y = [0, 1, 10], [0, 0, 1]
+    assert cl.knn_proba(X, y, [8], k=1).tolist() == [1] and cl.knn_proba(X, y, [8], k=3) == approx([1 / 3])
+    assert cl.knn_proba(X, y, [2], k=[1, 2, 3]) == approx(np.array([[0, 0, 1 / 3]]))
+    rng = np.random.default_rng(0)                                   # an odd-k share above 1/2 is knn_predict's vote
+    Xr, yr, Q = rng.normal(size=(60, 2)), rng.integers(0, 2, 60), rng.normal(size=(40, 2))
+    assert ((cl.knn_proba(Xr, yr, Q, k=5) > 0.5).astype(int) == cl.knn_predict(Xr, yr, Q, k=5)).all()
+
+
 def test_classification_gini():
     assert cl.gini([0, 0, 1, 1]) == 0.5 and cl.gini([1, 1]) == 0
 

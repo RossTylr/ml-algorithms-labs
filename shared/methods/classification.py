@@ -5,7 +5,8 @@ from __future__ import annotations
 import numpy as np
 
 __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logistic_fit", "logistic_predict_proba",
-           "logistic_lambda_max", "logistic_path", "linearly_separable", "knn_predict", "gini", "best_split",
+           "logistic_lambda_max", "logistic_path", "linearly_separable", "knn_predict", "knn_neighbours", "knn_proba",
+           "gini", "best_split",
            "gaussian_nb_fit", "gaussian_nb_predict_proba", "perceptron"]
 
 
@@ -221,6 +222,62 @@ def knn_predict(X_train, y_train, X_test, k: int) -> np.ndarray:
     labels = np.unique(ytr)
     votes = np.stack([(ytr[nn] == c).sum(1) for c in labels], axis=1)
     return labels[votes.argmax(1)]
+
+
+def knn_neighbours(X_train, X_query, k: int, loo: bool = False, chunk: int = 512) -> tuple[np.ndarray, np.ndarray]:
+    """The k nearest training patients to each query patient, nearest first, with their Euclidean distances.
+
+    🗣️ Plain: for each new patient, list the k past patients whose measurements sit closest to theirs, closest first,
+    and how far away each one is. "Distance" squares the difference on every measurement, adds them up and takes the
+    square root, so a measurement recorded in bigger numbers counts for more. loo=True ("leave one out") asks the
+    question of the past patients themselves, each one barred from being its own neighbour.
+    💻 Developer: squared distances by ‖q‖² + ‖a‖² − 2q·a in chunks of queries, the k smallest per query by
+    argpartition; the chosen k distances are then recomputed exactly from the differences and sorted. loo=True needs
+    X_query to be X_train and gives each patient +inf distance to itself. Returns (idx, dist), each n_query × k.
+    O(n_query·n_train·d) time, O(chunk·(n_train + k·d) + n_query·k) memory. Ties at the k-th distance are broken arbitrarily.
+    🔬 Technical: N_k(x) = the k indices i with the smallest ‖x − xᵢ‖₂ (under loo, over i ≠ the query's own index);
+    Euclidean distance weights every column equally in its own units, so it is not invariant to rescaling a column.
+
+    Hand-derived: train x = [0, 1, 10], query 2, k = 2 → idx [1, 0], dist [1, 2]. loo on [0, 1, 10] with k = 1 →
+    idx [[1], [0], [1]], dist [[1], [1], [9]].
+    """
+    A, Q = _X(X_train), _X(X_query)
+    if loo and A.shape != Q.shape:
+        raise ValueError("loo=True needs X_query to be X_train")
+    a2, idx, dist = (A ** 2).sum(1), np.empty((len(Q), k), dtype=np.int64), np.empty((len(Q), k))
+    for lo in range(0, len(Q), chunk):
+        q = Q[lo:lo + chunk]
+        d2 = (q ** 2).sum(1)[:, None] + a2[None, :] - 2 * q @ A.T
+        if loo:
+            d2[np.arange(len(q)), np.arange(lo, lo + len(q))] = np.inf
+        i = np.argpartition(d2, k - 1, axis=1)[:, :k]
+        d = np.sqrt(((q[:, None, :] - A[i]) ** 2).sum(-1))
+        order = np.argsort(d, axis=1, kind="stable")
+        idx[lo:lo + chunk], dist[lo:lo + chunk] = np.take_along_axis(i, order, 1), np.take_along_axis(d, order, 1)
+    return idx, dist
+
+
+def knn_proba(X_train, y_train, X_query, k, loo: bool = False, chunk: int = 512) -> np.ndarray:
+    """kNN's risk: the share of the k nearest training patients who have the condition, for one k or for several.
+
+    🗣️ Plain: find the k past patients most like this one and count how many of them had the disease; 3 of 10 gives
+    a risk of 0.3. With k = 1 the risk can only be 0 or 1; with k equal to every past patient it is the share with the
+    disease among them all, whoever the new patient is.
+    💻 Developer: idx = knn_neighbours(X_train, X_query, max(k), loo)[0]; cumulative sums of y_train[idx] along each
+    row, divided by k, give every k from one neighbour search. An int k returns a vector of n_query; a list returns
+    n_query × len(k). O(n_query·n_train·d) time, O(n_query·max k) memory.
+    🔬 Technical: p̂_k(x) = (1/k) Σ_{i ∈ N_k(x)} yᵢ, a local average of the 0/1 labels; for binary labels and odd k,
+    p̂_k > ½ is knn_predict's majority vote. Given the neighbours' positions its bias is their mean risk minus p(x)
+    and its variance k⁻² Σ p(xᵢ)(1 − p(xᵢ)) ≤ 1/(4k); it is consistent for P(Y = 1 | x) when k → ∞ and k/n → 0
+    (Stone 1977).
+
+    Hand-derived: train x = [0, 1, 10], y = [0, 0, 1]: query 8, k = 1 → 1; k = 3 → 1/3. Query 2 with k = [1, 2, 3] →
+    [0, 0, 1/3].
+    """
+    ks = np.atleast_1d(np.asarray(k, dtype=np.int64))
+    idx = knn_neighbours(X_train, X_query, int(ks.max()), loo, chunk)[0]
+    votes = np.cumsum(np.asarray(y_train, float)[idx], axis=1)[:, ks - 1] / ks
+    return votes[:, 0] if np.ndim(k) == 0 else votes
 
 
 def gini(y) -> float:

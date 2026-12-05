@@ -2,6 +2,14 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 05.02.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision. Round 1's U1 is open: both sparse-data explanations (the top-band shortfall at k = 97, and the 9-patient corner among the 20 worst) were measured only with a pool of 2,000 past patients; no cell reruns them with a larger pool. The builder noted that the manifest's "three diagnoses" does not match the binary `screening` generator; the hook says two.
+
+Round 1:
+PASS — no findings.
+U1: DOMINGOS — Unknown — Two failures are blamed on sparse past data: cell 7 says the top-band shortfall at k = 97 (mean share 0.837 against generator risk 0.975) happens because the 97 nearest reach "a median 1.68 away", and cell 13 says 9 of the 20 worst come from a corner where "This sample held almost no cases". Every cell keeps the pool at 2,000 past patients. Deciding whether more past patients fixes these failures needs the k-selection and the corner shares rerun with a larger pool.
+
 ## 05.01.01
 
 BUILT — PASS G1–G16, skeptic PASS (attempt 2). No findings stand. Round 1's F1–F3 were revised. F1: the prose outside the explainer was cut from 1,911 words to under 1,500, removing four printed-only results (Youden 0.17, separated-clinic log loss 3.0242, the 160-patient extreme-risk shares, the prior SD 2.5 figures). F2: the 💻 step-size bound now adds + λ for L2, matching the shared code; a scratch check diverged to 6.3e21 without it. F3: the CENTRAL legend now gives 580 and 3,420 of the random 4,000. Round 1's U1 (the 🗣️ paragraph) stays open until Ross writes the teach-back. Round 2 noted, outside any named check, that cell 15's "largest weight" of 139.68 is the intercept, while the clinical Terms define weights as markers only.

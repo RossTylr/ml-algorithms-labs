@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 44 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 45 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -437,3 +437,13 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `05_classification/01_logistic/01_logistic_regression_sigmoid_boundary_regularisation.ipynb`</sub>
+
+### k-Nearest Neighbours — Distance, k & Scale
+
+A new patient arrives. You pull the files of the k past patients whose blood results are most like theirs and count how many had the disease: 3 files of 10 gives a *share* of 3/10, kNN's risk (its estimate of the chance of disease) for this patient. k is how many files you pull. Pull one and you copy whatever happened to that one person. Pull a hundred and the count steadies, but the hundred reach further from the new patient; for unusual results they reach into patients less like them. Nothing is learned in advance: the past patients are the model. To choose k, treat each past patient in turn as new, score them from the others, and keep the k whose shares came closest to what actually happened.
+
+"Most like" is measured as a *distance*, as on a map: take the gap on each measurement, square it, add the squares and take the square root. So units matter. Put age in years beside markers that vary by about one unit, and a five-year age gap counts as much as a five-unit marker gap: the nearest files become "same age", not "same blood". *Standardising* fixes the units: each measurement is re-expressed as how many *standard deviations* (SDs, its typical spread around the average) it sits from the past patients' average, so each has a spread of one. It does not fix relevance: every measurement you add counts as much as the others, useful or not.
+
+> 📈 *k = 1 copies one past patient (gap {G[0]:.4f}); k = {K1} tracks the generator (gap {G[K1 - 1]:.4f}) but gives its above-0.95 patients {CAL.iloc[-1, 4]:.3f}*
+
+<sub>P1 · predict · `05_classification/02_knn/01_k_nearest_neighbours_distance_k_scale.ipynb`</sub>

@@ -2,6 +2,16 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 05.03.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 2). No findings stand. Round 1's F1 was revised in cell 6 only. The CENTRAL middle panel's "multinomial = generator" line had been a straight two-point segment on a logit y-axis, so it was not y = x and made the cardiac and neuro clusters (0.980/0.982/0.988 against 0.700/0.910/0.750) look close to the truth. It is now drawn from 400 points. No printed output changed. Round 2 re-checked the rebuilt truth against `datasets/__init__.py` lines 264–294.
+
+Round 2:
+PASS — no findings.
+
+Round 1:
+F1: FIGURES — cell 6 (Experiment 1, # CENTRAL), middle panel — the line labelled "multinomial = generator" is not the identity line, so the panel misstates how far naive Bayes is from the truth, which is the argument the panel exists to make — the code draws a straight two-point segment, `ax[1].plot([0.03, 0.99], [0.03, 0.99], ...)`, then calls `ax[1].set_yscale('logit')` while x stays linear. On those axes the true y = x is a curve, not a straight line; the image confirms the segment is straight. Working from its two endpoints, the line sits at about 0.896 where the generator's risk is 0.70, 0.929 at 0.75, 0.981 at 0.91 and 0.078 at 0.15. So the over-70 cardiac cluster (multinomial mean 0.982, generator 0.910 in the cell's printed table) appears to sit on the "equals generator" line. The cardiac and neuro clusters for patients 70 or under (0.980 and 0.988 against 0.700 and 0.750) also look much closer to the truth than they are.
+
 ## 05.02.01
 
 BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision. Round 1's U1 is open: both sparse-data explanations (the top-band shortfall at k = 97, and the 9-patient corner among the 20 worst) were measured only with a pool of 2,000 past patients; no cell reruns them with a larger pool. The builder noted that the manifest's "three diagnoses" does not match the binary `screening` generator; the hook says two.

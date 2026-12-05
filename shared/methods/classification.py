@@ -2,12 +2,15 @@
 from scratch (module 05). Labels are 0/1; coefficient vectors put the intercept first."""
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logistic_fit", "logistic_predict_proba",
            "logistic_lambda_max", "logistic_path", "linearly_separable", "knn_predict", "knn_neighbours", "knn_proba",
            "gini", "best_split",
-           "gaussian_nb_fit", "gaussian_nb_predict_proba", "perceptron"]
+           "gaussian_nb_fit", "gaussian_nb_predict_proba", "word_counts", "multinomial_nb_fit", "bernoulli_nb_fit",
+           "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron"]
 
 
 def _X(X) -> np.ndarray:
@@ -352,6 +355,156 @@ def gaussian_nb_predict_proba(model: dict, X) -> np.ndarray:
     ll = -0.5 * (np.log(2 * np.pi * v)[None] + (X[:, None, :] - m[None]) ** 2 / v[None]).sum(-1) + np.log(model["priors"])
     ll -= ll.max(1, keepdims=True)
     p = np.exp(ll)
+    return p / p.sum(1, keepdims=True)
+
+
+# ── naive Bayes for words and checklists (05.03.01) ─────────────────────────────────────────────────────────────────
+def word_counts(texts, vocab=None) -> tuple[np.ndarray, list[str]]:
+    """Bag of words: how many times each word appears in each note.
+
+    🗣️ Plain: turn each free-text note into a tally sheet with one column per word, counting how often the note uses
+    it. Word order is thrown away; numbers and punctuation are dropped.
+    💻 Developer: tokens = re.findall("[a-z]+", text.lower()); vocab = sorted distinct tokens of `texts` unless given
+    (tokens outside a given vocab are ignored); returns (counts, vocab) with counts an int array, n × V; O(total tokens)
+    time, O(n·V) memory (dense).
+    🔬 Technical: maps note i to xᵢ ∈ ℕ^V with x_ij = number of occurrences of word j, the sufficient statistic of the
+    multinomial event model (Manning et al. 2009, ch. 13).
+
+    Hand-derived: word_counts(["Chest pain, chest", "pain 7/10"]) → vocab ['chest', 'pain'], counts [[2, 1], [0, 1]].
+    """
+    toks = [re.findall(r"[a-z]+", str(t).lower()) for t in texts]
+    vocab = sorted({w for tk in toks for w in tk}) if vocab is None else list(vocab)
+    col = {w: j for j, w in enumerate(vocab)}
+    X = np.zeros((len(toks), len(vocab)), int)
+    for i, tk in enumerate(toks):
+        for w in tk:
+            if w in col:
+                X[i, col[w]] += 1
+    return X, vocab
+
+
+def _priors(y, classes) -> np.ndarray:
+    return np.array([np.mean(y == c) for c in classes])
+
+
+def multinomial_nb_fit(X, y, alpha: float = 1.0) -> dict:
+    """Multinomial naive Bayes: for each class, how often each word is used, out of all the words that class wrote.
+
+    🗣️ Plain: pool every urgent note into one long note and every routine note into another; for each word, work out
+    what share of the urgent pile and of the routine pile it makes up. Add one to every tally first, so that a word
+    never seen in one pile is rare there rather than impossible.
+    💻 Developer: N_cj = Σ_{i: yᵢ=c} x_ij; θ_cj = (N_cj + α)/(Σ_j N_cj + αV); returns {"kind": "multinomial",
+    "classes", "priors", "log_theta"} with log_theta C × V; O(n·V) time, O(C·V) memory.
+    🔬 Technical: the multinomial event model p(x | c) ∝ Πⱼ θ_cjˣʲ, words drawn independently given the class (the
+    naive assumption); θ̂ is the posterior mean under a symmetric Dirichlet(α) prior (Laplace smoothing at α = 1).
+
+    Hand-derived: X = [[3, 1], [1, 3]], y = [0, 1], α = 1 → θ = [[2/3, 1/3], [1/3, 2/3]], priors [0.5, 0.5].
+    """
+    X, y = _X(X), np.asarray(y)
+    classes = np.unique(y)
+    N = np.array([X[y == c].sum(0) for c in classes], float) + alpha
+    return {"kind": "multinomial", "classes": classes, "priors": _priors(y, classes),
+            "log_theta": np.log(N / N.sum(1, keepdims=True))}
+
+
+def bernoulli_nb_fit(X, y, alpha: float = 1.0) -> dict:
+    """Bernoulli naive Bayes: for each class, the share of its patients with each item ticked on a checklist.
+
+    🗣️ Plain: a symptom checklist, ticked yes or no. For urgent patients, what share had each box ticked; the same for
+    routine patients. Unlike the word tally, a box left empty is evidence too: an empty "chest pain" box counts against
+    a cardiac story.
+    💻 Developer: x binarised as x > 0; p_cj = (#{i: yᵢ=c, x_ij=1} + α)/(n_c + 2α); returns {"kind": "bernoulli",
+    "classes", "priors", "p"} with p C × V; O(n·V) time, O(C·V) memory.
+    🔬 Technical: p(x | c) = Πⱼ p_cjˣʲ (1 − p_cj)¹⁻ˣʲ, items independent given the class; p̂ is the posterior mean under
+    a Beta(α, α) prior.
+
+    Hand-derived: X = [[1, 0], [1, 1], [0, 1], [1, 1]], y = [0, 0, 1, 1], α = 1 → p = [[3/4, 1/2], [1/2, 3/4]].
+    """
+    X, y = (_X(X) > 0).astype(float), np.asarray(y)
+    classes = np.unique(y)
+    p = np.array([(X[y == c].sum(0) + alpha) / ((y == c).sum() + 2 * alpha) for c in classes])
+    return {"kind": "bernoulli", "classes": classes, "priors": _priors(y, classes), "p": p}
+
+
+def complement_nb_fit(X, y, alpha: float = 1.0, norm: bool = False) -> dict:
+    """Complement naive Bayes (Rennie et al. 2003): word shares estimated from every class except the one scored.
+
+    🗣️ Plain: to judge "urgent", ask how badly the note fits the notes that were *not* urgent. Each class's word shares
+    come from the other classes' pooled notes, which are many even when the class itself is rare. The class whose
+    complement fits worst wins. No allowance is made for how common each class is.
+    💻 Developer: θ̃_cj = (Σ_{i: yᵢ≠c} x_ij + α)/(Σ_{i: yᵢ≠c} Σ_j x_ij + αV); w_cj = log θ̃_cj, divided by Σ_j |w_cj|
+    when norm; returns {"kind": "complement", "classes", "w"}; score_c(x) = −Σ_j x_j w_cj via nb_log_joint; O(n·V).
+    🔬 Technical: decision argmax_c −Σⱼ xⱼ log θ̃_cj, the class prior dropped. With two classes the complement of one
+    class is the other, so θ̃_1 = θ̂_0 and θ̃_0 = θ̂_1: with norm=False, score₁ − score₀ equals the multinomial log-odds
+    minus log(π₁/π₀) for every x, the same ranking with the prior removed.
+
+    Hand-derived: X = [[3, 1], [1, 3]], y = [0, 1], α = 1 → w = log [[1/3, 2/3], [2/3, 1/3]]; with norm, each row
+    divided by ln 3 + ln 1.5 = 1.5041 → [[−0.7304, −0.2696], [−0.2696, −0.7304]].
+    """
+    X, y = _X(X), np.asarray(y)
+    classes = np.unique(y)
+    N = np.array([X[y != c].sum(0) for c in classes], float) + alpha
+    w = np.log(N / N.sum(1, keepdims=True))
+    if norm:
+        w = w / np.abs(w).sum(1, keepdims=True)
+    return {"kind": "complement", "classes": classes, "w": w}
+
+
+def nb_log_joint(model: dict, X, prior: bool = True) -> np.ndarray:
+    """Each class's log score for each patient under a fitted naive Bayes model: log prior plus the sum of log
+    likelihoods of the features (Gaussian, multinomial, Bernoulli), or the complement score.
+
+    🗣️ Plain: for every class, add up the evidence each feature gives, as if each feature were a separate witness who
+    had not spoken to the others, then add how common the class is. The class with the bigger total is the guess.
+    💻 Developer: gaussian (a gaussian_nb_fit dict): −½ Σⱼ [log 2πσ²_cj + (x_j − μ_cj)²/σ²_cj]; multinomial: X @ log_θᵀ;
+    bernoulli: B @ log pᵀ + (1 − B) @ log(1 − p)ᵀ with B = X > 0; complement: −X @ wᵀ, never a prior. prior=True adds
+    log π_c (not to complement). Returns n × C. Log scores from different models of different features add (one prior
+    only) to give one naive Bayes model over all of them; O(n·V·C).
+    🔬 Technical: log π_c + Σⱼ log p(x_j | c), the unnormalised log posterior; the multinomial coefficient is dropped
+    because it does not depend on c. The binary log-odds is row[1] − row[0].
+
+    Hand-derived: multinomial_nb_fit([[3, 1], [1, 3]], [0, 1]) at x = [1, 0] → row[1] − row[0] = ln(1/3) − ln(2/3) =
+    −ln 2 = −0.6931; gaussian_nb_fit([0, 2, 4, 6], [0, 0, 1, 1]) at x = 5 → row[1] − row[0] = 16/2 = 8.
+    """
+    X = _X(X)
+    kind = model.get("kind", "gaussian")
+    if kind == "gaussian":
+        m, v = model["means"], model["vars"]
+        ll = -0.5 * (np.log(2 * np.pi * v)[None] + (X[:, None, :] - m[None]) ** 2 / v[None]).sum(-1)
+    elif kind == "multinomial":
+        ll = X @ model["log_theta"].T
+    elif kind == "bernoulli":
+        B, p = (X > 0).astype(float), model["p"]
+        ll = B @ np.log(p).T + (1 - B) @ np.log(1 - p).T
+    elif kind == "complement":
+        return -X @ model["w"].T
+    else:
+        raise ValueError(f"unknown naive Bayes kind {kind!r}")
+    return ll + np.log(model["priors"]) if prior else ll
+
+
+def nb_predict_proba(model: dict, X, priors=None) -> np.ndarray:
+    """Class probabilities from any fitted naive Bayes model; priors, if given, replace the ones learned in training.
+
+    🗣️ Plain: turn the class totals into chances that add up to one. If the training notes had a different share of
+    urgent patients from the clinic where the model is used, give it the clinic's share instead.
+    💻 Developer: L = nb_log_joint(model, X, prior=False) + log(priors or the fitted priors); stable softmax over
+    classes; returns n × C; O(n·C) after the log joint. For a complement model the fitted prior is none: priors, if
+    given, are added; the softmax of complement scores is a score scaled to 0–1, not a probability model.
+    🔬 Technical: P(c | x) = π_c p(x | c)/Σ_k π_k p(x | k). Replacing π by the deployment prevalence is the correct
+    adjustment if only the class balance differs between training and use (p(x | c) the same).
+
+    Hand-derived: multinomial_nb_fit([[3, 1], [1, 3]], [0, 1]) → P(1 | [1, 0]) = 1/3, P(1 | [2, 0]) = 1/5; with
+    priors [0.2, 0.8], P(1 | [1, 0]) = 2/3. bernoulli_nb_fit([[1, 0], [1, 1], [0, 1], [1, 1]], [0, 0, 1, 1]) →
+    P(1 | [1, 0]) = (1/2·1/4)/(3/4·1/2 + 1/2·1/4) = 1/4.
+    """
+    L = nb_log_joint(model, X, prior=False)
+    if priors is not None:
+        L = L + np.log(np.asarray(priors, float))
+    elif model.get("kind", "gaussian") != "complement":
+        L = L + np.log(model["priors"])
+    L = L - L.max(1, keepdims=True)
+    p = np.exp(L)
     return p / p.sum(1, keepdims=True)
 
 

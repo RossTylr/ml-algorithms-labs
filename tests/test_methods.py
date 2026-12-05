@@ -829,7 +829,7 @@ def test_regression_isotonic_fit():
     assert b["fitted"] == approx([0, 1 / 3, 1 / 3, 1 / 3, 1, 1]) and b["levels"] == approx([0, 1 / 3, 1]) and list(b["weights"]) == [1, 3, 2]
     t = rg.isotonic_fit([1, 1, 2], [0, 1, 0])
     assert t["fitted"] == approx([1 / 3] * 3) and list(t["knots"]) == [1, 2]
-    from sklearn.isotonic import IsotonicRegression                         # weighted, tied, 0/1: as sklearn
+    from sklearn.isotonic import IsotonicRegression  # weighted, tied, 0/1: as sklearn
     rng = np.random.default_rng(0)
     x = rng.integers(0, 40, 500).astype(float)
     y = rng.binomial(1, 1 / (1 + np.exp(-(x - 20) / 5)))
@@ -865,7 +865,8 @@ def test_regression_gp_kernel():
     for kind, t in GP_TH.items():                                         # symmetric, positive semi-definite
         K = rg.gp_kernel(x, x, kind, t)
         assert K == approx(K.T) and np.linalg.eigvalsh(K).min() > -1e-8 * K.max()
-    from sklearn.gaussian_process.kernels import RBF, ExpSineSquared, ConstantKernel as C
+    from sklearn.gaussian_process.kernels import RBF, ExpSineSquared
+    from sklearn.gaussian_process.kernels import ConstantKernel as C
     sk = C(4.0) * RBF(3.0) + C(2.25) * ExpSineSquared(0.8, 24.0)
     assert rg.gp_kernel(x, x, "rbf+per", GP_TH["rbf+per"]) == approx(sk(x[:, None]), abs=1e-12)
     with pytest.raises(ValueError):
@@ -876,7 +877,8 @@ def test_regression_gp_condition():
     m = rg.gp_condition([0], [2], "rbf", {"sd": 1, "ell": 1}, 1.0)
     assert m["lml"] == approx(-2.26551212) and m["alpha"] == approx([1.0])
     from sklearn.gaussian_process import GaussianProcessRegressor
-    from sklearn.gaussian_process.kernels import RBF, ExpSineSquared, WhiteKernel, ConstantKernel as C
+    from sklearn.gaussian_process.kernels import RBF, ExpSineSquared, WhiteKernel
+    from sklearn.gaussian_process.kernels import ConstantKernel as C
     rng = np.random.default_rng(3)
     x = np.sort(rng.uniform(0, 72, 30)); y = 3 * np.sin(2 * np.pi * x / 24) + rng.normal(0, 1, 30)
     sk = GaussianProcessRegressor(C(4.0) * RBF(3.0) + C(2.25) * ExpSineSquared(0.8, 24.0) + WhiteKernel(0.49), optimizer=None)
@@ -921,7 +923,8 @@ def test_regression_gp_predict():
     assert p["mean"] == approx([0.60653066, 1]) and p["sd_f"] == approx([0.90336055, 0.70710678])
     assert p["sd_y"][0] == approx(1.34761281)
     from sklearn.gaussian_process import GaussianProcessRegressor
-    from sklearn.gaussian_process.kernels import RBF, ExpSineSquared, ConstantKernel as C
+    from sklearn.gaussian_process.kernels import RBF, ExpSineSquared
+    from sklearn.gaussian_process.kernels import ConstantKernel as C
     rng = np.random.default_rng(3)
     x = np.sort(rng.uniform(0, 72, 30)); y = 3 * np.sin(2 * np.pi * x / 24) + rng.normal(0, 1, 30); xs = np.linspace(-5, 100, 50)
     sk = GaussianProcessRegressor(C(4.0) * RBF(30.0) * ExpSineSquared(0.8, 24.0), alpha=0.49, optimizer=None).fit(x[:, None], y)
@@ -1023,6 +1026,46 @@ def test_classification_gaussian_nb_fit():
 def test_classification_gaussian_nb_predict_proba():
     m = cl.gaussian_nb_fit([0, 2, 4, 6], [0, 0, 1, 1])
     assert cl.gaussian_nb_predict_proba(m, [3]) == approx(np.array([[0.5, 0.5]]))
+
+
+def test_classification_word_counts():
+    X, vocab = cl.word_counts(["Chest pain, chest", "pain 7/10"])
+    assert vocab == ["chest", "pain"] and X.tolist() == [[2, 1], [0, 1]]
+    assert cl.word_counts(["pain cough"], vocab=["chest", "pain"])[0].tolist() == [[0, 1]]
+
+
+def test_classification_multinomial_nb_fit():
+    m = cl.multinomial_nb_fit([[3, 1], [1, 3]], [0, 1])
+    assert np.exp(m["log_theta"]) == approx(np.array([[2 / 3, 1 / 3], [1 / 3, 2 / 3]])) and m["priors"] == approx([0.5, 0.5])
+
+
+def test_classification_bernoulli_nb_fit():
+    m = cl.bernoulli_nb_fit([[1, 0], [1, 1], [0, 1], [1, 1]], [0, 0, 1, 1])
+    assert m["p"] == approx(np.array([[3 / 4, 1 / 2], [1 / 2, 3 / 4]]))
+
+
+def test_classification_complement_nb_fit():
+    m = cl.complement_nb_fit([[3, 1], [1, 3]], [0, 1])
+    assert m["w"] == approx(np.log(np.array([[1 / 3, 2 / 3], [2 / 3, 1 / 3]])))
+    mn = cl.complement_nb_fit([[3, 1], [1, 3]], [0, 1], norm=True)
+    assert mn["w"] == approx(np.array([[-0.7304, -0.2696], [-0.2696, -0.7304]]), abs=1e-4)
+
+
+def test_classification_nb_log_joint():
+    L = cl.nb_log_joint(cl.multinomial_nb_fit([[3, 1], [1, 3]], [0, 1]), [[1, 0]])
+    assert L[0, 1] - L[0, 0] == approx(-math.log(2))
+    G = cl.nb_log_joint(cl.gaussian_nb_fit([0, 2, 4, 6], [0, 0, 1, 1]), [5])
+    assert G[0, 1] - G[0, 0] == approx(8.0)
+    C = cl.nb_log_joint(cl.complement_nb_fit([[3, 1], [1, 3]], [0, 1]), [[1, 0]])
+    assert C[0] == approx([math.log(3), math.log(1.5)])
+
+
+def test_classification_nb_predict_proba():
+    m = cl.multinomial_nb_fit([[3, 1], [1, 3]], [0, 1])
+    assert cl.nb_predict_proba(m, [[1, 0], [2, 0]])[:, 1] == approx([1 / 3, 1 / 5])
+    assert cl.nb_predict_proba(m, [[1, 0]], priors=[0.2, 0.8])[0, 1] == approx(2 / 3)
+    b = cl.bernoulli_nb_fit([[1, 0], [1, 1], [0, 1], [1, 1]], [0, 0, 1, 1])
+    assert cl.nb_predict_proba(b, [[1, 0]])[0, 1] == approx(1 / 4)
 
 
 def test_classification_perceptron():

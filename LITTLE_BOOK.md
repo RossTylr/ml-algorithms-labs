@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 45 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 46 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -447,3 +447,15 @@ A new patient arrives. You pull the files of the k past patients whose blood res
 > 📈 *k = 1 copies one past patient (gap {G[0]:.4f}); k = {K1} tracks the generator (gap {G[K1 - 1]:.4f}) but gives its above-0.95 patients {CAL.iloc[-1, 4]:.3f}*
 
 <sub>P1 · predict · `05_classification/02_knn/01_k_nearest_neighbours_distance_k_scale.ipynb`</sub>
+
+### Naive Bayes — Gaussian, Multinomial, Bernoulli & Complement
+
+Picture each word of a triage note as a witness. Naive Bayes asks every witness the same question: in past notes, how often did you turn up when the patient was urgent, and how often when the patient was routine? A word that turned up mostly in urgent notes points to urgent; one that turned up mostly in routine notes points the other way. The method starts from how common urgent patients are before any note is read (the *prior*: about 44 in 100 here), multiplies in every witness's answer, and ends with a *probability*: a chance between 0 and 1 that this patient is urgent.
+
+*Naive* names the shortcut: every witness is treated as if they had never spoken to the others. Notes like these break that. Symptoms come in packs (a stroke story brings "slurred speech", "confusion" and "weakness one side" together), and one symptom can be several words ("shortness of breath" is three). Each is counted as fresh evidence, so the more of a pack the nurse writes, the surer naive Bayes becomes, although the patient's real chance has not changed. It can still put patients in the right order while the chances it states sit too close to 0 or 1.
+
+The four variants differ in what counts as a witness and how it is heard. *Gaussian*: a measurement on a scale, such as age, summed up by its average and spread among urgent and among routine patients. *Multinomial*: a word tally, how many times each word appears. *Bernoulli*: a tick-box checklist of symptoms, where an empty box is evidence too. *Complement*: judges "urgent" by how badly the note fits the routine notes, and makes no allowance for how common each group is.
+
+> 📈 *AUC {TAB.AUC.iloc[1]:.4f} from words, {TAB.AUC.iloc[0]:.4f} from age; generator {TAB.AUC.iloc[-1]:.4f}*
+
+<sub>P1 · predict · `05_classification/03_naive_bayes/01_naive_bayes_gaussian_multinomial_bernoulli_complement.ipynb`</sub>

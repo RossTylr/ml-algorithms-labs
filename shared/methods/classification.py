@@ -5,7 +5,8 @@ from __future__ import annotations
 import numpy as np
 
 __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logistic_fit", "logistic_predict_proba",
-           "knn_predict", "gini", "best_split", "gaussian_nb_fit", "gaussian_nb_predict_proba", "perceptron"]
+           "logistic_lambda_max", "logistic_path", "linearly_separable", "knn_predict", "gini", "best_split",
+           "gaussian_nb_fit", "gaussian_nb_predict_proba", "perceptron"]
 
 
 def _X(X) -> np.ndarray:
@@ -116,6 +117,91 @@ def logistic_predict_proba(X, beta) -> np.ndarray:
     Hand-derived: logistic_predict_proba([1], [0, ln 3]) = [0.75].
     """
     return np.atleast_1d(sigmoid(_A(X) @ np.asarray(beta, float)))
+
+
+def logistic_lambda_max(X, y) -> float:
+    """The smallest L1 penalty at which a penalised logistic regression keeps no marker at all.
+
+    🗣️ Plain: charge enough for every weight and the risk score drops every marker; each patient is then given the
+    clinic's overall share with the disease. This is the charge at which the first marker is just about to come in.
+    💻 Developer: max_j |Σᵢ xᵢⱼ(yᵢ − ȳ)| / n over the slope columns; O(n·d).
+    🔬 Technical: at β₁… = 0 the intercept's optimum is logit ȳ, and the subgradient condition for slope j is
+    |(1/n) Σᵢ xᵢⱼ(ȳ − yᵢ)| ≤ λ; so all slopes are 0 iff λ ≥ ‖Xᵀ(y − ȳ)‖_∞ / n. Not scale-free: standardise X first.
+
+    Hand-derived: x = [0,0,0,0,1,1,1,1], y = [0,0,0,1,0,1,1,1]: ȳ = ½; the x = 1 patients give
+    (−½ + ½ + ½ + ½)/8 = 1/8 = 0.125.
+    """
+    X, y = _X(X), np.asarray(y, float)
+    return float(np.abs(X.T @ (y - y.mean())).max() / len(y))
+
+
+def logistic_path(X, y, lams, penalty: str = "l1", n_iter: int = 20000, tol: float = 1e-10) -> np.ndarray:
+    """Penalised logistic regression at each penalty in `lams`, by accelerated proximal gradient with warm starts.
+
+    🗣️ Plain: refit the risk score again and again, each time charging a different amount for large weights. Under a
+    heavy enough charge every weight is zero (L1) or close to it (L2), and every patient gets about the clinic's
+    average risk; as the charge falls, markers come in. The L1 charge, on each weight's size, holds a weak marker at
+    exactly zero; the L2 charge, on each weight's square, only shrinks it, and shares weight between two markers that
+    copy each other.
+    💻 Developer: A = [1 | X]; L = ‖A‖₂²/(4n) (+ λ for L2); for each λ in the order given, start from the previous β:
+    FISTA — z = β + momentum; g = Aᵀ(σ(Az) − y)/n (+ λ·[0, z₁…] for L2); β ← z − g/L, then for L1 each slope is
+    soft-thresholded by λ/L; stop when max|Δβ| < tol or after n_iter steps. Returns (len(lams), d + 1), intercept first;
+    O(n·d) per step, O(n·d) memory.
+    🔬 Technical: β̂(λ) = argmin (1/n) Σᵢ ℓᵢ(β) + λ‖β₁…‖₁ (L1) or + (λ/2)‖β₁…‖₂² (L2), intercept unpenalised; ℓᵢ the
+    log loss. Convex; ∇ is L-Lipschitz since the Hessian ⪯ AᵀA/(4n), so FISTA's objective error falls as O(1/k²)
+    (Beck and Teboulle 2009). L1 slopes are all 0 iff λ ≥ logistic_lambda_max; L2 at λ is logistic_fit(l2=λ). Without
+    a penalty (λ = 0) and with separated classes there is no finite minimiser, and the slopes grow until n_iter; with
+    one class only, neither penalty stops the unpenalised intercept running off.
+
+    Hand-derived: x = [0,0,0,0,1,1,1,1], y = [0,0,0,1,0,1,1,1]. The intercept condition gives p₀ + p₁ = 1 (p₀, p₁ the
+    risks at x = 0, 1) and the slope condition (p₁ − ¾)/2 + λ·∂pen = 0. L1 at λ = 1/16: p₁ = ¾ − 2λ = 5/8, so
+    β = [−ln(5/3), 2 ln(5/3)] = [−0.51082562, 1.02165125]. L2 at λ = 1/(48 ln 2) = 0.03005643: p₁ = 2/3 gives slope
+    2 ln 2 and (2/3 − ¾)/2 + λ·2 ln 2 = 0, so β = [−ln 2, 2 ln 2] = [−0.69314718, 1.38629436]. L1 at λ = 1/8: [0, 0].
+    """
+    if penalty not in ("l1", "l2"):
+        raise ValueError("penalty must be 'l1' or 'l2'")
+    A, y = _A(X), np.asarray(y, float)
+    n, lip = len(y), np.linalg.norm(A, 2) ** 2 / (4 * len(y))
+    pen = np.r_[0.0, np.ones(A.shape[1] - 1)]
+    beta, out = np.zeros(A.shape[1]), []
+    for lam in np.asarray(lams, float):
+        L = lip + (lam if penalty == "l2" else 0.0)
+        z, prev, t = beta.copy(), beta.copy(), 1.0
+        for _ in range(n_iter):
+            g = A.T @ (sigmoid(A @ z) - y) / n + (lam * pen * z if penalty == "l2" else 0.0)
+            beta = z - g / L
+            if penalty == "l1":
+                beta = np.where(pen > 0, np.sign(beta) * np.maximum(np.abs(beta) - lam / L, 0.0), beta)
+            t_new = (1 + np.sqrt(1 + 4 * t * t)) / 2
+            z = beta + (t - 1) / t_new * (beta - prev)
+            if np.abs(beta - prev).max() < tol:
+                break
+            prev, t = beta, t_new
+        out.append(beta.copy())
+    return np.array(out)
+
+
+def linearly_separable(X, y) -> bool:
+    """Whether some straight line (plane) puts every patient with the condition strictly on one side and every patient
+    without it on the other.
+
+    🗣️ Plain: if a single ruler-straight cut sorts the sample perfectly, an unpenalised logistic regression has no best
+    answer: making the risk score steeper always fits these patients better, so the fit heads for "certain" for
+    everyone. A sample with no case at all counts as separated.
+    💻 Developer: s = ±1 labels, A = [1 | X]; feasibility linear programme: find β with sᵢ·aᵢᵀβ ≥ 1 for every i
+    (scipy.optimize.linprog, HiGHS); True if feasible. O(LP in n constraints, d + 1 variables).
+    🔬 Technical: complete separation ⇔ ∃β: sᵢaᵢᵀβ > 0 ∀i ⇔ (by scaling) ∃β: sᵢaᵢᵀβ ≥ 1 ∀i. Under complete
+    separation the logistic log-likelihood has no finite maximiser (Albert and Anderson 1984). Quasi-complete
+    separation (some sᵢaᵢᵀβ = 0) is not detected; it has probability zero for continuous markers in both classes.
+
+    Hand-derived: x = [0, 1, 2, 3], y = [0, 0, 1, 1] → True (cut at 1.5); x = [0, 2, 1, 3], y = [0, 0, 1, 1] → False;
+    AND on {0,1}² → True; XOR on {0,1}² → False; y all 0 → True.
+    """
+    from scipy.optimize import linprog
+    A, s = _A(X), np.where(np.asarray(y) > 0, 1.0, -1.0)
+    r = linprog(np.zeros(A.shape[1]), A_ub=-(s[:, None] * A), b_ub=-np.ones(len(s)),
+                bounds=[(None, None)] * A.shape[1], method="highs")
+    return bool(r.status == 0)
 
 
 def knn_predict(X_train, y_train, X_test, k: int) -> np.ndarray:

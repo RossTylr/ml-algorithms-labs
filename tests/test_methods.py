@@ -959,6 +959,31 @@ def test_classification_logistic_predict_proba():
     assert cl.logistic_predict_proba([1], [0, LN3]) == approx([0.75])
 
 
+def test_classification_logistic_lambda_max():
+    assert cl.logistic_lambda_max([0, 0, 0, 0, 1, 1, 1, 1], [0, 0, 0, 1, 0, 1, 1, 1]) == approx(0.125)
+
+
+def test_classification_logistic_path():
+    x, y = [0, 0, 0, 0, 1, 1, 1, 1], [0, 0, 0, 1, 0, 1, 1, 1]
+    l1 = cl.logistic_path(x, y, [0.125, 1 / 16, 0.0], penalty="l1")
+    assert l1[0] == approx([0, 0], abs=1e-8)
+    assert l1[1] == approx([-math.log(5 / 3), 2 * math.log(5 / 3)], abs=1e-7)
+    assert l1[2] == approx([-LN3, 2 * LN3], abs=1e-7)                           # λ = 0: the unpenalised fit
+    lam = 1 / (48 * math.log(2))
+    l2 = cl.logistic_path(x, y, [lam], penalty="l2")[0]
+    assert l2 == approx([-math.log(2), 2 * math.log(2)], abs=1e-7)
+    assert cl.logistic_fit(x, y, l2=lam) == approx(l2, abs=1e-4)                 # the same objective as logistic_fit
+    with pytest.raises(ValueError):
+        cl.logistic_path(x, y, [0.1], penalty="l3")
+
+
+def test_classification_linearly_separable():
+    assert cl.linearly_separable([0, 1, 2, 3], [0, 0, 1, 1]) and not cl.linearly_separable([0, 2, 1, 3], [0, 0, 1, 1])
+    sq = [[0, 0], [0, 1], [1, 0], [1, 1]]
+    assert cl.linearly_separable(sq, [0, 0, 0, 1]) and not cl.linearly_separable(sq, [0, 1, 1, 0])
+    assert cl.linearly_separable([0.3, 1.2, 2.5], [0, 0, 0])
+
+
 def test_classification_knn_predict():
     X, y = [0, 1, 10], [0, 0, 1]
     assert cl.knn_predict(X, y, [2, 8], k=1).tolist() == [0, 1] and cl.knn_predict(X, y, [8], k=3).tolist() == [0]

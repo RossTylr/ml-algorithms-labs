@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 43 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 44 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -427,3 +427,13 @@ A GP compares every reading with every other, so its work grows with the cube of
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `04_regression/09_gaussian_process/01_gaussian_process_regression_kernels_posterior.ipynb`</sub>
+
+## 05 — Classification
+
+### Logistic Regression — Sigmoid, Boundary & Regularisation
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `05_classification/01_logistic/01_logistic_regression_sigmoid_boundary_regularisation.ipynb`</sub>

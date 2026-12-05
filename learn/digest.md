@@ -2,6 +2,19 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 05.01.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 2). No findings stand. Round 1's F1–F3 were revised. F1: the prose outside the explainer was cut from 1,911 words to under 1,500, removing four printed-only results (Youden 0.17, separated-clinic log loss 3.0242, the 160-patient extreme-risk shares, the prior SD 2.5 figures). F2: the 💻 step-size bound now adds + λ for L2, matching the shared code; a scratch check diverged to 6.3e21 without it. F3: the CENTRAL legend now gives 580 and 3,420 of the random 4,000. Round 1's U1 (the 🗣️ paragraph) stays open until Ross writes the teach-back. Round 2 noted, outside any named check, that cell 15's "largest weight" of 139.68 is the intercept, while the clinical Terms define weights as markers only.
+
+Round 2:
+PASS — no findings.
+
+Round 1:
+F1: G-gate — all markdown outside cell 2 (cells 0, 3, 5, 7, 8, 10, 11, 13, 15, 16, 17) — validate.py flags the prose outside the explainer as over its 1,500-word limit — ledger line: "W2 warn: 1,911 words of markdown outside the explainer (over 1,500)"
+F2: 🔬 — cell 2, 💻 Developer — "L = ‖A‖₂²/(4n) … makes 1/L a safe step size" is false for the L2 path the same pseudocode describes. There the gradient is g = Aᵀ(σ(Az) − y)/n + λ·z, so its Lipschitz constant is ‖A‖₂²/(4n) + λ, not ‖A‖₂²/(4n) — Evidence: cell 9 prints a heaviest L2 penalty of 1.7815. On cell 9's standardised Z with an intercept column, ‖A‖₂²/(4n) = 0.529. A 1/L step therefore multiplies every slope by at most 1 − 1.7815/0.529 ≈ −2.4, and an implementation built from this paragraph diverges at the notebook's own heaviest penalties. The shared code it calls uses `L = lip + (lam if penalty == "l2" else 0.0)` (shared/methods/classification.py:168), and its docstring says "(+ λ for L2)".
+F3: FIGURES — cell 6 (# CENTRAL), left panel — the legend labels both classes as "4,000 later patients", but the 4,000 are one random draw split by diagnosis. The figure that sets the threshold lines against the 15-in-100 prevalence therefore labels the two groups as equal in size — Evidence: `label=f'4,000 later patients {lab}'` is applied to `Xt[i][yt[i] == v]`, where `i = np.random.default_rng(SEED).choice(len(yt), 4000, replace=False)`. Redrawing that sample (load_screening(n=20_000, seed=43); default_rng(42).choice) gives 580 with the disease and 3,420 without.
+U1: 🗣️ — Unknown — the Plain paragraph is the deliberate teachback placeholder; judging it needs the written paragraph.
+
 ## 04.09.01
 
 BUILT — 2 reviewer findings standing (attempt 2). Round 2's F1–F2 stand in the notebook's review cell. Round 1's F1–F3 were revised in prose only (cells 2, 13, 16; no outputs changed). F1: the sparse GP's saving is now stated as a multiple, not slower growth (one-per-4-h grew ×4.9 vs exact ×5.1). F2: the forecast band is now a prompt to look, not an expected range, limited to the synthetic data. F3: nats are now defined as factors of e. Round 2 re-ran the fits in scratch. F1: the 13 "daily" kernel wins are ties within 0.00042 nats with the nested smooth + daily, and the 7 early-deteriorating patients supply 308.9 of the 318.4-nat gap. F2: the short lengthscales behind the worst sparse losses are the exact GP fitting noise in stable patients; against the true rate the sparse GP did better there. Round 2 also re-ran a free-period control (16 of 40 outside 20–28 h), which supports the disclosed 16–32 h bound.

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 39 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 40 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -375,3 +375,13 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Experiment 2: the band was narrowest near the pilot\*
 
 <sub>P3 · explain · `04_regression/05_bayesian_linear/01_uncertainty_quantification.ipynb`</sub>
+
+### Conditional Quantiles
+
+Think of booking a bed for a new admission. Every day the patient stays past the booking costs 0.9 of a point, because the next patient waits for the bed; every booked day the bed stands empty because the patient left early costs 0.1. If one booking had to serve a hundred similar patients, the cheapest is the stay that about 9 in 10 of them are discharged within and 1 in 10 outstay: the *90th centile* of their stays. A *centile* is the stay that a given share of patients are discharged within; the *median* is the 50th centile, the stay half the patients outstay. The *mean* is the average: all the stays added up and divided by the number of patients.
+
+*Quantile regression* finds that booking for every kind of patient at once. A *regression line* turns what is known at admission (age, severity score, long-term conditions, how the patient was admitted, which department) into a predicted stay. The usual line, *least squares*, is chosen to make the squared gaps between predicted and actual stays small, and so it predicts the mean stay. Quantile regression is chosen to make the booking cost above, called the *pinball loss*, small, and so it predicts each patient's 90th centile, as far as a straight line can follow it; with equal prices for the two kinds of day it predicts the median. Stays are lopsided: most last about a week and a few run to many weeks. So the line is fitted to the *logarithm* of the stay, a scale on which doubling a stay always adds the same step, and each prediction is turned back into days; a centile survives that round trip exactly, a mean does not. A booking *overruns* when the patient is still in hospital on the planned day.
+
+> 📈 *40 other wards\*
+
+<sub>P4 · predict · `04_regression/06_quantile/01_conditional_quantiles.ipynb`</sub>

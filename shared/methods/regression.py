@@ -8,7 +8,7 @@ __all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "levera
            "ridge_fit", "soft_threshold", "lasso_cd", "vif", "ols_coef", "ols_bootstrap", "poly_design", "poly_fit",
            "poly_predict", "poly_weights", "poly_cv_mse", "bias_variance", "elastic_net_cd", "elastic_net_path",
            "elastic_net_cv", "relative_risk", "bayes_linear_fit", "bayes_linear_predict", "bayes_linear_sample",
-           "prior_coverage"]
+           "prior_coverage", "pinball_loss", "quantile_fit"]
 
 
 def _X(X) -> np.ndarray:
@@ -731,3 +731,59 @@ def prior_coverage(w, shift, se, level: float = 0.95, df=None):
         z = stdtrit(df, (1 + level) / 2) * np.sqrt(u / np.asarray(w)[..., None])
         out = (ndtr(z - delta[..., None]) - ndtr(-z - delta[..., None])).mean(-1)
     return float(out) if np.ndim(out) == 0 else out
+
+
+# ── quantile regression (04.06.01) ──────────────────────────────────────────────────────────────────────────────────
+def pinball_loss(y, q, tau: float) -> float:
+    """Mean pinball (check) loss of a plan q for outcomes y at quantile level tau: the score a tau-quantile minimises.
+
+    🗣️ Plain: a bed is booked for q days and the patient stays y. If the patient stays longer, every day past the
+    booking costs tau; if they leave early, every booked day left empty costs 1 − tau. At tau = 0.9 a day past the
+    booking costs nine times a day left empty, so the cheapest booking is the stay only one patient in ten exceeds.
+    💻 Developer: u = y − q; mean(max(tau·u, (tau − 1)·u)); vectorised, O(n). q may be one number or one per patient.
+    🔬 Technical: ρ_τ(u) = u(τ − 1{u < 0}) (Koenker and Bassett 1978). E ρ_τ(Y − c) is convex in c with subgradient
+    P(Y < c) − τ ≤ ∂ ≤ P(Y ≤ c) − τ, so it is minimised exactly at the τ-quantiles of Y; for a sample, at the sample
+    τ-quantiles (any value between two order statistics when nτ is a whole number). τ = 0.5 gives half the mean absolute
+    error. The loss is not invariant to a monotone transform of y, though its minimiser is.
+
+    Hand-derived: y = [1, 2, 3, 4], q = 2.5, tau = 0.9: u = [−1.5, −0.5, 0.5, 1.5]; losses 0.1·1.5 = 0.15, 0.05,
+    0.9·0.5 = 0.45, 1.35; mean 2.0/4 = 0.5. tau = 0.5, q = 2.5: mean |u|/2 = 0.5.
+    """
+    u = np.asarray(y, float) - np.asarray(q, float)
+    return float(np.mean(np.maximum(tau * u, (tau - 1) * u)))
+
+
+def quantile_fit(X, y, tau: float) -> np.ndarray:
+    """Linear quantile regression: the line (or plane) whose pinball loss over the patients is smallest.
+
+    🗣️ Plain: least squares draws the line through the middle of the patients by making squared misses small, so it
+    tracks the average. Quantile regression instead tilts the misses: at tau = 0.9 a patient above the line costs nine
+    times a patient below it, so the best line ends with about nine patients in ten below it, at every combination of
+    the inputs if the line's form is right. tau = 0.5 gives the median line.
+    💻 Developer: a linear programme solved by HiGHS (scipy.optimize.linprog): variables β (free), u⁺, u⁻ ≥ 0;
+    minimise tau·Σu⁺ + (1 − tau)·Σu⁻ subject to Aβ + u⁺ − u⁻ = y, with A = [1 | X] built sparse. Returns the
+    intercept-first β (use predict for fitted quantiles). n + p equality-constrained variables ×2; memory O(n·p);
+    a few hundred milliseconds for n = 5,000, p = 14. Fits each tau separately, so lines for different tau can cross.
+    🔬 Technical: β̂(τ) = argmin_β Σρ_τ(yᵢ − aᵢᵀβ) (Koenker and Bassett 1978). An optimal basic solution interpolates
+    at least p patients (p = columns of A, if A has full rank); with N⁻, N⁰ and N⁺ the patients below, on and above the
+    plane, N⁻ ≤ nτ ≤ N⁻ + N⁰ (with an intercept). If Q_τ(Y | x) = aᵀβ(τ), β̂(τ) is consistent and √n-asymptotically
+    Normal with sandwich covariance τ(1 − τ)·D₁⁻¹D₀D₁⁻¹, D₁ = E[f(aᵀβ | x)aaᵀ], D₀ = E[aaᵀ]. Quantiles are equivariant:
+    for increasing h, Q_τ(h(Y) | x) = h(Q_τ(Y | x)), so a line fitted to log stay gives the day-scale quantile by exp.
+
+    Hand-derived: X = [0, 1, 2, 3], y = [1, 3, 2, 4]. tau = 0.5: of the six lines through two patients, y = 1 + x (through
+    the first and last) leaves misses 1 and 1, total 2, the least; its directional derivative is positive in every
+    direction, so β̂ = [1, 1]. tau = 0.9: y = 2.5 + 0.5x (through x = 1 and x = 3) has the other two 1.5 below, loss
+    0.1·3 = 0.3, the least of the six and again a strict minimum, so β̂ = [2.5, 0.5].
+    """
+    from scipy import sparse
+    from scipy.optimize import linprog
+    A, y = add_intercept(X), np.asarray(y, float)
+    n, p = A.shape
+    eye = sparse.identity(n, format="csr")
+    A_eq = sparse.hstack([sparse.csr_matrix(A), eye, -eye], format="csr")
+    c = np.concatenate([np.zeros(p), np.full(n, tau), np.full(n, 1 - tau)])
+    bounds = [(None, None)] * p + [(0, None)] * (2 * n)
+    res = linprog(c, A_eq=A_eq, b_eq=y, bounds=bounds, method="highs")
+    if res.status != 0:
+        raise RuntimeError(f"quantile_fit: linprog status {res.status}: {res.message}")
+    return res.x[:p]

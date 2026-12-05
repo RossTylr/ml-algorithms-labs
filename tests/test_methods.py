@@ -764,6 +764,28 @@ def test_regression_prior_coverage():
     assert np.mean(np.abs(m + 0.35) <= 1.959964 * sd) == approx(rg.prior_coverage(w, m0 + 0.35, 0.3), abs=0.003)
 
 
+def test_regression_pinball_loss():
+    assert rg.pinball_loss([1, 2, 3, 4], 2.5, 0.9) == approx(0.5) and rg.pinball_loss([1, 2, 3, 4], 2.5, 0.5) == approx(0.5)
+    assert rg.pinball_loss([1, 2, 3, 4], [1, 2, 3, 4], 0.9) == 0
+    y = np.arange(1.0, 11.0)                                               # a constant plan: minimised between the 9th and 10th
+    loss = [rg.pinball_loss(y, c, 0.9) for c in np.linspace(0, 11, 1101)]
+    best = np.linspace(0, 11, 1101)[np.isclose(loss, min(loss))]
+    assert best.min() == approx(9) and best.max() == approx(10)
+
+
+def test_regression_quantile_fit():
+    x, y = [0, 1, 2, 3], [1, 3, 2, 4]
+    assert rg.quantile_fit(x, y, 0.5) == approx([1, 1], abs=1e-8)
+    assert rg.quantile_fit(x, y, 0.9) == approx([2.5, 0.5], abs=1e-8)
+    rng = np.random.default_rng(0)                                         # N⁻ ≤ nτ ≤ N⁻ + N⁰, and ≥ p patients on the plane
+    X = rng.normal(size=(200, 3))
+    Y = X @ [1.0, -0.5, 0.2] + rng.standard_exponential(200)
+    for tau in (0.1, 0.5, 0.9):
+        r = Y - rg.predict(X, rg.quantile_fit(X, Y, tau))
+        below, on = np.sum(r < -1e-7), np.sum(np.abs(r) <= 1e-7)
+        assert below <= 200 * tau + 1e-9 <= below + on + 2e-9 and on >= 4
+
+
 # ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
 def test_classification_sigmoid():
     assert cl.sigmoid(0) == 0.5 and cl.sigmoid(LN3) == approx(0.75)

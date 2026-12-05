@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 42 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 43 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -413,3 +413,17 @@ The measures used below. *Calibration error* (ECE): sort later patients by the r
 > 📈 *On 200,000 later patients the staircase cut the calibration error\nfrom {T2.loc[*
 
 <sub>P1 · predict · `04_regression/08_isotonic/01_monotonic_constraints_calibration.ipynb`</sub>
+
+### Gaussian Process Regression — Kernels & Posterior
+
+A *Gaussian process* (GP) draws a curve through noisy readings and says, hour by hour, how sure it is. Picture a nurse who has watched a patient for two days and is asked to sketch tomorrow's heart rate. Before looking at the chart she already believes two things: the rate drifts smoothly (this hour is like the last one), and it follows the day (three in the morning is like three in the morning yesterday). A GP writes such beliefs down as a *kernel*, a rule for how alike two hours should be. The *smooth* kernel says hours close together are alike, and the likeness fades over a span called the *lengthscale*. The *daily* kernel says hours one whole cycle apart are alike, however far apart they are. *Kernel arithmetic* combines beliefs: adding two kernels says "a smooth drift plus a daily cycle"; multiplying them says "a daily cycle whose shape slowly changes".
+
+Each reading then pulls the curve towards itself, harder the closer it is and the less the monitor scatters (the *noise*: how far a reading lands from the true rate by chance). What is left is the *posterior*: a best guess (the *mean*) and a *band*, the mean plus or minus two *standard deviations* (a standard deviation is a typical distance from the mean). If the kernel and its settings are right, the true rate sits inside the band about nineteen times in twenty. There are two bands: a narrow one for the true heart rate (sd_f) and a wider one for the next reading, which adds the monitor's scatter (sd_y). Near readings the band is narrow; far from them it widens back to what the kernel alone believes, except that a daily cycle carries the pattern forward.
+
+The kernel's settings (how far the curve wanders, its lengthscale, the cycle's length, the scatter) are chosen by the *evidence*: how probable the readings are under those settings. It rewards fitting the readings and penalises settings so loose they could fit anything.
+
+A GP compares every reading with every other, so its work grows with the cube of the number of readings: ten times the readings, a thousand times the work. A *sparse* GP lets the readings speak only through a few anchor hours (*inducing hours*); its work grows with the readings times the square of the anchors. With the number of anchors fixed, the work grows only in step with the readings, but the answer stays close to the exact GP's only while the anchors sit close enough together to follow the curve. If a longer record needs more anchors at the same spacing, the work grows with the cube of its length again, only a roughly fixed number of times smaller. *Evidence lost* measures how far the shortcut has moved from the exact answer, in units called *nats*: each nat lost means the shortcut puts the chance of these readings about e times (a little under three times) lower than the exact GP does. So a few hundredths of a nat is a few per cent, ten nats is a factor of over twenty thousand, and zero means nothing was lost. The *generator* is the program that made these patients; it knows every hour's true heart rate.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `04_regression/09_gaussian_process/01_gaussian_process_regression_kernels_posterior.ipynb`</sub>

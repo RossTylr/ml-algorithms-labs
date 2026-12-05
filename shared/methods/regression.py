@@ -9,7 +9,7 @@ __all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "levera
            "poly_predict", "poly_weights", "poly_cv_mse", "bias_variance", "elastic_net_cd", "elastic_net_path",
            "elastic_net_cv", "relative_risk", "bayes_linear_fit", "bayes_linear_predict", "bayes_linear_sample",
            "prior_coverage", "pinball_loss", "quantile_fit", "huber_fit", "ransac_trials", "ransac_fit",
-           "isotonic_fit", "isotonic_predict"]
+           "isotonic_fit", "isotonic_predict", "gp_kernel", "gp_condition", "gp_fit", "gp_sparse", "gp_predict"]
 
 
 def _X(X) -> np.ndarray:
@@ -963,3 +963,240 @@ def isotonic_predict(model: dict, x_new) -> np.ndarray:
     3.5 → 3.125, 9 → 3.75 (flat above).
     """
     return np.interp(np.asarray(x_new, float), model["knots"], model["values"])
+
+
+# ── Gaussian process regression (04.09.01) ──────────────────────────────────────────────────────────────────────────
+GP_PARAMS = {"rbf": ("sd", "ell"), "per": ("sd", "ell_p", "period"), "rbf+per": ("sd", "ell", "sd_p", "ell_p", "period"),
+             "rbf*per": ("sd", "ell", "ell_p", "period")}   # each kernel's hyperparameters, in the order gp_fit fits them
+
+
+def _gp_cov(x1, x2, kind: str, th: dict, grad: bool = False):
+    """K(x1, x2) and, if grad, [∂K/∂log θⱼ] in GP_PARAMS order (the noise not included)."""
+    d = np.asarray(x1, float)[:, None] - np.asarray(x2, float)[None, :]
+    def se(ell): return np.exp(-d ** 2 / (2 * ell ** 2))
+    def pe(ell, p): return np.exp(-2 * np.sin(np.pi * d / p) ** 2 / ell ** 2)
+    def d_ell_se(ell): return d ** 2 / ell ** 2
+    def d_ell_pe(ell, p): return 4 * np.sin(np.pi * d / p) ** 2 / ell ** 2
+    def d_p_pe(ell, p): return 2 * np.pi * d * np.sin(2 * np.pi * d / p) / (ell ** 2 * p)
+    if kind == "rbf":
+        K = th["sd"] ** 2 * se(th["ell"]); G = [2 * K, K * d_ell_se(th["ell"])]
+    elif kind == "per":
+        K = th["sd"] ** 2 * pe(th["ell_p"], th["period"])
+        G = [2 * K, K * d_ell_pe(th["ell_p"], th["period"]), K * d_p_pe(th["ell_p"], th["period"])]
+    elif kind == "rbf+per":
+        K1, K2 = th["sd"] ** 2 * se(th["ell"]), th["sd_p"] ** 2 * pe(th["ell_p"], th["period"])
+        K = K1 + K2
+        G = [2 * K1, K1 * d_ell_se(th["ell"]), 2 * K2, K2 * d_ell_pe(th["ell_p"], th["period"]),
+             K2 * d_p_pe(th["ell_p"], th["period"])]
+    elif kind == "rbf*per":
+        K = th["sd"] ** 2 * se(th["ell"]) * pe(th["ell_p"], th["period"])
+        G = [2 * K, K * d_ell_se(th["ell"]), K * d_ell_pe(th["ell_p"], th["period"]), K * d_p_pe(th["ell_p"], th["period"])]
+    else:
+        raise ValueError(f"kind must be one of {list(GP_PARAMS)}, not {kind!r}")
+    return (K, G) if grad else K
+
+
+def _gp_diag(kind: str, th: dict) -> float:
+    """k(x, x): the prior variance of the curve at any one hour."""
+    return th["sd"] ** 2 + (th["sd_p"] ** 2 if kind == "rbf+per" else 0.0)
+
+
+def gp_kernel(x1, x2, kind: str, theta: dict) -> np.ndarray:
+    """The covariance a Gaussian process prior puts between the curve's values at two sets of times.
+
+    🗣️ Plain: a kernel says how much knowing a patient's heart rate at one hour tells you about another hour. The
+    *smooth* kernel (rbf) says: hours close together are alike, and the likeness fades over a span ell. The *daily*
+    kernel (per) says: hours a whole period apart are alike, whatever the gap, so a pattern repeats; ell_p sets how
+    much detail the repeating pattern has. Adding two
+    kernels (rbf+per) says the curve is a smooth drift plus a daily cycle; multiplying them (rbf*per) says it is a
+    daily cycle whose shape itself drifts slowly. sd sets how far the curve wanders, in the reading's own units.
+    💻 Developer: d = x1[:, None] − x2[None, :]; rbf sd²·exp(−d²/(2ell²)); per sd²·exp(−2 sin²(πd/period)/ell_p²);
+    rbf+per the sum of an rbf (sd, ell) and a per (sd_p, ell_p, period); rbf*per sd²·rbf(ell)·per(ell_p, period) with
+    unit amplitudes. theta is a dict with the keys GP_PARAMS[kind] names. Returns an (n1, n2) array; O(n1·n2) time and
+    memory.
+    🔬 Technical: squared exponential k_SE(τ) = σ²exp(−τ²/2ℓ²) and MacKay's periodic k_Per(τ) = σ²exp(−2sin²(πτ/p)/ℓ²),
+    τ = t − t′. Both are stationary and positive definite; sums and products of positive-definite kernels are positive
+    definite (Rasmussen and Williams 2006, §4.2.4), so the sum is the prior of f = f_SE + f_Per with independent parts
+    and the product is a periodic pattern modulated by a smooth envelope. A periodic draw is exactly p-periodic; the
+    periodic ℓ (ell_p) is unitless (it scales sin(πτ/p), not τ).
+
+    Hand-derived: rbf, sd 2, ell 1, at a gap of 1: 4·e^(−1/2) = 2.42612264. per, sd 1, ell_p 1, period 4: gap 1 gives
+    e^(−2 sin²(π/4)) = e^(−1) = 0.36787944, gap 2 gives e^(−2) = 0.13533528, gap 4 gives 1. rbf+per with both of
+    those at a gap of 1: 2.42612264 + 0.36787944 = 2.79400208. rbf*per, sd 2, ell 1, ell_p 1, period 4, gap 1:
+    4·e^(−1/2)·e^(−1) = 4·e^(−3/2) = 0.89252064.
+    """
+    return _gp_cov(np.atleast_1d(x1), np.atleast_1d(x2), kind, theta)
+
+
+def gp_condition(x, y, kind: str, theta: dict, noise_sd: float, mean: float = 0.0) -> dict:
+    """The Gaussian process posterior given readings, for fixed kernel settings: what gp_predict reads from.
+
+    🗣️ Plain: before any reading, the kernel describes every curve it thinks a patient's heart rate could follow.
+    Each reading rules out curves that pass far from it, allowing for the monitor's own scatter (noise_sd). What
+    survives is the posterior: a best curve and, at every hour, how far the true curve could still be from it. The
+    evidence (lml) scores how well the kernel's settings explain the readings.
+    💻 Developer: K = gp_kernel(x, x) + noise_sd²·I; L = cholesky(K); α = L⁻ᵀL⁻¹(y − mean);
+    lml = −½(y − mean)ᵀα − Σlog Lᵢᵢ − (n/2)log 2π. Returns {"kind", "theta", "noise_sd", "mean", "x", "y", "L",
+    "alpha", "lml"}; O(n³) time for the Cholesky and O(n²) memory. Predict with gp_predict.
+    🔬 Technical: f ~ GP(m, k), yᵢ = f(xᵢ) + εᵢ, εᵢ ~ N(0, σₙ²) independent. Then y ~ N(m1, K + σₙ²I), and
+    log p(y | θ) = −½(y − m)ᵀ(K + σₙ²I)⁻¹(y − m) − ½log|K + σₙ²I| − (n/2)log 2π (Rasmussen and Williams 2006,
+    Algorithm 2.1): a fit term, a complexity penalty and a constant. m is a fixed constant, not learned.
+
+    Hand-derived: one reading y = 2 at x = 0, rbf sd 1, ell 1, noise_sd 1, mean 0: K + σ² = 2, α = 1;
+    lml = −½·2·1 − ½log 2 − ½log 2π = −1 − 0.34657359 − 0.91893853 = −2.26551212.
+    """
+    x, y = np.asarray(x, float).ravel(), np.asarray(y, float).ravel()
+    K = _gp_cov(x, x, kind, theta) + noise_sd ** 2 * np.eye(len(x))
+    L = np.linalg.cholesky(K)
+    from scipy.linalg import cho_solve
+    alpha = cho_solve((L, True), y - mean)
+    lml = -0.5 * (y - mean) @ alpha - np.log(np.diag(L)).sum() - 0.5 * len(x) * np.log(2 * np.pi)
+    return {"kind": kind, "theta": dict(theta), "noise_sd": float(noise_sd), "mean": float(mean), "x": x, "y": y,
+            "L": L, "alpha": alpha, "lml": float(lml)}
+
+
+def _gp_nlml(logp, x, yc, kind):
+    """−log marginal likelihood and its gradient in the log-hyperparameters (kernel's, then the noise sd)."""
+    names = GP_PARAMS[kind]
+    th = dict(zip(names, np.exp(logp[:-1])))
+    sn2 = np.exp(2 * logp[-1])
+    K, G = _gp_cov(x, x, kind, th, grad=True)
+    K = K + sn2 * np.eye(len(x))
+    try:
+        L = np.linalg.cholesky(K)
+    except np.linalg.LinAlgError:
+        return 1e25, np.zeros_like(logp)
+    from scipy.linalg import cho_solve
+    alpha = cho_solve((L, True), yc)
+    nlml = 0.5 * yc @ alpha + np.log(np.diag(L)).sum() + 0.5 * len(x) * np.log(2 * np.pi)
+    W = np.outer(alpha, alpha) - cho_solve((L, True), np.eye(len(x)))
+    g = [-0.5 * np.sum(W * Gj) for Gj in G] + [-0.5 * np.trace(W) * 2 * sn2]
+    return float(nlml), np.array(g)
+
+
+def gp_fit(x, y, kind: str, init: dict | None = None, noise_init: float | None = None, n_starts: int = 8,
+           seed: int = 42, bounds: dict | None = None, mean: float | None = None) -> dict:
+    """A Gaussian process fitted to readings: kernel settings and noise chosen to maximise the evidence.
+
+    🗣️ Plain: the kernel's settings (how far the curve wanders, how fast it changes, how long its cycle is) and the
+    monitor's scatter are not known in advance. Try many settings and keep the ones under which the readings are most
+    probable. That score rewards fitting the readings and penalises settings so flexible they could fit anything, so it
+    picks a curve neither too wiggly nor too stiff without holding readings back.
+    💻 Developer: mean = mean(y) unless given (a fixed constant prior mean). Minimise −lml over log(θ, noise_sd) by
+    L-BFGS-B with the analytic gradient ½tr((ααᵀ − K⁻¹)∂K/∂log θⱼ), from init (if given) and n_starts starts spread over
+    the log-bounds by a seeded Latin hypercube (each parameter's range cut into n_starts strata, one start in each);
+    keep the best. Default bounds, with s = sd(y), Δ = span of x and δ = smallest
+    gap: sd, sd_p in (s/100, 10s); ell in (δ/2, 10Δ); ell_p in (0.05, 20); period in (2δ, Δ); noise_sd in (s/1000, 2s).
+    Returns gp_condition's dict plus "starts" (each start's best lml). O(n³) per step, tens of steps per start.
+    🔬 Technical: type-II maximum likelihood (empirical Bayes): θ̂ = argmax log p(y | θ). The surface is non-convex
+    (the period especially has many local optima), so the answer is the best of the starts tried, not a guaranteed
+    global maximum. Plugging in θ̂ ignores its own uncertainty, so the bands are conditional on θ̂.
+
+    Hand-derived: four readings y = [1, −1, 1, −1] 100 h apart, rbf with ell capped at 1 h: no two readings covary, so
+    lml depends only on v = sd² + noise_sd², and with mean 0 it peaks at v = mean(y²) = 1, where
+    lml = −2(log 2π + 1) = −5.67575413.
+    """
+    from scipy.optimize import minimize
+    x, y = np.asarray(x, float).ravel(), np.asarray(y, float).ravel()
+    mean = float(np.mean(y)) if mean is None else float(mean)
+    yc, names = y - mean, GP_PARAMS[kind]
+    s = float(np.std(y)) or 1.0
+    span = float(np.ptp(x)) or 1.0
+    gaps = np.diff(np.unique(x))
+    dmin = float(gaps.min()) if len(gaps) else 1.0
+    B = {"sd": (s / 100, 10 * s), "sd_p": (s / 100, 10 * s), "ell": (dmin / 2, 10 * span), "ell_p": (0.05, 20.0),
+         "period": (2 * dmin, span), "noise_sd": (s / 1000, 2 * s)}
+    B.update(bounds or {})
+    lb = np.log([B[k][0] for k in names] + [B["noise_sd"][0]])
+    ub = np.log([B[k][1] for k in names] + [B["noise_sd"][1]])
+    rng = np.random.default_rng(seed)
+    u = (np.argsort(rng.random((len(lb), n_starts)), axis=1) + rng.random((len(lb), n_starts))) / max(n_starts, 1)
+    starts = [lb + (ub - lb) * u[:, k] for k in range(n_starts)]           # Latin hypercube: each log-range covered
+    if init is not None:
+        starts.insert(0, np.clip(np.log([init[k] for k in names] + [noise_init if noise_init else s / 2]), lb, ub))
+    best, record = None, []
+    for x0 in starts:
+        r = minimize(_gp_nlml, x0, args=(x, yc, kind), jac=True, method="L-BFGS-B", bounds=list(zip(lb, ub)))
+        record.append(-float(r.fun))
+        if best is None or r.fun < best.fun:
+            best = r
+    th = dict(zip(names, np.exp(best.x[:-1])))
+    out = gp_condition(x, y, kind, th, float(np.exp(best.x[-1])), mean)
+    out["starts"] = np.array(record)
+    return out
+
+
+def gp_sparse(x, y, z, kind: str, theta: dict, noise_sd: float, mean: float = 0.0, jitter: float = 1e-8) -> dict:
+    """A sparse Gaussian process: the posterior summarised through m inducing times instead of all n readings.
+
+    🗣️ Plain: an exact Gaussian process compares every reading with every other, so its work grows with the cube of
+    the number of readings: ten times the readings, a thousand times the work. A sparse one picks m anchor times
+    (inducing points) and lets the readings speak only through the curve's values there. With anchors close enough
+    together to follow the curve, the answer barely changes and the work grows only in step with the readings. With
+    too few, the curve between anchors is smoothed away and its wiggles are treated as scatter.
+    💻 Developer: Kuu = k(z, z) + jitter·k(0)·I = LLᵀ; A = L⁻¹k(z, x)/σ; B = I + AAᵀ = L_B L_Bᵀ;
+    c = L_B⁻¹A(y − mean)/σ; bound = −(n/2)log 2π − Σlog L_B,ᵢᵢ − n·log σ − ½‖y − mean‖²/σ² + ½‖c‖² − ½tr K_ff/σ²
+    + ½tr AAᵀ. Returns {"kind", "theta", "noise_sd", "mean", "z", "L", "LB", "c", "bound", "trace"} for gp_predict;
+    O(n·m²) time and O(n·m) memory.
+    🔬 Technical: Titsias (2009) variational free energy. With Q_ff = K_fu K_uu⁻¹ K_uf, the collapsed bound is
+    F = log N(y | m1, Q_ff + σ²I) − tr(K_ff − Q_ff)/(2σ²) ≤ log p(y | θ); the gap is the KL divergence from the
+    approximate to the exact posterior over f, and it is 0 when z = x. The predictive mean and variance are those of
+    DTC (Quiñonero-Candela and Rasmussen 2005): μ* = m + σ⁻²K*u Σ K_uf(y − m), var* = k** − Q** + K*u Σ Ku*,
+    Σ = (K_uu + σ⁻²K_uf K_fu)⁻¹. The trace term is the prior variance the inducing points leave unexplained.
+
+    Hand-derived: one reading y = 2 at x = 0, inducing point z = 0, rbf sd 1, ell 1, noise_sd 1: Q_ff = K_ff, so the
+    bound equals gp_condition's lml, −2.26551212, and trace = 0. Readings at x = [0, 1], y = [2, 0], z = [0]:
+    Q_ff = [[1, a], [a, a²]] with a = e^(−1/2), trace = 1 − e^(−1) = 0.63212056; Q_ff + I has determinant
+    (2)(1 + a²) − a² = 2 + a² = 2.36787944 and yᵀ(Q_ff + I)⁻¹y = 4(1 + a²)/2.36787944 = 2.31072481, so the bound is
+    −log 2π − ½log 2.36787944 − ½·2.31072481 − ½·0.63212056 = −3.74029715.
+    """
+    from scipy.linalg import solve_triangular
+    x, y, z = np.asarray(x, float).ravel(), np.asarray(y, float).ravel(), np.asarray(z, float).ravel()
+    n, m, s2 = len(x), len(z), noise_sd ** 2
+    L = np.linalg.cholesky(_gp_cov(z, z, kind, theta) + jitter * _gp_diag(kind, theta) * np.eye(m))
+    A = solve_triangular(L, _gp_cov(z, x, kind, theta), lower=True) / noise_sd
+    LB = np.linalg.cholesky(np.eye(m) + A @ A.T)
+    r = y - mean
+    c = solve_triangular(LB, A @ r, lower=True) / noise_sd
+    trace = n * _gp_diag(kind, theta) - s2 * np.sum(A ** 2)
+    bound = (-0.5 * n * np.log(2 * np.pi) - np.log(np.diag(LB)).sum() - n * np.log(noise_sd) - 0.5 * r @ r / s2
+             + 0.5 * c @ c - 0.5 * trace / s2)
+    return {"kind": kind, "theta": dict(theta), "noise_sd": float(noise_sd), "mean": float(mean), "z": z, "L": L,
+            "LB": LB, "c": c, "bound": float(bound), "trace": float(trace)}
+
+
+def gp_predict(model: dict, x_new) -> dict:
+    """The posterior's best curve at new times, with its spread for the true curve and for a new reading.
+
+    🗣️ Plain: at each new hour the posterior gives a best guess and a standard deviation. sd_f is how unsure it is of
+    the true heart rate there; sd_y adds the monitor's own scatter, so it is how far a new reading could land. Near
+    readings sd_f is small; in a gap or past the last reading it grows back towards the prior's sd, unless the kernel
+    carries a pattern (a daily cycle) across the gap. A ±2 sd band should hold the truth about 95 times in 100, if the
+    kernel and its settings are right.
+    💻 Developer: exact (from gp_condition or gp_fit): k* = k(x, x*); mean + k*ᵀα; v = L⁻¹k*; var_f = k(0) − Σv².
+    Sparse (from gp_sparse): t1 = L⁻¹k(z, x*), t2 = L_B⁻¹t1; mean + t2ᵀc; var_f = k(0) + Σt2² − Σt1².
+    sd_y = √(var_f + noise_sd²). Returns {"mean", "sd_f", "sd_y"}; O(n·s) memory and O(n²·s) time exact, O(m²·s)
+    sparse, for s new times.
+    🔬 Technical: f* | y ~ N(m + k*ᵀ(K + σ²I)⁻¹(y − m), k** − k*ᵀ(K + σ²I)⁻¹k*) and y* | y adds σ². The variance does
+    not depend on y: a GP's band width is set by where the readings are and by θ, not by what they read. For a
+    stationary kernel it returns to k(0) far from every reading.
+
+    Hand-derived: gp_condition's single reading (y = 2 at 0, rbf sd 1, ell 1, noise_sd 1), at x* = 1:
+    k* = e^(−1/2) = 0.60653066, mean 0.60653066·1 = 0.60653066, var_f = 1 − e^(−1)/2 = 0.81606028, sd_f = 0.90336055,
+    sd_y = √1.81606028 = 1.34761281. At x* = 0: mean 1, sd_f √0.5 = 0.70710678.
+    """
+    from scipy.linalg import solve_triangular
+    xs = np.atleast_1d(np.asarray(x_new, float)).ravel()
+    kind, th = model["kind"], model["theta"]
+    if "z" in model:
+        t1 = solve_triangular(model["L"], _gp_cov(model["z"], xs, kind, th), lower=True)
+        t2 = solve_triangular(model["LB"], t1, lower=True)
+        mu = model["mean"] + t2.T @ model["c"]
+        var = _gp_diag(kind, th) + np.sum(t2 ** 2, 0) - np.sum(t1 ** 2, 0)
+    else:
+        ks = _gp_cov(model["x"], xs, kind, th)
+        mu = model["mean"] + ks.T @ model["alpha"]
+        v = solve_triangular(model["L"], ks, lower=True)
+        var = _gp_diag(kind, th) - np.sum(v ** 2, 0)
+    var = np.maximum(var, 0.0)
+    return {"mean": mu, "sd_f": np.sqrt(var), "sd_y": np.sqrt(var + model["noise_sd"] ** 2)}

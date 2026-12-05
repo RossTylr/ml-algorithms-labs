@@ -849,6 +849,89 @@ def test_regression_isotonic_predict():
     ir = IsotonicRegression(out_of_bounds="clip").fit(x, y)
     assert rg.isotonic_predict(rg.isotonic_fit(x, y), xn) == approx(ir.predict(xn), abs=1e-12)
 
+
+GP_TH = {"rbf": {"sd": 2.0, "ell": 3.0}, "per": {"sd": 1.5, "ell_p": 0.8, "period": 24.0},
+         "rbf+per": {"sd": 2.0, "ell": 3.0, "sd_p": 1.5, "ell_p": 0.8, "period": 24.0},
+         "rbf*per": {"sd": 2.0, "ell": 30.0, "ell_p": 0.8, "period": 24.0}}
+
+
+def test_regression_gp_kernel():
+    assert rg.gp_kernel([0], [1], "rbf", {"sd": 2, "ell": 1})[0, 0] == approx(2.42612264)
+    assert rg.gp_kernel([0], [1, 2, 4], "per", {"sd": 1, "ell_p": 1, "period": 4})[0] == approx([0.36787944, 0.13533528, 1])
+    th = {"sd": 2, "ell": 1, "sd_p": 1, "ell_p": 1, "period": 4}
+    assert rg.gp_kernel([0], [1], "rbf+per", th)[0, 0] == approx(2.79400208)
+    assert rg.gp_kernel([0], [1], "rbf*per", {"sd": 2, "ell": 1, "ell_p": 1, "period": 4})[0, 0] == approx(0.89252064)
+    x = np.linspace(0, 72, 40)
+    for kind, t in GP_TH.items():                                         # symmetric, positive semi-definite
+        K = rg.gp_kernel(x, x, kind, t)
+        assert K == approx(K.T) and np.linalg.eigvalsh(K).min() > -1e-8 * K.max()
+    from sklearn.gaussian_process.kernels import RBF, ExpSineSquared, ConstantKernel as C
+    sk = C(4.0) * RBF(3.0) + C(2.25) * ExpSineSquared(0.8, 24.0)
+    assert rg.gp_kernel(x, x, "rbf+per", GP_TH["rbf+per"]) == approx(sk(x[:, None]), abs=1e-12)
+    with pytest.raises(ValueError):
+        rg.gp_kernel([0], [1], "matern", {})
+
+
+def test_regression_gp_condition():
+    m = rg.gp_condition([0], [2], "rbf", {"sd": 1, "ell": 1}, 1.0)
+    assert m["lml"] == approx(-2.26551212) and m["alpha"] == approx([1.0])
+    from sklearn.gaussian_process import GaussianProcessRegressor
+    from sklearn.gaussian_process.kernels import RBF, ExpSineSquared, WhiteKernel, ConstantKernel as C
+    rng = np.random.default_rng(3)
+    x = np.sort(rng.uniform(0, 72, 30)); y = 3 * np.sin(2 * np.pi * x / 24) + rng.normal(0, 1, 30)
+    sk = GaussianProcessRegressor(C(4.0) * RBF(3.0) + C(2.25) * ExpSineSquared(0.8, 24.0) + WhiteKernel(0.49), optimizer=None)
+    sk.fit(x[:, None], y)
+    assert rg.gp_condition(x, y, "rbf+per", GP_TH["rbf+per"], 0.7)["lml"] == approx(sk.log_marginal_likelihood_value_, rel=1e-10)
+
+
+def test_regression_gp_fit():
+    f = rg.gp_fit([0, 100, 200, 300], [1, -1, 1, -1], "rbf", bounds={"ell": (0.5, 1)}, mean=0.0)
+    assert f["lml"] == approx(-5.67575413) and f["theta"]["sd"] ** 2 + f["noise_sd"] ** 2 == approx(1, abs=1e-6)
+    rng = np.random.default_rng(5)
+    x = np.sort(rng.uniform(0, 72, 25)); y = 3 * np.sin(2 * np.pi * x / 24) + rng.normal(0, 1, 25)
+    for kind, t in GP_TH.items():                                         # analytic gradient = finite differences
+        lp = np.log([t[k] for k in rg.GP_PARAMS[kind]] + [0.7])
+        f0, g = rg._gp_nlml(lp, x, y - y.mean(), kind)
+        num = [(rg._gp_nlml(lp + h, x, y - y.mean(), kind)[0] - rg._gp_nlml(lp - h, x, y - y.mean(), kind)[0]) / 2e-6
+               for h in np.eye(len(lp)) * 1e-6]
+        assert g == approx(num, rel=1e-4, abs=1e-6)
+    fit = rg.gp_fit(x, y, "per")
+    assert fit["lml"] >= fit["starts"].max() - 1e-9 and 22 < fit["theta"]["period"] < 26   # recovers the 24 h cycle
+    start = rg.gp_fit(x, y, "per", init={"sd": 2, "ell_p": 1, "period": 20}, noise_init=1.0, n_starts=0)
+    assert len(start["starts"]) == 1 and start["lml"] <= fit["lml"] + 1e-6
+
+
+def test_regression_gp_sparse():
+    s = rg.gp_sparse([0], [2], [0], "rbf", {"sd": 1, "ell": 1}, 1.0)
+    assert s["bound"] == approx(-2.26551212, abs=1e-7) and s["trace"] == approx(0, abs=1e-7)
+    s = rg.gp_sparse([0, 1], [2, 0], [0], "rbf", {"sd": 1, "ell": 1}, 1.0)
+    assert s["trace"] == approx(0.63212056) and s["bound"] == approx(-3.74029715, abs=1e-7)
+    rng = np.random.default_rng(7)
+    x = np.sort(rng.uniform(0, 72, 40)); y = 70 + 3 * np.sin(2 * np.pi * x / 24) + rng.normal(0, 1, 40)
+    ex = rg.gp_condition(x, y, "rbf+per", GP_TH["rbf+per"], 1.0, mean=70)
+    full = rg.gp_sparse(x, y, x, "rbf+per", GP_TH["rbf+per"], 1.0, mean=70, jitter=0)   # z = x: the exact GP
+    assert full["bound"] == approx(ex["lml"], abs=1e-6)
+    few = rg.gp_sparse(x, y, np.linspace(0, 72, 6), "rbf+per", GP_TH["rbf+per"], 1.0, mean=70)
+    assert few["bound"] < ex["lml"] and few["trace"] > 0
+
+
+def test_regression_gp_predict():
+    m = rg.gp_condition([0], [2], "rbf", {"sd": 1, "ell": 1}, 1.0)
+    p = rg.gp_predict(m, [1, 0])
+    assert p["mean"] == approx([0.60653066, 1]) and p["sd_f"] == approx([0.90336055, 0.70710678])
+    assert p["sd_y"][0] == approx(1.34761281)
+    from sklearn.gaussian_process import GaussianProcessRegressor
+    from sklearn.gaussian_process.kernels import RBF, ExpSineSquared, ConstantKernel as C
+    rng = np.random.default_rng(3)
+    x = np.sort(rng.uniform(0, 72, 30)); y = 3 * np.sin(2 * np.pi * x / 24) + rng.normal(0, 1, 30); xs = np.linspace(-5, 100, 50)
+    sk = GaussianProcessRegressor(C(4.0) * RBF(30.0) * ExpSineSquared(0.8, 24.0), alpha=0.49, optimizer=None).fit(x[:, None], y)
+    mu, sd = sk.predict(xs[:, None], return_std=True)
+    p = rg.gp_predict(rg.gp_condition(x, y, "rbf*per", GP_TH["rbf*per"], 0.7), xs)
+    assert p["mean"] == approx(mu, abs=1e-8) and p["sd_f"] == approx(sd, abs=1e-6)
+    ex = rg.gp_condition(x, y, "rbf*per", GP_TH["rbf*per"], 0.7)
+    sp = rg.gp_predict(rg.gp_sparse(x, y, x, "rbf*per", GP_TH["rbf*per"], 0.7, jitter=0), xs)   # sparse with z = x
+    assert sp["mean"] == approx(rg.gp_predict(ex, xs)["mean"], abs=1e-6) and sp["sd_f"] == approx(rg.gp_predict(ex, xs)["sd_f"], abs=1e-5)
+
 # ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
 def test_classification_sigmoid():
     assert cl.sigmoid(0) == 0.5 and cl.sigmoid(LN3) == approx(0.75)

@@ -8,7 +8,8 @@ __all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "levera
            "ridge_fit", "soft_threshold", "lasso_cd", "vif", "ols_coef", "ols_bootstrap", "poly_design", "poly_fit",
            "poly_predict", "poly_weights", "poly_cv_mse", "bias_variance", "elastic_net_cd", "elastic_net_path",
            "elastic_net_cv", "relative_risk", "bayes_linear_fit", "bayes_linear_predict", "bayes_linear_sample",
-           "prior_coverage", "pinball_loss", "quantile_fit", "huber_fit", "ransac_trials", "ransac_fit"]
+           "prior_coverage", "pinball_loss", "quantile_fit", "huber_fit", "ransac_trials", "ransac_fit",
+           "isotonic_fit", "isotonic_predict"]
 
 
 def _X(X) -> np.ndarray:
@@ -903,3 +904,62 @@ def ransac_fit(X, y, threshold: float, n_trials: int = 1000, seed: int = 42, chu
     b_s, mask = best[2]
     return {"beta": np.linalg.lstsq(A[mask], y[mask], rcond=None)[0], "inliers": mask, "beta_sample": b_s,
             "n_inliers": best[0], "n_degenerate": n_deg}
+
+
+def isotonic_fit(x, y, weights=None) -> dict:
+    """Isotonic regression by the pool-adjacent-violators algorithm (PAVA): the least-squares fit that never falls as
+    x rises.
+
+    🗣️ Plain: line the patients up by their score, lowest first. Give each score its share of patients with the
+    disease. Walk up the line; wherever a group has a higher share than the group just above it, merge the two and give
+    both their combined share; keep merging until the shares only rise. What is left is a staircase: each step is a
+    run of neighbouring scores, and its height is the share of its patients who had the disease.
+    💻 Developer: pool tied x first (weighted mean of y, summed weight); then one pass left to right with a stack of
+    blocks (value, weight, first knot): push each knot; while the block below has value ≥ the top one, merge them
+    (weighted mean). Returns {"knots": sorted distinct x, "values": the fit at each knot, "fitted": the fit at each
+    input, in input order, "levels": each block's value, "weights": each block's summed weight, "first": index of each
+    block's first knot}; O(n log n) for the sort and O(n) for the pass, each merge done once; memory O(n).
+    🔬 Technical: f̂ = argmin Σᵢ wᵢ(yᵢ − f(xᵢ))² over non-decreasing f (Ayer et al. 1955; Barlow et al. 1972). The
+    minimiser at the knots is unique; it is the left slope of the greatest convex minorant of the cumulative-sum diagram
+    (Σw, Σwy), so each block's value is its weighted mean of y. The same f̂ minimises every Bregman loss under the order
+    constraint, so for 0/1 y it is also the order-restricted maximum-likelihood estimate of P(Y = 1 | x), and a block
+    at either end can be exactly 0 or 1. Adjacent blocks with equal values are merged, so levels rise strictly.
+
+    Hand-derived: x = [1, 2, 3, 4, 5], y = [1, 3, 2, 4, 3.5]: 3 > 2 pools to 2.5; 4 > 3.5 pools to 3.75 →
+    [1, 2.5, 2.5, 3.75, 3.75], three blocks. Outcomes y = [0, 1, 0, 0, 1, 1] at x = 1..6: 1 > 0 pools to ½, then
+    ½ > 0 pools to ⅓; the last two are equal and pool to 1 → [0, ⅓, ⅓, ⅓, 1, 1], levels [0, ⅓, 1]. Tied x = [1, 1, 2],
+    y = [0, 1, 0]: the tie gives ½ with weight 2, which pools with 0 to ⅓.
+    """
+    x, y = np.asarray(x, float).ravel(), np.asarray(y, float).ravel()
+    w = np.ones_like(y) if weights is None else np.asarray(weights, float).ravel()
+    knots, inv = np.unique(x, return_inverse=True)
+    W, S = np.bincount(inv, weights=w), np.bincount(inv, weights=w * y)
+    val, wt, first = [], [], []
+    for k in range(len(knots)):
+        v, ww, f0 = S[k] / W[k], W[k], k
+        while val and val[-1] >= v:                       # the block below is not lower: merge it in
+            v, ww, f0 = (val[-1] * wt[-1] + v * ww) / (wt[-1] + ww), wt[-1] + ww, first[-1]
+            val.pop(); wt.pop(); first.pop()
+        val.append(v); wt.append(ww); first.append(f0)
+    first = np.array(first)
+    values = np.repeat(val, np.diff(np.r_[first, len(knots)]))
+    return {"knots": knots, "values": values, "fitted": values[inv], "levels": np.array(val), "weights": np.array(wt),
+            "first": first}
+
+
+def isotonic_predict(model: dict, x_new) -> np.ndarray:
+    """Read a fitted isotonic staircase at new scores.
+
+    🗣️ Plain: find the new patient's score on the staircase and read off the step's height. Between the last score of
+    one step and the first score of the next, the height rises along a straight ramp. Below the lowest score or above
+    the highest one seen when fitting, the end step's height is used: the staircase does not guess beyond its data.
+    💻 Developer: np.interp(x_new, model["knots"], model["values"]); O(m log n) for m new scores; the same values as
+    sklearn's IsotonicRegression(out_of_bounds="clip").predict.
+    🔬 Technical: the piecewise-linear interpolant of (knotₖ, f̂ₖ), constant beyond the end knots; non-decreasing,
+    because f̂ is. On a knot it returns f̂ exactly; inside a block it is flat.
+
+    Hand-derived: the staircase fitted to x = [1, 2, 3, 4, 5], y = [1, 3, 2, 4, 3.5] (values [1, 2.5, 2.5, 3.75,
+    3.75]): at 0 → 1 (flat below), 1.5 → 1.75 (half-way up the ramp from 1 to 2.5), 2.5 → 2.5 (inside a block),
+    3.5 → 3.125, 9 → 3.75 (flat above).
+    """
+    return np.interp(np.asarray(x_new, float), model["knots"], model["values"])

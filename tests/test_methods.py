@@ -821,6 +821,34 @@ def test_regression_ransac_fit():
     assert collinear["n_degenerate"] > 0
 
 
+
+def test_regression_isotonic_fit():
+    m = rg.isotonic_fit([1, 2, 3, 4, 5], [1, 3, 2, 4, 3.5])
+    assert m["fitted"] == approx([1, 2.5, 2.5, 3.75, 3.75]) and m["levels"] == approx([1, 2.5, 3.75])
+    b = rg.isotonic_fit(range(1, 7), [0, 1, 0, 0, 1, 1])
+    assert b["fitted"] == approx([0, 1 / 3, 1 / 3, 1 / 3, 1, 1]) and b["levels"] == approx([0, 1 / 3, 1]) and list(b["weights"]) == [1, 3, 2]
+    t = rg.isotonic_fit([1, 1, 2], [0, 1, 0])
+    assert t["fitted"] == approx([1 / 3] * 3) and list(t["knots"]) == [1, 2]
+    from sklearn.isotonic import IsotonicRegression                         # weighted, tied, 0/1: as sklearn
+    rng = np.random.default_rng(0)
+    x = rng.integers(0, 40, 500).astype(float)
+    y = rng.binomial(1, 1 / (1 + np.exp(-(x - 20) / 5)))
+    w = rng.uniform(0.5, 2, 500)
+    f = rg.isotonic_fit(x, y, w)
+    assert f["fitted"] == approx(IsotonicRegression().fit(x, y, sample_weight=w).predict(x), abs=1e-12)
+    assert np.all(np.diff(f["levels"]) > 0) and f["weights"].sum() == approx(w.sum())
+
+
+def test_regression_isotonic_predict():
+    m = rg.isotonic_fit([1, 2, 3, 4, 5], [1, 3, 2, 4, 3.5])
+    assert rg.isotonic_predict(m, [0, 1.5, 2.5, 3.5, 9]) == approx([1, 1.75, 2.5, 3.125, 3.75])
+    from sklearn.isotonic import IsotonicRegression
+    rng = np.random.default_rng(1)
+    x, xn = rng.normal(size=300), np.linspace(-4, 4, 101)
+    y = rng.binomial(1, 1 / (1 + np.exp(-2 * x)))
+    ir = IsotonicRegression(out_of_bounds="clip").fit(x, y)
+    assert rg.isotonic_predict(rg.isotonic_fit(x, y), xn) == approx(ir.predict(xn), abs=1e-12)
+
 # ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
 def test_classification_sigmoid():
     assert cl.sigmoid(0) == 0.5 and cl.sigmoid(LN3) == approx(0.75)
@@ -974,6 +1002,12 @@ def test_evaluation_kfold_indices():
     assert len(folds) == 5 and all(len(t) == 2 for t in tests) and sorted(np.concatenate(tests).tolist()) == list(range(10))
     assert all(set(tr).isdisjoint(te) for tr, te in folds)
 
+
+
+def test_evaluation_calibration_bins():
+    c = ev.calibration_bins([0, 0, 1, 1], [0.1, 0.3, 0.6, 0.8], n_bins=2)
+    assert c["pred"] == approx([0.2, 0.7]) and c["obs"] == approx([0, 1]) and list(c["n"]) == [2, 2] and c["ece"] == approx(0.25)
+    assert ev.calibration_bins([0, 1, 0, 1], [0.5] * 4, n_bins=2)["ece"] == approx(0)   # flat risk at the prevalence
 
 # ── numerics ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_numerics_machine_epsilon():

@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 __all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "mcc",
-           "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision"]
+           "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision", "calibration_bins"]
 
 
 def confusion(y_true, y_pred) -> tuple[int, int, int, int]:
@@ -227,3 +227,31 @@ def average_precision(y_true, score) -> float:
     """
     r, p, _ = pr_points(y_true, score)
     return float(np.sum(np.diff(np.r_[0.0, r]) * p))
+
+
+def calibration_bins(y_true, p, n_bins: int = 10) -> dict:
+    """Reliability table: patients grouped by predicted risk into equal-sized bins, each bin's average predicted risk
+    against the share who had the condition, and the expected calibration error (ECE) that sums the gaps.
+
+    🗣️ Plain: sort the patients by the risk the model gave them and cut the list into, say, ten equal groups. In each
+    group, set the model's average risk beside the share who really had the condition. A model whose risks can be taken
+    at their word has the two close in every group. The ECE is the average gap, each group counted by its size: 0.02
+    means the model's risks were 2 points off, on average.
+    💻 Developer: stable argsort of p; np.array_split into n_bins groups of (nearly) equal count; per group mean p,
+    mean y and size; ece = Σ (n_b/n)|obs_b − pred_b|. Returns {"pred", "obs", "n", "ece"}; O(n log n) time, O(n)
+    memory. Tied risks can fall either side of a cut; a risk taking few values (a staircase) can give two bins the same
+    "pred".
+    🔬 Technical: estimates E|E[Y | p(X)] − p(X)| by binning p(X) at its empirical quantiles. It depends on n_bins and
+    on the binning; with few patients per bin the observed share carries Binomial noise of variance
+    obs(1 − obs)/n_b, so even a perfectly calibrated model has ECE > 0 in a finite sample. It says nothing about
+    ranking: a risk that is the same for every patient and equals the prevalence has population ECE 0.
+
+    Hand-derived: y = [0, 0, 1, 1], p = [0.1, 0.3, 0.6, 0.8], 2 bins: {0.1, 0.3} → pred 0.2, obs 0; {0.6, 0.8} →
+    pred 0.7, obs 1; ece = ½·0.2 + ½·0.3 = 0.25.
+    """
+    y, p = np.asarray(y_true, float), np.asarray(p, float)
+    groups = np.array_split(np.argsort(p, kind="stable"), n_bins)
+    pred = np.array([p[g].mean() for g in groups])
+    obs = np.array([y[g].mean() for g in groups])
+    n = np.array([len(g) for g in groups])
+    return {"pred": pred, "obs": obs, "n": n, "ece": float(np.sum(n / n.sum() * np.abs(obs - pred)))}

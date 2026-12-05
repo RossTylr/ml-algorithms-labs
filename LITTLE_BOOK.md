@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 41 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 42 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -399,3 +399,17 @@ The ward refers a patient when the line's *median stay* for them is over 10 days
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `04_regression/07_robust/01_ransac_huber.ipynb`</sub>
+
+### Monotonic Constraints & Calibration
+
+A *risk model* turns a patient's blood markers into a *score*, and the score into a *risk*: the chance that this patient has the disease. A risk is *calibrated* when it can be taken at its word: of 100 patients told 0.20, about 20 have the disease. A model can put patients in the right order and still give the wrong risks. This one was built where half the patients had the disease, so it starts every patient at about even odds; in this clinic 15 in 100 have it. It also counts one marker twice.
+
+*Isotonic regression* ("isotonic": only ever going up) redraws the link from score to risk using the clinic's own patients whose diagnosis was confirmed, under one rule: a higher score may never mean a lower risk. Picture those patients standing in a line from lowest score to highest, each holding a card: 1 if they had the disease, 0 if not. Walk along the line. Wherever a group holds a bigger share of 1s than the group just after it, the rule is broken: the two groups merge and share their combined rate. Keep merging until the shares only rise. This is *pooling adjacent violators*. What is left is a *staircase*: each step is a run of neighbouring scores, and its height is the share of its patients who had the disease. A later patient gets the height of the step their score lands on, or a value on the short ramp between two steps.
+
+The staircase assumes no shape. The price is that each height is a share counted from a limited number of patients, and the step at either end of the line can be exactly 0 or exactly 1. *Platt scaling* is the usual alternative: a smooth S-shaped curve set by two numbers. It cannot bend any other way, but when that shape is right it needs fewer patients.
+
+The measures used below. *Calibration error* (ECE): sort later patients by the risk they were given, cut them into ten equal groups, and average the gap between each group's average risk and the share of it with the disease. *AUC*: the chance that a patient with the disease scores above one without it; 0.5 is guessing, 1 is perfect order. The clinic sends a patient for the confirmatory test when the risk is 0.20 or more (an assumption). *Sensitivity* is the share of patients with the disease who are sent; *specificity*, the share without it who are not. The *generator* is the program that made these patients; it knows each one's true risk.
+
+> 📈 *On 200,000 later patients the staircase cut the calibration error\nfrom {T2.loc[*
+
+<sub>P1 · predict · `04_regression/08_isotonic/01_monotonic_constraints_calibration.ipynb`</sub>

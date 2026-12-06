@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 51 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 52 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -523,3 +523,11 @@ How well the rule can do is set by *overlap*: how far apart the two centroids si
 > 📈 *Counting prevalence:\nsensitivity {Q_.sens.iloc[0]:.2f} up to separation {Q_.sep[Q_.sens == 0].max():.2f}, {Q_.sens.iloc[-1]:.2f} at {Q_.sep.iloc[-1]:.2f}*
 
 <sub>P1 · predict · `05_classification/08_nearest_centroid/01_centroid_classification.ipynb`</sub>
+
+### Probabilistic Classification
+
+Picture a map with one marker across and the other up, and a pin for every past patient, coloured by the recorded diagnosis. The method shades each point of the map with a *chance* of diagnosis 1: a number from 0 (surely not) to 1 (surely). Under the shade sits a *score*, the log-odds: 0 means even chances, and each step up multiplies the odds of diagnosis 1 by the same factor. Before any pin goes in, the score is 0 everywhere, give or take a spread called *sd*. Each pin pulls the score near it towards its own diagnosis, and the pull fades over a distance called *ell*, so patients with similar markers get similar scores. Far from every pin the pull has faded, and the map returns to even chances with the full spread: the map's way of saying "no past patient here". The pins never pin the score down exactly, so the method keeps a range of plausible scores at each point, and from them a *range* for the chance. Working that out exactly is slow, so the usual shortcut, the *Laplace approximation*, pretends the plausible scores form a symmetric bell around the single most likely score (the *best guess*). The chance it reports is the chance averaged over that bell, and averaging pulls it towards one half wherever the bell is wide. The sd and ell themselves are chosen as the pair under which the past patients' recorded diagnoses were most probable (the *evidence*). A slower route, *sampling*, draws thousands of plausible score maps with no bell assumed. A chance can be taken at its word (it is *calibrated*) if, of the patients given about 0.8, about eight in ten have the diagnosis; a 90% range is honest if it holds the true chance for about nine patients in ten.
+
+> 📈 *Laplace averaged, top tenth: given {b[*
+
+<sub>P1 · predict · `05_classification/09_gp_classification/01_probabilistic_classification.ipynb`</sub>

@@ -1253,6 +1253,66 @@ def test_classification_centroid_rates():
     assert (float(r0["sensitivity"]), float(r0["auc"])) == approx((0.5, 0.5))
 
 
+
+def test_classification_sigmoid_normal_mean():
+    assert cl.sigmoid_normal_mean(0, [0.1, 9, 159]) == approx([0.5, 0.5, 0.5])
+    assert cl.sigmoid_normal_mean(LN3, 0) == approx(0.75)
+    assert cl.sigmoid_normal_mean([0.40105814, -0.40105814], 0.80631473) == approx([0.58468155, 0.41531845])
+    from scipy.integrate import quad                                                   # a wide bell, against quadrature
+    ex = quad(lambda f: cl.sigmoid(f) * np.exp(-(f - 5) ** 2 / 318) / np.sqrt(318 * np.pi), -200, 200, points=[0], limit=800)[0]
+    assert cl.sigmoid_normal_mean(5, 159) == approx(ex, abs=1e-10)
+
+
+def test_classification_gpc_laplace():
+    m = cl.gpc_laplace([0], [1], sd=1, ell=1)                                       # one patient: f = 1 − σ(f)
+    assert m["f"] == approx([0.40105814]) and m["pi"] == approx([0.59894186]) and m["converged"]
+    assert m["sW"] ** 2 == approx([0.24021051]) and m["lml"] == approx(-0.70065512)
+    two = cl.gpc_laplace([0, 100], [0, 1], sd=1, ell=1)                             # far apart: K diagonal
+    assert two["f"] == approx([-0.40105814, 0.40105814]) and two["lml"] == approx(-1.40131025)
+    X, y = [[0, 0], [1, 0], [0, 1], [2, 2], [3, 2]], [0, 0, 1, 1, 1]
+    for sd, ell, mean in ((1.0, 1.0, 0.0), (3.0, 0.7, -1.0)):                       # the mode: f − m = K(y − σ(f))
+        m = cl.gpc_laplace(X, y, sd, ell, mean)
+        K = sd ** 2 * cl.svm_kernel(X, X, "rbf", gamma=1 / (2 * ell ** 2))
+        assert m["f"] - mean == approx(K @ (np.array(y) - cl.sigmoid(m["f"])), abs=1e-8)
+
+
+def test_classification_gpc_predict():
+    m = cl.gpc_laplace([0], [1], sd=1, ell=1)
+    p = cl.gpc_predict(m, [0, 100])
+    assert p["mean"] == approx([0.40105814, 0]) and p["var"] == approx([0.80631473, 1])
+    assert p["p_map"] == approx([0.59894186, 0.5]) and p["p"] == approx([0.58650155, 0.5])
+    assert p["p_bell"] == approx([0.58468155, 0.5])
+    assert cl.gpc_predict(cl.gpc_laplace([0], [1], sd=1, ell=1, mean=-2), [100])["p"][0] == approx(cl.sigmoid(-2 / np.sqrt(1 + np.pi / 8)))
+    sym = cl.gpc_predict(cl.gpc_laplace([-1, 1], [0, 1], sd=2, ell=1), [0])         # mirror image: even odds
+    assert sym["mean"][0] == approx(0, abs=1e-12) and sym["p"][0] == approx(0.5)
+
+
+def test_classification_gpc_fit():
+    g = cl.gpc_fit([0], [1], [0.5, 1, 2], [1])
+    assert g["grid"].ravel() == approx([-0.69394517, -0.70065512, -0.72358722]) and g["sd"] == 0.5
+    assert g["f"] == approx([0.11765503])
+
+
+
+def test_classification_gpc_sample():
+    m = cl.gpc_sample([0], [1], sd=1, ell=1, n_samples=20000, burn=1000, thin=5)    # exact moments by quadrature
+    f = m["samples"][:, 0]
+    assert m["samples"].shape == (20000, 1) and cl.sigmoid(f).mean() == approx(0.58675807, abs=0.01)
+    assert f.mean() == approx(0.41324193, abs=0.02) and (f ** 2).mean() == approx(1.0, abs=0.03)
+    again = cl.gpc_sample([0], [1], sd=1, ell=1, n_samples=50, burn=10, thin=2)
+    assert np.array_equal(again["samples"], cl.gpc_sample([0], [1], sd=1, ell=1, n_samples=50, burn=10, thin=2)["samples"])
+
+
+def test_classification_gpc_sample_predict():
+    m = cl.gpc_sample([0], [1], sd=1, ell=1, n_samples=20000, burn=1000, thin=5)
+    p = cl.gpc_sample_predict(m, [0, 100])
+    assert p["p"][0] == approx(0.58675807, abs=0.01) and p["p"][1] == 0.5 and p["mean"][1] == 0 and p["sd"][1] == approx(1)
+    assert p["v"][0] == approx(0, abs=1e-6) and p["v"][1] == approx(1)
+    assert p["p"][0] == approx(cl.sigmoid(m["samples"][:, 0]).mean(), abs=1e-6)       # at a past patient v = 0
+    d = cl.gpc_sample_predict(m, [0, 100], draws=True)["p_draws"]
+    assert d.shape == (20000, 2) and d[:, 0] == approx(cl.sigmoid(m["samples"][:, 0]), abs=1e-6) and (d[:, 1] == 0.5).all()
+
+
 # ── ensembles ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_ensembles_bootstrap_sample():
     idx = en.bootstrap_sample(10_000)

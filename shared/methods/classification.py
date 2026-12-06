@@ -1,6 +1,6 @@
 """shared.methods.classification — logistic regression, nearest neighbours, trees, naive Bayes, the perceptron, the
-support vector machine, linear and quadratic discriminant analysis and nearest (shrunken) centroids from scratch
-(module 05). Labels are 0/1;
+support vector machine, linear and quadratic discriminant analysis, nearest (shrunken) centroids and Gaussian process
+classification from scratch (module 05). Labels are 0/1;
 coefficient vectors put the intercept first."""
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logi
            "gaussian_nb_fit", "gaussian_nb_predict_proba", "word_counts", "multinomial_nb_fit", "bernoulli_nb_fit",
            "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron", "online_fit", "svm_kernel", "svm_fit", "svm_decision",
            "lda_fit", "qda_fit", "da_log_joint", "da_predict_proba", "centroid_fit", "centroid_scores",
-           "centroid_predict_proba", "centroid_rates"]
+           "centroid_predict_proba", "centroid_rates", "sigmoid_normal_mean", "gpc_laplace", "gpc_predict", "gpc_fit",
+           "gpc_sample", "gpc_sample_predict"]
 
 
 def _X(X) -> np.ndarray:
@@ -1201,3 +1202,249 @@ def centroid_rates(sep, prevalence: float | None = None) -> dict:
     c = 0.0 if prevalence is None else float(np.log((1 - prevalence) / prevalence))
     shift = np.where(sep > 0, c / np.where(sep > 0, sep, 1.0), np.inf if c > 0 else -np.inf if c < 0 else 0.0)
     return {"sensitivity": ndtr(sep / 2 - shift), "specificity": ndtr(sep / 2 + shift), "auc": ndtr(sep / np.sqrt(2))}
+
+
+# ── Gaussian process classification, Laplace approximation (05.09.01) ─────────────────────────────────────────────
+def _gpc_cov(A, B, sd: float, ell: float) -> np.ndarray:
+    """sd²·exp(−‖a − b‖²/(2ell²)): the squared-exponential kernel, as svm_kernel's rbf with γ = 1/(2ell²), scaled."""
+    return sd ** 2 * svm_kernel(A, B, "rbf", gamma=1.0 / (2.0 * ell ** 2))
+
+
+def _log_lik(y, f) -> float:
+    """Σ log p(yᵢ | fᵢ) for the logistic link with 0/1 labels: Σ yf − log(1 + eᶠ), computed stably."""
+    return float(np.sum(y * f - np.logaddexp(0.0, f)))
+
+
+def sigmoid_normal_mean(mu, var, chunk: int = 500) -> np.ndarray:
+    """The average of σ(z) when z is Normal with mean mu and variance var: a chance averaged over a bell of scores.
+
+    🗣️ Plain: if a patient's score (log-odds) is not known exactly but lies somewhere on a bell curve, the chance of
+    the diagnosis is the average of the chances along that bell. A wide bell straddling 0 averages near-certain "yes"
+    with near-certain "no" and comes out near one half; a bell of zero width just gives the chance at its centre.
+    💻 Developer: z ~ N(0, 1) on a fixed grid of 1,801 points from −9 to 9 (step 0.01); weights φ(z), normalised;
+    out = Σ σ(mu + √var·z)·w, broadcast over mu and var, computed in chunks of `chunk` patients. O(1801) per patient
+    in time, O(chunk·1801) memory. No approximation formula: compare σ(mu/√(1 + π·var/8)) (MacKay's), which this
+    integral checks.
+    🔬 Technical: E[σ(Z)], Z ~ N(μ, v), = ∫σ(μ + √v z)φ(z)dz, by the trapezoid rule on the whole line. The integrand is
+    analytic in a strip of half-width π/√v around the real axis (σ's poles at ±iπ), so the rule converges
+    geometrically, error of order exp(−2π(π/√v)/0.01) plus the tail beyond |z| = 9 (below 1e-17): machine precision
+    for √v up to about 100. E[σ(Z)] is odd about ½ in μ (E at −μ is 1 − E at μ), equals ½ at μ = 0 for every v, and
+    σ(μ) at v = 0.
+
+    Hand-derived: mu 0, any var → 0.5; var 0 → σ(mu), so mu = ln 3 gives 0.75; mu 0.40105814, var 0.80631473 (gpc_predict's
+    one-patient example) → 0.58468155, as numerical integration gives; mu −0.40105814 → 0.41531845.
+    """
+    mu, var = np.broadcast_arrays(np.asarray(mu, float), np.asarray(var, float))
+    z = np.linspace(-9.0, 9.0, 1801)
+    w = np.exp(-z ** 2 / 2)
+    w /= w.sum()
+    m, sv = mu.ravel(), np.sqrt(np.maximum(var, 0.0)).ravel()
+    out = np.concatenate([sigmoid(m[k:k + chunk, None] + sv[k:k + chunk, None] * z) @ w for k in range(0, len(m), chunk)]) \
+        if len(m) else np.empty(0)
+    return out.reshape(mu.shape) if mu.ndim else float(out[0])
+
+
+def gpc_laplace(X, y, sd: float, ell: float, mean: float = 0.0, tol: float = 1e-10, max_iter: int = 100) -> dict:
+    """Gaussian process classification fitted by the Laplace approximation, for fixed kernel settings.
+
+    🗣️ Plain: behind every patient sits an unseen score, the log-odds of the diagnosis; the chance is that score
+    squashed into 0 to 1. Before any patient is seen, the kernel says how the score may vary across the markers: patients
+    whose markers are close (within about ell) have similar scores, and the score strays from the prior mean by about
+    sd. Fitting finds the single most probable set of scores given each past patient's recorded diagnosis: high where
+    diagnosis 1 was recorded and its neighbours agree, low where diagnosis 0 was. The Laplace approximation then treats
+    the uncertainty about those scores as a bell curve centred on that most probable set.
+    💻 Developer: K = sd²·exp(−‖xᵢ − xⱼ‖²/(2ell²)); f = mean·1. Newton (Rasmussen and Williams 2006, Algorithm 3.1),
+    on g = f − mean: π = σ(f), W = π(1 − π), B = I + W^½KW^½ = LLᵀ, b = Wg + (y − π),
+    a = b − W^½Lᵀ\\(L\\(W^½Kb)), g = Ka; the step is halved while it lowers ψ = −½aᵀg + Σlog p(y | f); stop when ψ
+    rises by less than tol. Then W and L are recomputed at the mode and lml = ψ − Σlog Lᵢᵢ. Returns {"X", "y", "sd",
+    "ell", "mean", "f", "pi", "grad" (y − π), "sW", "L", "lml", "n_iter", "converged"}. O(n³) per Newton step (the
+    Cholesky), O(n²) memory; a handful of steps.
+    🔬 Technical: prior f ~ GP(m, k), likelihood p(yᵢ | fᵢ) = σ(fᵢ)^yᵢ(1 − σ(fᵢ))^(1−yᵢ). The posterior p(f | X, y) is
+    not Gaussian; Laplace replaces it by q(f) = N(f̂, (K⁻¹ + W)⁻¹), with f̂ the posterior mode and W = −∇∇log p(y | f̂)
+    diagonal. Since log p(y | f) is concave in f, Ψ(f) = log p(y | f) − ½(f − m)ᵀK⁻¹(f − m) is strictly concave and the
+    mode is unique; Newton converges to it (the halving keeps every step uphill). The approximate log evidence is
+    log q(y | X, θ) = −½(f̂ − m)ᵀK⁻¹(f̂ − m) + log p(y | f̂) − ½log|B| (R&W eq. 3.32). At the mode
+    f̂ − m = K(y − σ(f̂)), so every patient pushes the curve by y − π̂: a patient already called confidently and
+    correctly pushes little.
+
+    Hand-derived: one patient, y = 1, sd 1 (k = 1), mean 0: the mode solves f = 1 − σ(f), f̂ = 0.40105814,
+    π̂ = 0.59894186, W = 0.24021051; lml = log π̂ − f̂²/2 − ½log(1 + W) = −0.70065512. The exact evidence is
+    ∫σ(f)N(f; 0, 1)df = ½ (log ½ = −0.69314718) for any sd, so the Laplace value is an approximation. Two patients far
+    apart (K diagonal), y = [0, 1]: f̂ = [−0.40105814, 0.40105814], lml = 2 × −0.70065512 = −1.40131025.
+    """
+    X, y = _X(X), np.asarray(y, float).ravel()
+    n = len(y)
+    K = _gpc_cov(X, X, sd, ell)
+    g, a = np.zeros(n), np.zeros(n)
+    psi_old, converged, it = -np.inf, False, 0
+    while it < max_iter:
+        f = g + mean
+        pi = sigmoid(f)
+        W = pi * (1 - pi)
+        sW = np.sqrt(W)
+        L = np.linalg.cholesky(np.eye(n) + sW[:, None] * K * sW[None, :])
+        b = W * g + (y - pi)
+        c = np.linalg.solve(L.T, np.linalg.solve(L, sW * (K @ b)))
+        a_new = b - sW * c
+        step = 1.0
+        while True:
+            a_try = a + step * (a_new - a)
+            g_try = K @ a_try
+            psi = -0.5 * a_try @ g_try + _log_lik(y, g_try + mean)
+            if psi >= psi_old - 1e-12 or step < 1e-6:
+                break
+            step /= 2
+        a, g = a_try, g_try
+        it += 1
+        if psi - psi_old < tol:
+            converged = True
+            break
+        psi_old = psi
+    f = g + mean
+    pi = sigmoid(f)
+    sW = np.sqrt(pi * (1 - pi))
+    L = np.linalg.cholesky(np.eye(n) + sW[:, None] * K * sW[None, :])
+    lml = -0.5 * a @ g + _log_lik(y, f) - np.log(np.diag(L)).sum()
+    return {"X": X, "y": y, "sd": float(sd), "ell": float(ell), "mean": float(mean), "f": f, "pi": pi, "grad": y - pi,
+            "sW": sW, "L": L, "lml": float(lml), "n_iter": it, "converged": converged}
+
+
+def gpc_predict(model: dict, X_new) -> dict:
+    """A Gaussian process classifier's view of new patients: the score's best guess, how unsure it is, and two chances.
+
+    🗣️ Plain: for a new patient the model gives a best guess of the unseen score and a spread, how far the true score
+    could be from that guess. Near many past patients the spread is small. Far from all of them it grows back to the
+    prior's sd and the best guess returns to the prior mean. The chance can be read two ways: squash the best guess
+    alone (p_map), or average the chance over every score the spread allows (p). Averaging pulls the chance towards
+    one half wherever the spread is wide, so a patient the model knows little about is not given a confident chance.
+    On which side of one half a patient falls, the two readings never differ.
+    💻 Developer: k* = sd²·exp(−‖x − x*‖²/(2ell²)); mean* = mean + k*ᵀ(y − π̂); v = L\\(W^½k*);
+    var* = sd² − Σv²; p_map = σ(mean*); p = σ(mean*/√(1 + π·var*/8)); p_bell = the same average integrated
+    numerically (sigmoid_normal_mean), with no formula. Returns {"mean", "var", "sd", "p_map", "p", "p_bell"};
+    O(n·s) memory and O(n²·s) time for s new patients.
+    🔬 Technical: under q, f* | X, y, x* ~ N(m + k*ᵀ∇log p(y | f̂), k** − k*ᵀ(K + W⁻¹)⁻¹k*) (R&W eqs. 3.21 and 3.24).
+    The averaged chance π̄* = ∫σ(z)N(z; μ*, v*)dz has no closed form for the logistic link; p uses the probit-matching
+    approximation σ(κμ*), κ = (1 + πv*/8)^(−½) (MacKay 1992), which keeps the sign of μ* and so the 0.5 decision; its
+    error against numerical integration is at most about 0.02. Far from every past patient, k* → 0, so μ* → m and
+    v* → sd²: the model's chance there is set by the prior, not by any patient.
+
+    Hand-derived: gpc_laplace's one patient (y = 1 at 0, sd 1): at x* = 0, mean* = 1 − π̂ = f̂ = 0.40105814,
+    var* = 1/(1 + W) = 0.80631473, p_map = 0.59894186, p = σ(0.40105814/√(1 + π·0.80631473/8)) = 0.58650155,
+    p_bell = 0.58468155 (the integral over the same bell). Far away (k* = 0): mean* = 0, var* = 1, p = p_bell = 0.5.
+    """
+    Xs = _X(X_new)
+    ks = _gpc_cov(model["X"], Xs, model["sd"], model["ell"])
+    mu = model["mean"] + ks.T @ model["grad"]
+    v = np.linalg.solve(model["L"], model["sW"][:, None] * ks)
+    var = np.maximum(model["sd"] ** 2 - np.sum(v ** 2, 0), 0.0)
+    return {"mean": mu, "var": var, "sd": np.sqrt(var), "p_map": sigmoid(mu),
+            "p": sigmoid(mu / np.sqrt(1 + np.pi * var / 8)), "p_bell": sigmoid_normal_mean(mu, var)}
+
+
+def gpc_fit(X, y, sds, ells, mean: float = 0.0) -> dict:
+    """A Gaussian process classifier whose kernel settings are chosen by the Laplace evidence over a grid.
+
+    🗣️ Plain: how far the score may stray (sd) and how quickly it may change across the markers (ell) are not known in
+    advance. Try every pair on a grid and keep the pair under which the past patients' recorded diagnoses were most
+    probable (the evidence). The evidence rewards a curve that explains the diagnoses and penalises one so flexible it
+    could explain anything, so no patients have to be held back to choose.
+    💻 Developer: for each (sd, ell) in sds × ells, gpc_laplace(X, y, sd, ell, mean)["lml"]; keep the largest (the first
+    on ties, sds outer, ells inner). Returns the best gpc_laplace dict plus "grid" (len(sds) × len(ells) lml), "sds",
+    "ells". O(|sds|·|ells|·n³) time.
+    🔬 Technical: type-II maximum likelihood on the Laplace approximation to log p(y | X, θ), searched on a grid rather
+    than by gradient (R&W Algorithm 5.1 gives the gradient). The chosen θ̂ is plugged in; its own uncertainty is
+    ignored, so every var* is conditional on θ̂. The Laplace evidence is itself an approximation (gpc_laplace) and can
+    rank θ differently from the exact evidence.
+
+    Hand-derived: one patient, y = 1, sds [0.5, 1, 2], ells [1]: Laplace lml −0.69394517 (sd 0.5; mode 0.11765503),
+    −0.70065512 (sd 1), −0.72358722 (sd 2), so sd 0.5 is chosen.
+    """
+    sds, ells = np.atleast_1d(np.asarray(sds, float)), np.atleast_1d(np.asarray(ells, float))
+    grid = np.empty((len(sds), len(ells)))
+    best = None
+    for i, sd in enumerate(sds):
+        for j, ell in enumerate(ells):
+            m = gpc_laplace(X, y, sd, ell, mean)
+            grid[i, j] = m["lml"]
+            if best is None or m["lml"] > best["lml"]:
+                best = m
+    best.update({"grid": grid, "sds": sds, "ells": ells})
+    return best
+
+
+def gpc_sample(X, y, sd: float, ell: float, mean: float = 0.0, n_samples: int = 2000, burn: int = 2000,
+               thin: int = 20, seed: int = 42, jitter: float = 1e-8) -> dict:
+    """Draws from the exact posterior of a Gaussian process classifier's scores, by elliptical slice sampling.
+
+    🗣️ Plain: the Laplace approximation (gpc_laplace) replaces the scores' true uncertainty by a symmetric bell. This
+    does not approximate: it wanders through sets of scores for the past patients, each step mixing the current set with
+    a fresh curve drawn from the prior, and keeps a set only if it explains the recorded diagnoses at least as well as a
+    randomly lowered bar. Run long enough, the kept sets are draws from the true posterior, lopsided or not, so they
+    show what the Laplace bell gets wrong.
+    💻 Developer: K + jitter·sd²·I = LLᵀ; g = 0. Each step: ν = Lz (z standard Normal); log bar = log p(y | m + g) +
+    log u; angle θ ~ U(0, 2π), bracket [θ − 2π, θ]; propose g′ = g·cos θ + ν·sin θ; if log p(y | m + g′) > bar accept,
+    else shrink the bracket towards 0 on θ's side and redraw θ. Keep every thin-th g after burn steps. Returns {"X",
+    "y", "sd", "ell", "mean", "L", "samples" (n_samples × n, the scores f = m + g)}. O(n²) per step after one O(n³)
+    Cholesky; O(n_samples·n) memory. Seeded: the same seed gives the same draws.
+    🔬 Technical: elliptical slice sampling (Murray, Adams and MacKay 2010) targets p(f | y) ∝ p(y | f)N(f; m, K)
+    exactly. Each step is a slice-sampling move on the ellipse through g and ν, which leaves the posterior invariant and
+    always accepts after a finite number of shrinks; it has no step size to tune. Draws are correlated, so the effective
+    sample size is below n_samples; thin and burn trade time against that.
+
+    Hand-derived: one patient, y = 1, sd 1: the exact posterior has E[σ(f) | y] = ∫σ(f)²N(f; 0, 1)df / ½ = 0.58675807
+    and E[f | y] = 1 − 0.58675807 = 0.41324193 (Stein's lemma), both by quadrature; E[f² | y] = sd² = 1 exactly, since
+    f²σ(f) + f²σ(−f) = f². The draws' averages land within Monte Carlo error of these.
+    """
+    X, y = _X(X), np.asarray(y, float).ravel()
+    n = len(y)
+    L = np.linalg.cholesky(_gpc_cov(X, X, sd, ell) + jitter * sd ** 2 * np.eye(n))
+    rng = np.random.default_rng(seed)
+    g = np.zeros(n)
+    cur = _log_lik(y, g + mean)
+    out = np.empty((n_samples, n))
+    for it in range(burn + n_samples * thin):
+        nu = L @ rng.standard_normal(n)
+        bar = cur + np.log(rng.random())
+        th = rng.uniform(0.0, 2 * np.pi)
+        lo, hi = th - 2 * np.pi, th
+        while True:
+            gp = g * np.cos(th) + nu * np.sin(th)
+            lp = _log_lik(y, gp + mean)
+            if lp > bar:
+                g, cur = gp, lp
+                break
+            lo, hi = (th, hi) if th < 0 else (lo, th)
+            th = rng.uniform(lo, hi)
+        if it >= burn and (it - burn) % thin == 0:
+            out[(it - burn) // thin] = g + mean
+    return {"X": X, "y": y, "sd": float(sd), "ell": float(ell), "mean": float(mean), "L": L, "samples": out}
+
+
+def gpc_sample_predict(model: dict, X_new, draws: bool = False) -> dict:
+    """New patients' chances averaged over gpc_sample's draws: the exact posterior's answer, up to Monte Carlo error.
+
+    🗣️ Plain: each drawn set of past patients' scores implies a best guess of a new patient's score, with a little
+    spread of its own. Turn each into a chance and average over the draws. Where the draws agree the chance is firm;
+    where they disagree it is pulled towards one half, by exactly as much as the true posterior says, not as much as a
+    symmetric bell says.
+    💻 Developer: A = K⁻¹k* (by the Cholesky factor); per draw s, μₛ = m + (fₛ − m)ᵀA; v = sd² − Σk*∘A (the same for
+    every draw); p = meanₛ σ(μₛ/√(1 + πv/8)). Returns {"p", "mean" (meanₛ μₛ), "sd" (√(varₛ μₛ + v)), "v"}, and with
+    draws=True also "p_draws" (n_samples × s, each draw's chance), whose quantiles give a range for the chance and whose
+    spread says how unsure the chance itself is. O(n²·s) time for s new patients, O(n_samples·s) memory.
+    🔬 Technical: p(f* | y) = ∫N(f*; m + k*ᵀK⁻¹(f − m), k** − k*ᵀK⁻¹k*)p(f | y)df, estimated by the draws; the inner
+    Gaussian integral of σ uses the probit-matching approximation, whose error is small when v is (v is the spread left
+    once the past patients' scores are known, small near them). Far from every past patient k* → 0, so every μₛ = m and
+    p = σ(m/√(1 + π·sd²/8)): 0.5 when m = 0.
+
+    Hand-derived: gpc_sample's one patient (y = 1 at 0, sd 1): at x* = 0, v = 0 up to jitter, so p is the draws' mean
+    σ(f), near 0.58675807, and p_draws[:, 0] is σ of each draw; far away, p = 0.5 exactly and every p_draws is 0.5.
+    """
+    from scipy.linalg import cho_solve
+    Xs = _X(X_new)
+    ks = _gpc_cov(model["X"], Xs, model["sd"], model["ell"])
+    A = cho_solve((model["L"], True), ks)
+    mu = model["mean"] + (model["samples"] - model["mean"]) @ A
+    v = np.maximum(model["sd"] ** 2 - np.sum(ks * A, 0), 0.0)
+    pd_ = sigmoid(mu / np.sqrt(1 + np.pi * v / 8))
+    out = {"p": pd_.mean(0), "mean": mu.mean(0), "sd": np.sqrt(mu.var(0) + v), "v": v}
+    return {**out, "p_draws": pd_} if draws else out

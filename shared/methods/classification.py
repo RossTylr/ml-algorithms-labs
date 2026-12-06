@@ -1,5 +1,6 @@
-"""shared.methods.classification — logistic regression, nearest neighbours, trees, naive Bayes, the perceptron and the
-support vector machine from scratch (module 05). Labels are 0/1; coefficient vectors put the intercept first."""
+"""shared.methods.classification — logistic regression, nearest neighbours, trees, naive Bayes, the perceptron, the
+support vector machine and linear and quadratic discriminant analysis from scratch (module 05). Labels are 0/1;
+coefficient vectors put the intercept first."""
 from __future__ import annotations
 
 import re
@@ -11,7 +12,8 @@ __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logi
            "gini", "best_split", "split_scores", "tree_fit", "tree_apply", "tree_predict_proba", "ccp_path", "tree_prune",
            "tree_rules",
            "gaussian_nb_fit", "gaussian_nb_predict_proba", "word_counts", "multinomial_nb_fit", "bernoulli_nb_fit",
-           "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron", "svm_kernel", "svm_fit", "svm_decision"]
+           "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron", "svm_kernel", "svm_fit", "svm_decision",
+           "lda_fit", "qda_fit", "da_log_joint", "da_predict_proba"]
 
 
 def _X(X) -> np.ndarray:
@@ -927,3 +929,121 @@ def svm_decision(model: dict, X) -> np.ndarray:
     """
     K = svm_kernel(X, model["X_sv"], model["kernel"], model["degree"], model["gamma"], model["coef0"])
     return K @ model["coef"] + model["b"]
+
+
+# ── discriminant analysis (05.06.01) ────────────────────────────────────────────────────────────────────────────────
+def _da_groups(X, y):
+    """Classes, counts, means and within-class scatter matrices Σᵢ(xᵢ − μ_c)(xᵢ − μ_c)ᵀ."""
+    X, y = _X(X), np.asarray(y)
+    classes = np.unique(y)
+    n = np.array([int(np.sum(y == c)) for c in classes])
+    means = np.array([X[y == c].mean(0) for c in classes])
+    scatter = np.array([(X[y == c] - m).T @ (X[y == c] - m) for c, m in zip(classes, means)])
+    return X, classes, n, means, scatter
+
+
+def lda_fit(X, y) -> dict:
+    """Linear discriminant analysis: one bell-shaped cloud per diagnosis, every cloud the same shape (one shared
+    covariance matrix), each centred on its own mean.
+
+    🗣️ Plain: learn each diagnosis's typical panel (its mean) and one shared pattern of spread and of how the tests rise
+    and fall together (the covariance), pooled from every patient. Because the spread is shared, the line where the two
+    diagnoses are equally likely is straight.
+    💻 Developer: μ_c = class means; Σ = Σ_c Σ_{i∈c}(xᵢ − μ_c)(xᵢ − μ_c)ᵀ/(n − K), the pooled within-class covariance
+    with the unbiased divisor; π_c = n_c/n. Returns {"kind": "lda", "classes", "n", "priors", "means", "pooled", "covs"
+    (the pooled matrix once per class)}, and for two classes "w" = Σ⁻¹(μ₁ − μ₀) and "b" = −½(μ₁ + μ₀)ᵀw + log(π₁/π₀),
+    so the log-odds is b + xᵀw. Raises ValueError if n − K < d or Σ is singular. O(n·d² + d³) time, O(K·d²) memory.
+    🔬 Technical: the plug-in rule for x | c ~ N(μ_c, Σ): log P(1 | x)/P(0 | x) = (μ₁ − μ₀)ᵀΣ⁻¹x − ½(μ₁ᵀΣ⁻¹μ₁ −
+    μ₀ᵀΣ⁻¹μ₀) + log(π₁/π₀), linear in x (Fisher 1936). The log-odds has d + 1 free numbers; the fit estimates
+    K·d + d(d + 1)/2 + K − 1. The population w equals the Bayes log-odds slope whenever that slope is linear and the
+    within-class covariance is shared; Normality is sufficient, not necessary.
+
+    Hand-derived: X = [0, 2, 4, 6], y = [0, 0, 1, 1] → means [1], [5]; pooled variance (1 + 1 + 1 + 1)/(4 − 2) = 2;
+    w = 4/2 = 2, b = −½·6·2 = −6; P(1 | x = 4) = σ(2) = 0.88079708. Two markers: [0,0], [2,0], [0,2], [2,2] (y = 0)
+    and [4,4], [6,4], [4,6], [6,6] (y = 1) → pooled 8/6·I = 4/3·I, w = (3, 3), b = −18.
+    """
+    X, classes, n, means, scatter = _da_groups(X, y)
+    N, d, K = len(X), X.shape[1], len(classes)
+    if N - K < d:
+        raise ValueError(f"{N} patients in {K} classes leave {N - K} degrees of freedom for {d} features; LDA needs n − K ≥ d")
+    pooled = scatter.sum(0) / (N - K)
+    if np.linalg.matrix_rank(pooled) < d:
+        raise ValueError("the pooled covariance is singular: some feature is an exact combination of others")
+    model = {"kind": "lda", "classes": classes, "n": n, "priors": n / N, "means": means, "pooled": pooled,
+             "covs": np.repeat(pooled[None], K, 0)}
+    if K == 2:
+        w = np.linalg.solve(pooled, means[1] - means[0])
+        model["w"], model["b"] = w, float(-0.5 * (means[1] + means[0]) @ w + np.log(n[1] / n[0]))
+    return model
+
+
+def qda_fit(X, y) -> dict:
+    """Quadratic discriminant analysis: one bell-shaped cloud per diagnosis, each with its own shape (its own
+    covariance matrix).
+
+    🗣️ Plain: learn each diagnosis's typical panel and, separately for each diagnosis, its own pattern of spread and of
+    how the tests rise and fall together. Because the spreads may differ, the line where the two diagnoses are equally
+    likely can curve. Each diagnosis needs more patients than there are tests, or its spread cannot be pinned down.
+    💻 Developer: μ_c = class means; Σ_c = Σ_{i∈c}(xᵢ − μ_c)(xᵢ − μ_c)ᵀ/(n_c − 1); π_c = n_c/n. Returns {"kind":
+    "qda", "classes", "n", "priors", "means", "covs"}. Raises ValueError if any class has n_c ≤ d patients (Σ_c then
+    has rank at most n_c − 1 < d) or a singular Σ_c. O(n·d² + K·d³) time, O(K·d²) memory.
+    🔬 Technical: the plug-in rule for x | c ~ N(μ_c, Σ_c): log P(1 | x)/P(0 | x) = −½ log(|Σ₁|/|Σ₀|) − ½(x −
+    μ₁)ᵀΣ₁⁻¹(x − μ₁) + ½(x − μ₀)ᵀΣ₀⁻¹(x − μ₀) + log(π₁/π₀), quadratic in x with matrix −½(Σ₁⁻¹ − Σ₀⁻¹). Its
+    log-odds has 1 + d + d(d + 1)/2 free numbers; the fit estimates K·d + K·d(d + 1)/2 + K − 1. When Σ₀ = Σ₁ the
+    population rule is LDA's and the quadratic matrix is 0, but its estimate is not, and when the classes differ in size
+    it is biased too: E[Σ̂_c⁻¹] = (n_c − 1)/(n_c − d − 2)·Σ⁻¹ for Normal x (statistics.inverse_cov_inflation).
+
+    Hand-derived: X = [0, 2, 3, 5, 7], y = [0, 0, 1, 1, 1] → means 1 and 5, variances 2 and 4, priors 0.4 and 0.6;
+    log-odds at x = 3 = ln 1.5 − ½ ln 4 + ½ ln 2 − 4/8 + 4/4 = 0.55889152, so P(1 | 3) = 0.63619602. A class of 2
+    patients in 2 features raises ValueError.
+    """
+    X, classes, n, means, scatter = _da_groups(X, y)
+    d = X.shape[1]
+    for c, nc in zip(classes, n):
+        if nc <= d:
+            raise ValueError(f"class {c} has {nc} patients for {d} features: its covariance is singular; QDA needs at least d + 1 = {d + 1} per class")
+    covs = scatter / (n - 1)[:, None, None]
+    for c, S in zip(classes, covs):
+        if np.linalg.matrix_rank(S) < d:
+            raise ValueError(f"class {c}'s covariance is singular")
+    return {"kind": "qda", "classes": classes, "n": n, "priors": n / len(X), "means": means, "covs": covs}
+
+
+def da_log_joint(model: dict, X) -> np.ndarray:
+    """Each class's log prior plus the log of its Normal density at each patient, under a fitted LDA or QDA model.
+
+    🗣️ Plain: for each diagnosis, how typical the patient's panel is of that diagnosis's cloud, judged by the
+    distance from its centre in that cloud's own units of spread, plus how common the diagnosis is.
+    💻 Developer: per class, L = cholesky(Σ_c); z = L⁻¹(x − μ_c); out[:, c] = log π_c − ½(d log 2π + 2 Σ log diag L +
+    ‖z‖²). Returns n × K. The binary log-odds is out[:, 1] − out[:, 0]. O(K·(d³ + n·d²)) time, O(n·K + d²) memory.
+    🔬 Technical: log π_c + log N(x; μ_c, Σ_c); ‖z‖² = (x − μ_c)ᵀΣ_c⁻¹(x − μ_c) is the squared Mahalanobis distance.
+    For LDA every Σ_c is the pooled Σ, so the d log 2π, log|Σ| and xᵀΣ⁻¹x terms cancel between classes.
+
+    Hand-derived: lda_fit([0, 2, 4, 6], [0, 0, 1, 1]) at x = 4 → ln 0.5 − ½ ln(4π) − 9/4 = −4.20865930 and
+    ln 0.5 − ½ ln(4π) − 1/4 = −2.20865930; their difference is 2 = b + w·4.
+    """
+    X = _X(X)
+    d = X.shape[1]
+    out = np.empty((len(X), len(model["classes"])))
+    for k, (m, S, p) in enumerate(zip(model["means"], model["covs"], model["priors"])):
+        L = np.linalg.cholesky(S)
+        z = np.linalg.solve(L, (X - m).T)
+        out[:, k] = np.log(p) - 0.5 * (d * np.log(2 * np.pi) + 2 * np.log(np.diag(L)).sum() + (z ** 2).sum(0))
+    return out
+
+
+def da_predict_proba(model: dict, X) -> np.ndarray:
+    """Class probabilities from a fitted LDA or QDA model.
+
+    🗣️ Plain: turn each diagnosis's score into chances that add up to one.
+    💻 Developer: stable softmax of da_log_joint over classes; returns n × K; O(n·K) after the log joint.
+    🔬 Technical: P(c | x) = π_c N(x; μ_c, Σ_c)/Σ_k π_k N(x; μ_k, Σ_k), the posterior if the Normal model and the
+    priors hold; a plug-in estimate, so its calibration rests on how well μ, Σ and π were estimated.
+
+    Hand-derived: lda_fit([0, 2, 4, 6], [0, 0, 1, 1]) → P(1 | 3) = 0.5, P(1 | 4) = σ(2) = 0.88079708;
+    qda_fit([0, 2, 3, 5, 7], [0, 0, 1, 1, 1]) → P(1 | 3) = 0.63619602.
+    """
+    L = da_log_joint(model, X)
+    L = L - L.max(1, keepdims=True)
+    p = np.exp(L)
+    return p / p.sum(1, keepdims=True)

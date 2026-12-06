@@ -1159,6 +1159,38 @@ def test_classification_svm_decision():
     assert cl.svm_decision(m, [[1, 1], [2, 2], [0, 0]]) == approx([-1 / 3, 1, -5 / 3], abs=1e-8)
 
 
+DA_SQUARE_X = [[0, 0], [2, 0], [0, 2], [2, 2], [4, 4], [6, 4], [4, 6], [6, 6]]
+
+
+def test_classification_lda_fit():
+    m = cl.lda_fit([0, 2, 4, 6], [0, 0, 1, 1])
+    assert m["means"] == approx(np.array([[1], [5]])) and m["pooled"] == approx(np.array([[2]]))
+    assert m["w"] == approx([2]) and m["b"] == approx(-6)
+    m2 = cl.lda_fit(DA_SQUARE_X, [0] * 4 + [1] * 4)
+    assert m2["pooled"] == approx(np.eye(2) * 4 / 3) and m2["w"] == approx([3, 3]) and m2["b"] == approx(-18)
+    with pytest.raises(ValueError):
+        cl.lda_fit([[0, 0, 0], [1, 1, 1], [2, 2, 2], [3, 3, 3]], [0, 0, 1, 1])        # n − K = 2 < d = 3
+
+
+def test_classification_qda_fit():
+    m = cl.qda_fit([0, 2, 3, 5, 7], [0, 0, 1, 1, 1])
+    assert m["means"] == approx(np.array([[1], [5]])) and m["covs"][:, 0, 0] == approx([2, 4]) and m["priors"] == approx([0.4, 0.6])
+    with pytest.raises(ValueError):
+        cl.qda_fit([[0, 0], [1, 1], [5, 5], [6, 7], [7, 5]], [0, 0, 1, 1, 1])          # class 0: 2 patients, 2 features
+
+
+def test_classification_da_log_joint():
+    L = cl.da_log_joint(cl.lda_fit([0, 2, 4, 6], [0, 0, 1, 1]), [4])
+    assert L[0] == approx([-4.20865930, -2.20865930]) and L[0, 1] - L[0, 0] == approx(2.0)
+    L2 = cl.da_log_joint(cl.lda_fit(DA_SQUARE_X, [0] * 4 + [1] * 4), [[3, 3], [4, 4]])
+    assert L2[:, 1] - L2[:, 0] == approx([0, 6])                                          # b + w·x = −18 + 3·(x₁ + x₂)
+
+
+def test_classification_da_predict_proba():
+    assert cl.da_predict_proba(cl.lda_fit([0, 2, 4, 6], [0, 0, 1, 1]), [3, 4])[:, 1] == approx([0.5, 0.88079708])
+    assert cl.da_predict_proba(cl.qda_fit([0, 2, 3, 5, 7], [0, 0, 1, 1, 1]), [3])[0, 1] == approx(0.63619602)
+
+
 # ── ensembles ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_ensembles_bootstrap_sample():
     idx = en.bootstrap_sample(10_000)
@@ -2289,6 +2321,19 @@ def test_statistics_inverse_variance_pool():
     assert (r["est"], r["se"]) == approx((2, 0.70710678))
     r = st.inverse_variance_pool([0, 3], [1, 2])
     assert (r["est"], r["se"], r["lo"], r["hi"]) == approx((0.6, 0.89442719, -1.15304508, 2.35304508))
+
+
+def test_statistics_box_m():
+    r = st.box_m([0, 2, 3, 5, 7], [0, 0, 1, 1, 1])
+    assert (r["M"], r["c"], r["chi2"], r["df"], r["p"]) == approx((0.14618251, 0.38888889, 0.08933376, 1, 0.76502586))
+
+
+def test_statistics_inverse_cov_inflation():
+    assert st.inverse_cov_inflation(305, 13) == approx(1.04827586) and st.inverse_cov_inflation(1695, 13) == approx(1.00833333)
+    assert st.inverse_cov_inflation(10, 2) == approx(1.5) and st.inverse_cov_inflation(15, 13) == math.inf
+    S = np.array([[2.0, 0.5], [0.5, 1.0]]); rng = np.random.default_rng(0)                # the mean of S⁻¹ over many samples of 10
+    M = np.mean([np.linalg.inv(np.cov(rng.multivariate_normal([0, 0], S, 10).T)) for _ in range(40_000)], 0)
+    assert M == approx(1.5 * np.linalg.inv(S), rel=0.03)
 
 
 # ── pipelines ───────────────────────────────────────────────────────────────────────────────────────────────────────

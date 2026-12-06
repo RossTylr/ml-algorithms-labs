@@ -14,7 +14,8 @@ __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bo
            "bootstrap_distribution", "permutation_distribution", "jackknife", "lognormal_median_interval",
            "poisson_loglik", "mle_poisson", "newton_mle", "logistic_overlap", "logistic_newton", "logistic_risk_interval",
            "best_gaussian", "gaussian_mixture", "normal_posterior", "prior_patients",
-           "d_interval", "nnt", "nnt_from_d", "n_two_means", "significance_filter", "inverse_variance_pool"]
+           "d_interval", "nnt", "nnt_from_d", "n_two_means", "significance_filter", "inverse_variance_pool", "box_m",
+           "inverse_cov_inflation"]
 
 
 def mean(x) -> float:
@@ -1224,3 +1225,61 @@ def inverse_variance_pool(est, se, level: float = 0.95) -> dict:
     m, s = float((w * est).sum() / w.sum()), float(1 / math.sqrt(w.sum()))
     z = float(ndtri((1 + level) / 2))
     return {"est": m, "se": s, "lo": m - z * s, "hi": m + z * s}
+
+
+def box_m(X, y) -> dict:
+    """Box's M test: do two or more groups of patients share one covariance matrix (the same spreads, and the same
+    way their measurements rise and fall together)?
+
+    🗣️ Plain: compare how spread out each group's measurements are, and how they move together, with one shared
+    pattern pooled from everyone. A small p says the groups' spreads differ by more than chance alone would make them
+    differ; a large p says the data cannot tell them apart. It is easily fooled by measurements that are not
+    bell-shaped.
+    💻 Developer: S_k = group covariance (divisor n_k − 1); S_p = Σ(n_k − 1)S_k/(N − K); M = (N − K) log|S_p| − Σ(n_k
+    − 1) log|S_k|; c = (2d² + 3d − 1)/(6(d + 1)(K − 1))·(Σ 1/(n_k − 1) − 1/(N − K)); χ² = (1 − c)M on d(d + 1)(K − 1)/2
+    degrees of freedom; p = P(χ²_df ≥ χ²). Returns {"M", "c", "chi2", "df", "p"}. O(N·d² + K·d³).
+    🔬 Technical: M is −2 log of the likelihood-ratio statistic for H₀: Σ₁ = … = Σ_K with the maximum-likelihood
+    divisors replaced by the unbiased ones (Box 1949); (1 − c)M is Box's χ² approximation, adequate when every n_k is
+    large against d. Under multivariate Normality and H₀, p is approximately uniform; heavy tails inflate M even when
+    H₀ holds, so a small p is not proof of unequal covariance unless Normality is credible.
+
+    Hand-derived: one measurement, groups [0, 2] (variance 2) and [3, 5, 7] (variance 4): S_p = (2 + 2·4)/3 = 10/3;
+    M = 3 ln(10/3) − (ln 2 + 2 ln 4) = 0.14618251; c = (4/12)(1 + 1/2 − 1/3) = 0.38888889; χ² = 0.08933376 on 1
+    degree of freedom; p = 0.76502586.
+    """
+    from scipy.special import gammaincc
+    X, y = np.asarray(X, float), np.asarray(y)
+    X = X[:, None] if X.ndim == 1 else X
+    groups = np.unique(y)
+    N, d, K = len(X), X.shape[1], len(groups)
+    n = np.array([np.sum(y == g) for g in groups])
+    S = np.array([np.atleast_2d(np.cov(X[y == g].T, ddof=1)) for g in groups])
+    Sp = ((n - 1)[:, None, None] * S).sum(0) / (N - K)
+    M = (N - K) * np.linalg.slogdet(Sp)[1] - sum((nk - 1) * np.linalg.slogdet(Sk)[1] for nk, Sk in zip(n, S))
+    c = (2 * d * d + 3 * d - 1) / (6 * (d + 1) * (K - 1)) * ((1 / (n - 1)).sum() - 1 / (N - K))
+    df = d * (d + 1) * (K - 1) / 2
+    chi2 = (1 - c) * M
+    return {"M": float(M), "c": float(c), "chi2": float(chi2), "df": float(df), "p": float(gammaincc(df / 2, chi2 / 2))}
+
+
+def inverse_cov_inflation(n, d: int):
+    """How much the inverse of a sample covariance matrix overstates the true inverse, on average, for n Normal
+    patients measured on d columns.
+
+    🗣️ Plain: a spread estimated from a few patients looks too tight in some directions, and turning it upside down
+    (inverting it, as LDA and QDA do to measure distance) makes those directions count for too much. On average the
+    inverse comes out (n − 1)/(n − d − 2) times too large: close to 1 for a big group, well above 1 for a small one.
+    💻 Developer: returns (n − 1)/(n − d − 2) for n > d + 2, inf otherwise; n may be an array; O(1).
+    🔬 Technical: S = W/(n − 1) with W ~ Wishart_d(n − 1, Σ), the unbiased covariance of n i.i.d. N(μ, Σ) rows; E[W⁻¹]
+    = Σ⁻¹/(n − 1 − d − 1) for n − 1 > d + 1, so E[S⁻¹] = (n − 1)/(n − d − 2)·Σ⁻¹ (the inverse-Wishart mean). S is
+    unbiased for Σ but S⁻¹ is biased for Σ⁻¹, by a factor that falls towards 1 as n grows; two groups of different
+    size therefore get different inflations, so a difference of two estimated inverses is biased even when the true
+    covariances are equal.
+
+    Hand-derived: n = 305, d = 13 → 304/290 = 1.04827586; n = 1695, d = 13 → 1694/1680 = 1.00833333; n = 10, d = 2 →
+    9/6 = 1.5; n = 15, d = 13 → inf.
+    """
+    n = np.asarray(n, float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = np.where(n > d + 2, (n - 1) / (n - d - 2), np.inf)
+    return float(out) if out.ndim == 0 else out

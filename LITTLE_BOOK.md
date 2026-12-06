@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 48 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 49 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -485,3 +485,11 @@ An SVM's *score* for a patient says which side of the road they are on and how f
 > 📈 *{sh}, {k}: later accuracy {acc:.3f} (generator {best:.3f});\n{len(m[*
 
 <sub>P1 · predict · `05_classification/05_svm/01_support_vector_machines_margin_dual_kernels.ipynb`</sub>
+
+### LDA & QDA
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `05_classification/06_discriminant/01_lda_qda.ipynb`</sub>

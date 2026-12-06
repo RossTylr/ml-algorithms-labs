@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 46 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 47 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -459,3 +459,15 @@ The four variants differ in what counts as a witness and how it is heard. *Gauss
 > 📈 *AUC {TAB.AUC.iloc[1]:.4f} from words, {TAB.AUC.iloc[0]:.4f} from age; generator {TAB.AUC.iloc[-1]:.4f}*
 
 <sub>P1 · predict · `05_classification/03_naive_bayes/01_naive_bayes_gaussian_multinomial_bernoulli_complement.ipynb`</sub>
+
+### Decision Trees — Splitting, Pruning & Gain Ratio
+
+A decision tree is a flowchart of yes/no questions, each about one measurement, as in the Ottawa ankle rule: "Is bm_12 above 1.88?" A patient answers, goes left or right, answers the next question, and ends in a final group, a *leaf*. The tree's *risk* for that patient is the share of past patients in the same leaf who had the disease: 17 of 17 gives 1.00.
+
+The tree is grown one question at a time, each time picking the question that best separates patients with the disease from those without. That needs a measure of how mixed a group is. *Gini impurity* is the chance that two patients picked at random from the group differ in diagnosis: 0 when everyone shares one. *Entropy* measures the same mix in *bits*, the number of yes/no answers needed on average to learn a patient's diagnosis: 1 bit for a half-and-half group. A question's *gain* is how much it lowers the mix. Gain has a blind spot: a question with many answers, such as "what is your exact age?", puts each patient in a group of one, and a group of one is never mixed, so the question scores top while saying nothing about the next patient. *Gain ratio* divides the gain by how finely the question chops the group, so chopping alone scores little.
+
+Keep asking and every leaf ends up pure. The tree has then learned its past patients by heart, flukes included, like a trainee who memorises every past case and still misjudges the next one. This notebook tests two ways to stop that. A *depth limit* caps how many questions are asked. *Pruning* grows the full tree, then charges a fee, α (alpha), for every leaf, and cuts back each branch whose extra purity is not worth its fees; the higher the fee, the shorter the rule. *Cross-validation* (CV) chooses the depth or the fee from past patients only: split them into ten parts, build on nine, score the tenth, and rotate. The score is the *Brier score*, the average squared gap between the risk given and what happened (1 for disease, 0 for none): lower is better.
+
+> 📈 *Grown to purity: Brier {E1.past[DF]:.4f} on its own past patients, {E1.later[DF]:.4f} on later ones, {*
+
+<sub>P1 · predict · `05_classification/04_decision_trees/01_decision_trees_splitting_pruning_gain_ratio.ipynb`</sub>

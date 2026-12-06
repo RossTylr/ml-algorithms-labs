@@ -1018,6 +1018,62 @@ def test_classification_best_split():
     assert cl.best_split([1, 2, 3, 4], [0, 0, 1, 1]) == (2.5, 0.0)
 
 
+def test_classification_split_scores():
+    s = cl.split_scores([0, 0, 1, 1], [0, 0, 1, 1])
+    assert (s["gini"], s["gini_after"], s["info_gain"], s["split_info"], s["gain_ratio"]) == approx((0.5, 0, 1, 1, 1))
+    s = cl.split_scores([0, 0, 1, 1], [0, 1, 2, 3])
+    assert (s["info_gain"], s["split_info"], s["gain_ratio"]) == approx((1, 2, 0.5))
+    s = cl.split_scores([0, 0, 1, 1], [0, 1, 0, 1])
+    assert (s["gini_gain"], s["info_gain"], s["split_info"], s["gain_ratio"]) == approx((0, 0, 1, 0), abs=1e-12)
+    assert math.isnan(cl.split_scores([0, 1], [5, 5])["gain_ratio"])
+
+
+def _tree4():
+    return cl.tree_fit([[1], [2], [3], [4]], [0, 0, 1, 1])
+
+
+def test_classification_tree_fit():
+    t = _tree4()
+    assert t["feature"].tolist() == [0, -1, -1] and t["threshold"][0] == 2.5
+    assert t["left"].tolist() == [1, -1, -1] and t["right"].tolist() == [2, -1, -1]
+    assert t["n"].tolist() == [4, 2, 2] and t["n1"].tolist() == [2, 0, 2] and t["depth"].tolist() == [0, 1, 1]
+    assert t["impurity"].tolist() == approx([0.5, 0, 0])
+    assert cl.tree_fit([[1], [2], [3], [4]], [0, 0, 1, 1], max_depth=0)["n"].tolist() == [4]
+    assert cl.tree_fit([[1], [2], [3], [4]], [0, 1, 0, 1], min_leaf=2)["feature"].tolist() == [-1]   # 2|2 split: no gain
+
+
+def test_classification_tree_apply():
+    t = _tree4()
+    assert cl.tree_apply(t, [[0], [2.5], [3]]).tolist() == [1, 1, 2]
+    assert cl.tree_apply(t, [[0], [2.5], [3]], max_depth=0).tolist() == [0, 0, 0]
+
+
+def test_classification_tree_predict_proba():
+    t = _tree4()
+    assert cl.tree_predict_proba(t, [[0], [3]]).tolist() == [0, 1]
+    assert cl.tree_predict_proba(t, [[0], [3]], max_depth=0).tolist() == [0.5, 0.5]
+
+
+def test_classification_ccp_path():
+    t = cl.tree_fit([[1], [2], [3], [4]], [0, 1, 1, 1])
+    assert t["threshold"][0] == 1.5
+    p = cl.ccp_path(t)
+    assert p["alpha"].tolist() == approx([0, 0.375]) and p["impurity"].tolist() == approx([0, 0.375])
+    assert p["leaves"].tolist() == [2, 1] and p["node"].tolist() == [-1, 0]
+
+
+def test_classification_tree_prune():
+    t = cl.tree_fit([[1], [2], [3], [4]], [0, 1, 1, 1])
+    assert (cl.tree_prune(t, 0.3)["feature"] < 0).sum() == 2
+    r = cl.tree_prune(t, 0.375)
+    assert r["feature"].tolist() == [-1] and r["n"].tolist() == [4] and r["n1"].tolist() == [3]
+
+
+def test_classification_tree_rules():
+    assert cl.tree_rules(_tree4(), ["x"]) == ["x ≤ 2.50", "    → 0 of 2 with the disease (0.00)", "x > 2.50",
+                                             "    → 2 of 2 with the disease (1.00)"]
+
+
 def test_classification_gaussian_nb_fit():
     m = cl.gaussian_nb_fit([0, 2, 4, 6], [0, 0, 1, 1])
     assert m["means"] == approx(np.array([[1], [5]])) and m["vars"] == approx(np.array([[1], [1]])) and m["priors"] == approx([0.5, 0.5])

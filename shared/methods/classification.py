@@ -8,7 +8,8 @@ import numpy as np
 
 __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logistic_fit", "logistic_predict_proba",
            "logistic_lambda_max", "logistic_path", "linearly_separable", "knn_predict", "knn_neighbours", "knn_proba",
-           "gini", "best_split",
+           "gini", "best_split", "split_scores", "tree_fit", "tree_apply", "tree_predict_proba", "ccp_path", "tree_prune",
+           "tree_rules",
            "gaussian_nb_fit", "gaussian_nb_predict_proba", "word_counts", "multinomial_nb_fit", "bernoulli_nb_fit",
            "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron"]
 
@@ -317,6 +318,246 @@ def best_split(x, y) -> tuple[float, float]:
         if g < best[1]:
             best = (float(t), float(g))
     return best
+
+
+def _bits(counts) -> float:
+    p = np.asarray(counts, float)
+    p = p[p > 0] / p.sum()
+    return float(-(p * np.log2(p)).sum())
+
+
+def split_scores(y, branch) -> dict:
+    """How much one split purifies a group of patients, by four yardsticks: Gini decrease, information gain, split
+    information and gain ratio.
+
+    🗣️ Plain: a question sorts patients into branches. Gini impurity and entropy both measure how mixed the diagnoses
+    are (0 when everyone shares one); the gain is how much the question lowers that mix. Information gain flatters a
+    question with many answers, because tiny branches are pure by accident; split information measures how finely the
+    question chops the group, and gain ratio divides the gain by it, so chopping alone earns little.
+    💻 Developer: y 0/1 labels, branch any labels (2 for a yes/no split, k for a k-way split); child impurities are
+    averaged with weights n_b/n; returns {"gini", "gini_after", "gini_gain", "entropy", "entropy_after", "info_gain",
+    "split_info", "gain_ratio"}, entropies in bits; O(n log n) for the grouping.
+    🔬 Technical: with branch shares w_b = n_b/n, ΔG = G(S) − Σ_b w_b G(S_b); IG = H(S) − Σ_b w_b H(S_b) = I(Y; B);
+    SI = H(B) = −Σ_b w_b log₂ w_b; GR = IG/SI (Quinlan 1993), NaN when SI = 0. A k-way split into singletons has
+    IG = H(S) and SI = log₂ n.
+
+    Hand-derived: y = [0, 0, 1, 1]. branch [0, 0, 1, 1]: Gini 0.5 → 0, IG 1, SI 1, GR 1. branch [0, 1, 2, 3]: IG 1,
+    SI 2, GR 0.5. branch [0, 1, 0, 1]: ΔG 0, IG 0, SI 1, GR 0.
+    """
+    y = np.asarray(y)
+    _, inv = np.unique(np.asarray(branch), return_inverse=True)
+    w = np.bincount(inv) / len(y)
+    kids = [y[inv == k] for k in range(len(w))]
+    ent = lambda v: _bits(np.unique(v, return_counts=True)[1])
+    g_after = float(sum(wk * gini(v) for wk, v in zip(w, kids)))
+    h_after = float(sum(wk * ent(v) for wk, v in zip(w, kids)))
+    ig, si = ent(y) - h_after, _bits(np.bincount(inv))
+    return {"gini": gini(y), "gini_after": g_after, "gini_gain": gini(y) - g_after, "entropy": ent(y),
+            "entropy_after": h_after, "info_gain": ig, "split_info": si, "gain_ratio": ig / si if si > 0 else float("nan")}
+
+
+def _gini_split(X, y, min_leaf: int) -> tuple[int, float, float]:
+    """(feature, threshold, weighted Gini) of the best binary split of one node; feature −1 if none is allowed."""
+    n, c = len(y), int(y.sum())
+    nl = np.arange(1, n)
+    nr = n - nl
+    best = (-1, float("nan"), float("inf"))
+    for j in range(X.shape[1]):
+        o = np.argsort(X[:, j], kind="stable")
+        xs, cl = X[o, j], np.cumsum(y[o])[:-1]
+        ok = (xs[1:] > xs[:-1]) & (nl >= min_leaf) & (nr >= min_leaf)
+        if not ok.any():
+            continue
+        g = np.where(ok, 2 * (cl * (1 - cl / nl) + (c - cl) * (1 - (c - cl) / nr)) / n, np.inf)
+        k = int(np.argmin(g))
+        if g[k] < best[2] - 1e-12:
+            best = (j, float((xs[k] + xs[k + 1]) / 2), float(g[k]))
+    return best
+
+
+def tree_fit(X, y, max_depth: int | None = None, min_leaf: int = 1) -> dict:
+    """A classification tree grown greedily (CART): at each node, the one yes/no question that most lowers Gini impurity.
+
+    🗣️ Plain: ask the single question (one test, one cut-off) that best separates patients with the disease from
+    those without; then ask the next best question inside each half, and so on, until a group is all one diagnosis,
+    too small to split, or the depth limit is reached. The share with the disease in each final group (a leaf) is the
+    risk given to every patient who lands there.
+    💻 Developer: depth-first with a stack. At each node and each feature: sort the node's values, keep running counts
+    of cases, score every midpoint between distinct values in one vector pass; keep the lowest weighted Gini, ties to
+    the lowest feature, then the lowest threshold; x ≤ threshold goes left. Returns flat arrays in sklearn's tree_
+    layout: feature (−1 at a leaf), threshold, left, right, n, n1 (cases), depth, impurity (Gini), node 0 the root,
+    each node before its children (preorder). O(d·n log n) per level of depth; memory O(nodes).
+    🔬 Technical: node t splits on argmin_{j,s} (n_L G(L) + n_R G(R))/n_t, s at midpoints of the sorted xⱼ, with
+    n_L, n_R ≥ min_leaf; it stops when G(t) = 0, depth = max_depth, or no split lowers G. Greedy: each split is the best
+    given its ancestors, not jointly (Breiman et al. 1984; ESL §9.2). The partition is unchanged by any strictly
+    increasing transform of a feature, so scaling does not matter.
+
+    Hand-derived: X = [[1], [2], [3], [4]], y = [0, 0, 1, 1]: the root splits feature 0 at 2.5 (Gini 0.5 → 0);
+    feature [0, −1, −1], left [1, −1, −1], right [2, −1, −1], n [4, 2, 2], n1 [2, 0, 2], depth [0, 1, 1].
+    """
+    X, y = _X(X), np.asarray(y).astype(np.int64)
+    cols = {k: [] for k in ("feature", "threshold", "left", "right", "n", "n1", "depth", "impurity")}
+    stack = [(np.arange(len(y)), 0, -1, "left")]
+    while stack:
+        idx, d, parent, side = stack.pop()
+        node, nt, ct = len(cols["n"]), len(idx), int(y[idx].sum())
+        if parent >= 0:
+            cols[side][parent] = node
+        g = 2 * (ct / nt) * (1 - ct / nt)
+        for k, v in zip(cols, (-1, float("nan"), -1, -1, nt, ct, d, g)):
+            cols[k].append(v)
+        if (max_depth is not None and d >= max_depth) or ct in (0, nt) or nt < 2 * min_leaf:
+            continue
+        j, t, gs = _gini_split(X[idx], y[idx], min_leaf)
+        if j < 0 or gs >= g - 1e-12:
+            continue
+        cols["feature"][node], cols["threshold"][node] = j, t
+        m = X[idx, j] <= t
+        stack += [(idx[~m], d + 1, node, "right"), (idx[m], d + 1, node, "left")]
+    return {k: np.asarray(v, float if k in ("threshold", "impurity") else np.int64) for k, v in cols.items()}
+
+
+def tree_apply(tree: dict, X, max_depth: int | None = None) -> np.ndarray:
+    """The node each patient ends in: a leaf, or the node where a depth limit stops them.
+
+    🗣️ Plain: answer the tree's questions for each patient, from the first down, and note the group they finish in.
+    💻 Developer: all patients descend together, one level per pass: x[feature] ≤ threshold → left, else right; with
+    max_depth they stop at that depth, which gives exactly the tree tree_fit would grow with that max_depth, since a
+    node's split never depends on the limit. O(n·depth).
+    🔬 Technical: returns t(x) with x ∈ region R_t; nodes at depth max_depth are treated as leaves.
+
+    Hand-derived: the tree from tree_fit's example sends [[0], [2.5], [3]] to nodes [1, 1, 2]; with max_depth 0, to [0, 0, 0].
+    """
+    X = _X(X)
+    node = np.zeros(len(X), dtype=np.int64)
+    f, t, L, R, D = (tree[k] for k in ("feature", "threshold", "left", "right", "depth"))
+    while True:
+        go = f[node] >= 0
+        if max_depth is not None:
+            go &= D[node] < max_depth
+        if not go.any():
+            return node
+        i = np.flatnonzero(go)
+        nd = node[i]
+        node[i] = np.where(X[i, f[nd]] <= t[nd], L[nd], R[nd])
+
+
+def tree_predict_proba(tree: dict, X, max_depth: int | None = None) -> np.ndarray:
+    """Each patient's risk: the share with the disease among the past patients in their leaf.
+
+    🗣️ Plain: find the patient's group and read off how many of the past patients in that group had the disease.
+    💻 Developer: leaf = tree_apply(tree, X, max_depth); return n1[leaf] / n[leaf]. O(n·depth).
+    🔬 Technical: p̂(x) = n₁(t(x))/n(t(x)), the maximum-likelihood Bernoulli estimate in the region; with pure leaves it
+    is 0 or 1, so the Brier score of an unpruned tree on its own past patients is 0.
+
+    Hand-derived: the tree from tree_fit's example gives [[0], [3]] the risks [0, 1], and at max_depth 0 both get 0.5.
+    """
+    leaf = tree_apply(tree, X, max_depth)
+    return tree["n1"][leaf] / tree["n"][leaf]
+
+
+def _weakest_links(tree: dict):
+    """Yield (alpha, pruned node, total leaf impurity, leaves) for the full tree (alpha 0, node −1), then after each
+    weakest-link prune, one node at a time (ties to the lowest node), until only the root is left. Nodes are in
+    preorder, so a node's subtree is the slice [k, k + size_k)."""
+    f, L, R = tree["feature"], tree["left"], tree["right"]
+    r = tree["n"] / tree["n"][0] * tree["impurity"]           # R(t) = (n_t/N)·G(t)
+    inner = np.flatnonzero(f >= 0)
+    parent = np.full(len(f), -1)
+    parent[L[inner]], parent[R[inner]] = inner, inner
+    size, Rs, Ls = np.ones(len(f), np.int64), r.copy(), np.ones(len(f), np.int64)
+    for i in inner[::-1]:                                     # children before parents
+        size[i], Rs[i], Ls[i] = 1 + size[L[i]] + size[R[i]], Rs[L[i]] + Rs[R[i]], Ls[L[i]] + Ls[R[i]]
+    live, alpha, node = f >= 0, 0.0, -1                       # live: internal and still reachable
+    while True:
+        yield alpha, node, float(Rs[0]), int(Ls[0])
+        cand = np.flatnonzero(live)
+        if not len(cand):
+            return
+        g = (r[cand] - Rs[cand]) / (Ls[cand] - 1)
+        k = int(np.argmin(g))
+        alpha, node = max(float(g[k]), 0.0), int(cand[k])
+        live[node:node + size[node]] = False
+        dR, dL, a = r[node] - Rs[node], Ls[node] - 1, node
+        while a >= 0:                                         # the pruned node and its ancestors
+            Rs[a], Ls[a], a = Rs[a] + dR, Ls[a] - dL, parent[a]
+
+
+def ccp_path(tree: dict) -> dict:
+    """The cost-complexity pruning path: the penalties at which weakest-link pruning removes each branch.
+
+    🗣️ Plain: charge a fee for every leaf. At a fee of zero, the full tree wins. Raise the fee and, one at a time, the
+    branch that buys the least purity per extra leaf is cut back to a single leaf, until only the first group is left.
+    💻 Developer: R(t) = (n_t/N)·Gini(t); for each internal node, g(t) = (R(t) − R(T_t)) / (|leaves(T_t)| − 1); prune
+    the smallest (ties to the lowest node), update its ancestors, repeat. Returns {"alpha", "impurity" (total leaf R),
+    "leaves", "node" (pruned node, −1 first)}; on the same tree, the same path as sklearn's
+    cost_complexity_pruning_path. O(nodes) per prune, O(nodes·leaves) in all; memory O(nodes).
+    🔬 Technical: minimises R_α(T) = Σ_{leaves} R(t) + α|T̃| over subtrees of the full tree; the minimisers are nested and
+    change only at the recorded α (Breiman et al. 1984, §3.3; ESL §9.2.2). Here R is Gini-weighted, as in sklearn;
+    Breiman's original R is the misclassification rate.
+
+    Hand-derived: X = [[1], [2], [3], [4]], y = [0, 1, 1, 1]: the root (Gini 0.375) splits at 1.5, then nothing. R(root)
+    = 0.375, R(leaves) = 0; one extra leaf, so g = 0.375: alpha [0, 0.375], impurity [0, 0.375], leaves [2, 1].
+    """
+    steps = list(_weakest_links(tree))
+    return {"alpha": np.array([s[0] for s in steps]), "node": np.array([s[1] for s in steps]),
+            "impurity": np.array([s[2] for s in steps]), "leaves": np.array([s[3] for s in steps])}
+
+
+def tree_prune(tree: dict, alpha: float, path: dict | None = None) -> dict:
+    """The subtree cost-complexity pruning keeps at penalty alpha, as a tree of its own.
+
+    🗣️ Plain: cut back every branch whose extra leaves do not buy at least alpha of purity each.
+    💻 Developer: follow ccp_path's weakest links while their alpha ≤ the given alpha, turn those nodes into leaves,
+    then copy the reachable nodes in preorder into fresh arrays. Pass path=ccp_path(tree) to prune one tree at many
+    alphas: each call is then O(nodes). The result works with tree_apply, tree_predict_proba, ccp_path and tree_rules
+    like any tree.
+    🔬 Technical: T(α) = the smallest minimiser of R_α(T) among subtrees of the full tree; α = 0 gives the full tree
+    and α ≥ the path's last value gives the root alone.
+
+    Hand-derived: for ccp_path's example, tree_prune(tree, 0.3) keeps 2 leaves and tree_prune(tree, 0.375) keeps the
+    root alone (n [4], n1 [3]).
+    """
+    path = ccp_path(tree) if path is None else path
+    over = np.flatnonzero(path["alpha"] > alpha + 1e-15)
+    leaf = tree["feature"] < 0
+    leaf[path["node"][1:over[0] if len(over) else len(path["node"])]] = True
+    keep, stack = [], [0]
+    while stack:
+        i = stack.pop()
+        keep.append(i)
+        if not leaf[i]:
+            stack += [int(tree["right"][i]), int(tree["left"][i])]
+    new = {old: k for k, old in enumerate(keep)}
+    out = {k: v[keep].copy() for k, v in tree.items()}
+    for k, old in enumerate(keep):
+        if leaf[old]:
+            out["feature"][k], out["threshold"][k], out["left"][k], out["right"][k] = -1, np.nan, -1, -1
+        else:
+            out["left"][k], out["right"][k] = new[int(tree["left"][old])], new[int(tree["right"][old])]
+    return out
+
+
+def tree_rules(tree: dict, names, digits: int = 2) -> list[str]:
+    """The tree written out as nested if-then lines, one per node, each leaf with its count and share.
+
+    🗣️ Plain: the decision rule on paper, as a clinician would read it: question, then the answer for each branch.
+    💻 Developer: preorder walk; an internal node gives two lines, "name ≤ t" and "name > t", each followed by its
+    subtree indented four spaces; a leaf gives "→ n1 of n with the disease (share)". O(nodes).
+    🔬 Technical: each root-to-leaf path is a conjunction of axis-aligned half-spaces; the leaves partition the
+    feature space.
+
+    Hand-derived: the tree from tree_fit's example with names ["x"] gives ["x ≤ 2.50", "    → 0 of 2 with the disease
+    (0.00)", "x > 2.50", "    → 2 of 2 with the disease (1.00)"].
+    """
+    def walk(i, pad):
+        if tree["feature"][i] < 0:
+            n, c = int(tree["n"][i]), int(tree["n1"][i])
+            return [f"{pad}→ {c} of {n} with the disease ({c / n:.{digits}f})"]
+        nm, t = names[int(tree["feature"][i])], tree["threshold"][i]
+        return ([f"{pad}{nm} ≤ {t:.{digits}f}"] + walk(int(tree["left"][i]), pad + "    ")
+                + [f"{pad}{nm} > {t:.{digits}f}"] + walk(int(tree["right"][i]), pad + "    "))
+    return walk(0, "")
 
 
 def gaussian_nb_fit(X, y, var_floor: float = 1e-9) -> dict:

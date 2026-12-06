@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 52 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 53 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -531,3 +531,19 @@ Picture a map with one marker across and the other up, and a pin for every past 
 > 📈 *Laplace averaged, top tenth: given {b[*
 
 <sub>P1 · predict · `05_classification/09_gp_classification/01_probabilistic_classification.ipynb`</sub>
+
+## 06 — Ensemble Methods
+
+### Bootstrap Aggregating
+
+A ward wants to know, on the day a patient arrives, whether they will probably stay a week or more, so that discharge planning can start early. A *regression tree* makes that guess as a flowchart of yes/no questions about the admission ("severity above 7?", "emergency?"), each answer leading to the next question, until it ends in a small group of similar past patients; the group's average stay is the guess. Grown until its groups hold only a handful of patients (five or more here), a tree learns the quirks of the exact patients it saw as well as the real pattern: had a few different patients come through the door, many of its guesses would change. How much one patient's guess changes from one set of past patients to another is the tree's *variance*; how far its guesses sit from the truth on average, over many such sets, is its *bias*.
+
+*Bagging*, short for bootstrap aggregating, tames the variance. Make a new pile of 1,000 admissions by drawing from the ward's 1,000 at random and putting each back after it is drawn (a *bootstrap resample*): some admissions land in the pile twice, about a third not at all. Grow a tree on each of many such piles and average their guesses. It is like asking many colleagues who each read a different selection from the same box of case notes: their quirks partly cancel. They cannot cancel completely. Every pile came from the same box, so whatever those 1,000 admissions happen to share is in every tree, and past a point more trees change nothing. Averaging also leaves the guesses' long-run average where a single tree's would be, so bagging does not remove bias.
+
+The third of admissions each tree never saw give a free test. Guess each past patient's stay using only the trees that never saw that patient (*out of bag*), and compare with what happened: like marking a student only on the questions they did not revise. The usual alternative, *cross-validation*, sets aside a fifth of the past patients in turn, refits on the rest and tests on that fifth, at the cost of five more bags.
+
+The trees work on the *logarithm* of the stay, a scale on which 2 to 4 days is the same step as 7 to 14, so that one very long stay cannot swamp a group. The guess converts back to a *typical stay*: the stay that half of similar patients exceed. The ward refers a patient when their predicted typical stay is 7 days or more.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `06_ensembles/01_bagging/01_bootstrap_aggregating.ipynb`</sub>

@@ -2,6 +2,13 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 06.01.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision and no unknowns. Round 1 re-derived the eq. 15.1 variance floor, OOB e⁻¹, 0.632^B and the (V₁−V_∞)(E[1/K]−1/B) OOB overstatement, and checked the recoded generator mean against datasets/__init__.py. The builder added a regression tree and bagging to `shared/methods/ensembles.py`, checked against sklearn's tree.
+
+Round 1:
+PASS — no findings.
+
 ## 05.09.01
 
 BUILT — 2 reviewer findings standing (attempt 2). Round 2's F1–F2 stand in the notebook's review cell. Round 1's F1–F3 were revised. F1: the new `sigmoid_normal_mean` and `p_bell` separate MacKay's formula error (up to 0.0164) from the bell (ECE 0.0508 by formula, 0.0427 by integral). F2: GP and kernel are now defined for a plain reader. F3: a paired bootstrap shows only the averaged chance ranked like the SVM. Round 2's F1 goes to the definition: the sampled range drops the conditional score variance, so far from data it shrinks to 0.5 (0.477–0.522 where the generator gives 0.000) instead of widening. Round 2's F2: the Laplace-vs-sampled coverage contrast turns on fourth-decimal misses at near-certain patients; in the 0.01–0.99 band both under-cover (0.705 and 0.664). Round 2's U1 (do the Experiment 2 conclusions hold at near-tied evidence settings?) is open.

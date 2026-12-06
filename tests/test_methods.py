@@ -1319,6 +1319,50 @@ def test_ensembles_bootstrap_sample():
     assert len(idx) == 10_000 and abs(len(np.unique(idx)) / 10_000 - (1 - math.exp(-1))) < 0.01
 
 
+def test_ensembles_regression_tree_fit():
+    t = en.regression_tree_fit([[1], [2], [3], [4]], [1, 1, 3, 5])
+    assert t["feature"].tolist() == [0, -1, 0, -1, -1] and t["threshold"][[0, 2]] == approx([2.5, 3.5])
+    assert t["value"] == approx([2.5, 1, 4, 3, 5]) and t["n"].tolist() == [4, 2, 2, 1, 1]
+    t1 = en.regression_tree_fit([[1], [2], [3], [4]], [1, 1, 3, 5], max_depth=1)
+    assert t1["feature"].tolist() == [0, -1, -1] and t1["value"] == approx([2.5, 1, 4]) and t1["impurity"][0] == approx(11 / 4)
+    sk = pytest.importorskip("sklearn.tree")                     # same splits as sklearn's CART when no ties
+    rng = np.random.default_rng(0)
+    X, Xt = rng.normal(size=(300, 5)), rng.normal(size=(500, 5))
+    y = X[:, 0] + np.sin(X[:, 1]) + rng.normal(size=300)
+    ref = sk.DecisionTreeRegressor(min_samples_leaf=5, random_state=0).fit(X, y)
+    assert en.regression_tree_predict(en.regression_tree_fit(X, y, min_leaf=5), Xt) == approx(ref.predict(Xt))
+
+
+def test_ensembles_regression_tree_predict():
+    t = en.regression_tree_fit([[1], [2], [3], [4]], [1, 1, 3, 5])
+    assert en.regression_tree_predict(t, [[1], [2], [3], [4]]) == approx([1, 1, 3, 5])
+    assert en.regression_tree_predict(t, [[0], [9]], max_depth=1) == approx([1, 4])
+    assert en.regression_tree_predict(t, [[0]], max_depth=0) == approx([2.5])
+
+
+def _bag():
+    return en.bagging_fit([[1], [2], [3], [4]], [1, 1, 3, 5], idx=[[0, 0, 1, 2], [1, 2, 3, 3]], max_depth=0)
+
+
+def test_ensembles_bagging_fit():
+    m = _bag()
+    assert [float(t["value"][0]) for t in m["trees"]] == approx([1.5, 3.5]) and m["n"] == 4
+    r = en.bagging_fit(np.arange(20.0), np.arange(20.0), n_trees=3, seed=7)
+    assert r["idx"].shape == (3, 20) and (r["idx"] == en.bagging_fit(np.arange(20.0), np.arange(20.0), n_trees=3, seed=7)["idx"]).all()
+
+
+def test_ensembles_bagging_predict():
+    m = _bag()
+    assert en.bagging_predict(m, [[1], [5]]) == approx([2.5, 2.5])
+    assert en.bagging_predict(m, [[1]], sizes=[1, 2]) == approx(np.array([[1.5], [2.5]]))
+
+
+def test_ensembles_oob_predict():
+    o = en.oob_predict(_bag(), [[1], [2], [3], [4]])
+    assert o["n_trees"].tolist() == [1, 0, 0, 1] and o["pred"][[0, 3]] == approx([3.5, 1.5]) and np.isnan(o["pred"][[1, 2]]).all()
+    assert en.oob_predict(_bag(), [[1], [2], [3], [4]], n_trees=1)["n_trees"].tolist() == [0, 0, 0, 1]
+
+
 def test_ensembles_majority_vote():
     assert en.majority_vote([[1, 0, 1], [1, 1, 0], [0, 1, 1]]).tolist() == [1, 1, 1]
 

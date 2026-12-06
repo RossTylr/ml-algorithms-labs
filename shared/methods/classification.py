@@ -12,7 +12,7 @@ __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logi
            "gini", "best_split", "split_scores", "tree_fit", "tree_apply", "tree_predict_proba", "ccp_path", "tree_prune",
            "tree_rules",
            "gaussian_nb_fit", "gaussian_nb_predict_proba", "word_counts", "multinomial_nb_fit", "bernoulli_nb_fit",
-           "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron", "svm_kernel", "svm_fit", "svm_decision",
+           "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron", "online_fit", "svm_kernel", "svm_fit", "svm_decision",
            "lda_fit", "qda_fit", "da_log_joint", "da_predict_proba"]
 
 
@@ -776,6 +776,53 @@ def perceptron(X, y, n_epochs: int = 100, lr: float = 1.0) -> tuple[np.ndarray, 
         if m == 0:
             break
     return beta, mistakes
+
+
+def online_fit(X, y, rule: str = "perceptron", lr: float = 1.0, C: float = np.inf, schedule: str = "constant") -> dict:
+    """One pass over a stream of patients, in arrival order: score each patient with the current line, then update it.
+
+    🗣️ Plain: patients arrive one at a time. Before the rule learns from a patient it gives its answer, so every
+    answer is an honest test on someone it has not seen. Then it moves its dividing line. The perceptron moves the line
+    only when the answer was wrong, by a fixed amount. Passive-aggressive (PA) moves it just far enough that this
+    patient would now be clearly right, however many patients came before, but never more than a cap C. Stochastic
+    gradient descent (SGD) on the logistic loss moves it after every patient, a little: more for a confident wrong
+    answer, less for a hesitant right one; the step η sets how much.
+    💻 Developer: A = [1 | X], s = ±1 for labels 0/1, β = 0; for t = 1..n: m = aₜᵀβ (stored as score), then
+    β ← β + kₜ·sₜ·aₜ with kₜ = lr·[sₜm ≤ 0] (rule "perceptron"), min(C, max(0, 1 − sₜm)/‖aₜ‖²) ("pa"), or
+    ηₜ·σ(−sₜm) ("sgd"; ηₜ = lr for schedule "constant", lr/√t for "invsqrt"). Returns dict(beta, path (n + 1, d + 1):
+    β before patient 1 and after each patient, score (n,), step k (n,), mistake (n,) = sₜm ≤ 0, a tie counted wrong).
+    O(n·d) time; the model is O(d) memory, the stored path O(n·d).
+    🔬 Technical: the perceptron is SGD with step lr on max(0, −s·aᵀβ); from β = 0 every β is lr times the lr = 1 β, so
+    its answers do not depend on lr. If some unit u gives sᵢaᵢᵀu ≥ γ > 0 for all i and ‖aᵢ‖ ≤ R, it makes at most
+    (R/γ)² mistakes in any order (Novikoff 1962); without separability there is no such bound and it never settles.
+    PA-I (Crammer et al. 2006) solves min ½‖β′ − β‖² + Cξ s.t. s·aᵀβ′ ≥ 1 − ξ, ξ ≥ 0, in closed form τ = min(C, ℓ/‖a‖²)
+    with hinge loss ℓ = max(0, 1 − s·aᵀβ); when 0 < τ < C the patient's margin after the step is exactly 1. SGD takes one
+    step on log(1 + e^(−s·aᵀβ)), whose gradient has norm at most ‖a‖; with ηₜ ∝ 1/√t the regret against the best
+    fixed β grows as O(√n) for convex Lipschitz losses over a bounded set of β (Zinkevich 2003); a constant η never
+    settles on noisy labels but keeps tracking.
+
+    Hand-derived: X = [[1, 0], [0, 1]], y = [1, 0]. perceptron: two mistakes, path (0, 0, 0) → (1, 1, 0) → (0, 1, −1).
+    pa, C = ∞: τ = 1/2 then (1 + 1/2)/2 = 3/4, β = (−0.25, 0.5, −0.75), and patient 2's margin after is exactly 1;
+    C = 0.5: β = (0, 0.5, −0.5). sgd, lr 1, constant: k = σ(0) = 0.5, then σ(0.5) = 0.62245933, β = (−0.12245933,
+    0.5, −0.62245933); invsqrt: second k = σ(0.5)/√2 = 0.44014. One perceptron epoch of `perceptron` gives the same β.
+    """
+    if rule not in ("perceptron", "pa", "sgd"):
+        raise ValueError(f"rule must be 'perceptron', 'pa' or 'sgd', not {rule!r}")
+    A, s = _A(X), np.where(np.asarray(y) > 0, 1.0, -1.0)
+    beta = np.zeros(A.shape[1])
+    path, score, step = np.empty((len(A) + 1, A.shape[1])), np.empty(len(A)), np.empty(len(A))
+    path[0] = beta
+    for t, (a, st) in enumerate(zip(A, s), 1):
+        m = float(a @ beta)
+        if rule == "perceptron":
+            k = lr * float(st * m <= 0)
+        elif rule == "pa":
+            k = min(C, max(0.0, 1.0 - st * m) / float(a @ a))
+        else:
+            k = (lr if schedule == "constant" else lr / np.sqrt(t)) * sigmoid(-st * m)
+        beta = beta + k * st * a
+        path[t], score[t - 1], step[t - 1] = beta, m, k
+    return {"beta": beta, "path": path, "score": score, "step": step, "mistake": s * score <= 0}
 
 
 # ── support vector machines ─────────────────────────────────────────────────────────────────────────────────────────

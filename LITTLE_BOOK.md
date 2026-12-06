@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 49 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 50 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -493,3 +493,21 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `05_classification/06_discriminant/01_lda_qda.ipynb`</sub>
+
+### Online Linear Classifiers — Perceptron, SGD & Passive-Aggressive
+
+Picture a nurse learning to read a chart of two blood tests. She draws a straight line across it: patients on one side she calls likely to have the condition, those on the other side unlikely. The rule's *score* for a patient is a number that is 0 on the line and grows the further the patient sits from it, positive on the "likely" side and negative on the other. A patient far from the line gets a confident answer; one close to it gets a hesitant one. Each time a confirmed diagnosis comes back, she checks it against her line and nudges the line. That is an *online* classifier: it learns from patients one at a time, in the order they arrive, and never goes back over old ones. Before it learns from a patient it must give that patient an answer, so every answer is an honest test on someone it has not yet learned from.
+
+The three rules differ only in how they nudge.
+
+- The *perceptron* moves the line only when it got the patient wrong, always with the same step size, however wrong it was.
+- *Passive-aggressive* (PA) moves the line whenever the patient was wrong or only just right (on the correct side but with a small score), and moves it exactly far enough that this patient would now be clearly right (a set score onto the correct side), however many patients came before. A cap, called C, limits the largest move.
+- *Stochastic gradient descent* (SGD) moves the line after every patient, by a small step: more after a confident wrong answer (a large score on the wrong side), less after a hesitant right one (a score near 0 on the correct side). The step size, written η (eta), sets how far. SGD also turns its score into a *risk*, a chance between 0 and 1.
+
+The size of the nudge is the key choice. A big nudge follows a real change quickly, for example when a new analyser starts reading a marker higher (a *drift*: the link between markers and diagnosis shifting over time). But a big nudge also follows a single wrongly recorded diagnosis, and some of the next patients then get the wrong answer. A small nudge shrugs off one wrong record but needs many patients to catch up with a real change.
+
+*Accuracy* is the share of patients the rule gets right. *Sensitivity* is the share of patients with the condition that it catches; *specificity* is the share without the condition that it clears. A *snapshot* is the line as it stands after a given patient. None of the three rules can bend its line, so, given only the two markers, a condition that shows when exactly one of them is high (an either-or pattern, called *XOR*) defeats all three.
+
+> 📈 *Patient {t:,}*
+
+<sub>P1 · predict · `05_classification/07_online/01_online_linear_classifiers_perceptron_sgd_passive_aggressive.ipynb`</sub>

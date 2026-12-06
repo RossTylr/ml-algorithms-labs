@@ -1130,6 +1130,24 @@ def test_classification_perceptron():
     assert mistakes[-1] == 0 and ((rg.add_intercept(X) @ beta) > 0).astype(int).tolist() == [0, 0, 0, 1]
 
 
+def test_classification_online_fit():
+    X, y = [[1, 0], [0, 1]], [1, 0]
+    p = cl.online_fit(X, y, "perceptron")
+    assert p["path"].tolist() == [[0, 0, 0], [1, 1, 0], [0, 1, -1]] and p["mistake"].tolist() == [True, True]
+    pa = cl.online_fit(X, y, "pa")
+    assert pa["step"] == approx([0.5, 0.75]) and pa["beta"] == approx([-0.25, 0.5, -0.75])
+    assert -(np.array([1, 0, 1]) @ pa["beta"]) == approx(1)                      # patient 2's margin after the step
+    assert cl.online_fit(X, y, "pa", C=0.5)["beta"] == approx([0, 0.5, -0.5])
+    s5 = 1 / (1 + math.exp(-0.5))
+    assert s5 == approx(0.62245933)
+    assert cl.online_fit(X, y, "sgd")["beta"] == approx([0.5 - s5, 0.5, -s5])
+    assert cl.online_fit(X, y, "sgd", schedule="invsqrt")["step"] == approx([0.5, s5 / math.sqrt(2)])
+    AND = [[0, 0], [0, 1], [1, 0], [1, 1]]
+    assert cl.online_fit(AND, [0, 0, 0, 1])["beta"] == approx(cl.perceptron(AND, [0, 0, 0, 1], n_epochs=1)[0])
+    with pytest.raises(ValueError):
+        cl.online_fit(X, y, "adam")
+
+
 def test_classification_svm_kernel():
     u, v = [[1, 2]], [[3, 4]]
     assert cl.svm_kernel(u, v)[0, 0] == approx(11) and cl.svm_kernel(u, v, "poly")[0, 0] == approx(144)

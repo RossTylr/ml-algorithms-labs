@@ -1,5 +1,6 @@
 """shared.methods.classification — logistic regression, nearest neighbours, trees, naive Bayes, the perceptron, the
-support vector machine and linear and quadratic discriminant analysis from scratch (module 05). Labels are 0/1;
+support vector machine, linear and quadratic discriminant analysis and nearest (shrunken) centroids from scratch
+(module 05). Labels are 0/1;
 coefficient vectors put the intercept first."""
 from __future__ import annotations
 
@@ -13,7 +14,8 @@ __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logi
            "tree_rules",
            "gaussian_nb_fit", "gaussian_nb_predict_proba", "word_counts", "multinomial_nb_fit", "bernoulli_nb_fit",
            "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron", "online_fit", "svm_kernel", "svm_fit", "svm_decision",
-           "lda_fit", "qda_fit", "da_log_joint", "da_predict_proba"]
+           "lda_fit", "qda_fit", "da_log_joint", "da_predict_proba", "centroid_fit", "centroid_scores",
+           "centroid_predict_proba", "centroid_rates"]
 
 
 def _X(X) -> np.ndarray:
@@ -1094,3 +1096,108 @@ def da_predict_proba(model: dict, X) -> np.ndarray:
     L = L - L.max(1, keepdims=True)
     p = np.exp(L)
     return p / p.sum(1, keepdims=True)
+
+
+# ── nearest (shrunken) centroids (05.08.01) ─────────────────────────────────────────────────────────────────────────
+def centroid_fit(X, y, shrink: float = 0.0, s0: float | None = 0.0) -> dict:
+    """Nearest (shrunken) centroids: each diagnosis's average panel (its centroid), with every marker's gap from the
+    overall average pulled towards 0 by `shrink` (Tibshirani, Hastie, Narasimhan and Chu 2002).
+
+    🗣️ Plain: average the past patients with the disease, and separately those without, marker by marker: two
+    "typical patients". Shrinkage then asks, marker by marker, whether the gap between a group's average and everyone's
+    average is bigger than chance would give; a gap smaller than the threshold is set to nothing, and a bigger one is
+    cut down by the threshold. A marker whose gaps all vanish no longer counts.
+    💻 Developer: x̄_kj class means, x̄_j overall mean; s_j² = Σ_k Σ_{i∈k}(x_ij − x̄_kj)²/(n − K), the pooled
+    within-class variance; m_k = √(1/n_k − 1/n); t_kj = (x̄_kj − x̄_j)/(m_k(s_j + s0)); t'_kj = sign(t_kj)·max(|t_kj| −
+    shrink, 0); centroid c_kj = x̄_j + m_k(s_j + s0)t'_kj. s0=None uses the median s_j (Tibshirani's default). Returns
+    {"classes", "n", "priors", "overall", "s", "s0", "m", "t", "t_shrunk", "centroids", "active"} (active: any t'_kj ≠ 0
+    for marker j). shrink = 0 gives the plain class means. O(n·d) time, O(K·d) memory.
+    🔬 Technical: t_kj is a t-like statistic for centroid k against the overall centroid on marker j; soft thresholding
+    at Δ is the lasso's solution for an orthogonal design, so a marker leaves once Δ ≥ max_k |t_kj|. With Δ = 0 and
+    s0 = 0 the scoring rule (centroid_scores) is diagonal linear discriminant analysis: the Gaussian Bayes rule when the
+    markers are independent within each class with a shared variance, and not otherwise.
+
+    Hand-derived: X = [0, 2, 4, 6, 8], y = [0, 0, 0, 1, 1] → means 2 and 7, overall 4; pooled variance (8 + 2)/(5 − 2)
+    = 10/3; m = √(2/15), √(3/10), so m_k·s = 2/3 and 1; t = −3, +3. shrink = 1 → t' = −2, +2 → centroids 4 − 4/3 =
+    2.6666667 and 6; shrink = 3 → both 4, marker inactive.
+    """
+    X, classes, n, means, scatter = _da_groups(X, y)
+    N, K = len(X), len(classes)
+    overall = X.mean(0)
+    s = np.sqrt(np.diag(scatter.sum(0)) / (N - K))
+    s0 = float(np.median(s)) if s0 is None else float(s0)
+    if np.any(s + s0 <= 0):
+        raise ValueError("a marker has zero within-class spread and s0 = 0: its standardised gap is undefined")
+    m = np.sqrt(1 / n - 1 / N)
+    t = (means - overall) / (m[:, None] * (s + s0))
+    ts = np.sign(t) * np.maximum(np.abs(t) - shrink, 0.0)
+    return {"classes": classes, "n": n, "priors": n / N, "overall": overall, "s": s, "s0": s0, "m": m, "t": t,
+            "t_shrunk": ts, "centroids": overall + m[:, None] * (s + s0) * ts, "active": np.any(ts != 0, axis=0)}
+
+
+def centroid_scores(model: dict, X, prior: bool = True) -> np.ndarray:
+    """Each patient's squared standardised distance to each centroid, less twice the log of the class's share.
+
+    🗣️ Plain: how far the patient's panel sits from each typical patient, marker by marker in units of that marker's
+    usual spread, squared and added up. The nearer typical patient wins. Counting how common each diagnosis is
+    (prior=True) handicaps the rarer one, so a patient must sit clearly nearer to it to be called.
+    💻 Developer: Z = (x − c_k)/(s + s0) per class; out[:, k] = Σ_j Z²_kj − 2·log π_k (the log term only if prior).
+    Returns n × K; the call is argmin over k. O(n·K·d) time and memory.
+    🔬 Technical: D²_k(x) − 2 log π_k (Tibshirani et al. 2002, eq. 3). Under x | k ~ N(c_k, diag((s + s0)²)) this is
+    −2 log[π_k N(x; c_k, ·)] up to a constant shared by every class, so argmin is the Bayes rule for that model.
+
+    Hand-derived: centroid_fit([0, 2, 4, 6], [0, 0, 1, 1]) (pooled variance 2) at x = 4 → D² = 9/2 = 4.5 and 1/2 =
+    0.5; with prior (π = ½ each) 4.5 + 2 ln 2 = 5.88629436 and 1.88629436.
+    """
+    X = _X(X)
+    Z = (X[:, None, :] - model["centroids"][None]) / (model["s"] + model["s0"])
+    out = (Z ** 2).sum(2)
+    return out - 2 * np.log(model["priors"]) if prior else out
+
+
+def centroid_predict_proba(model: dict, X, prior: bool = True) -> np.ndarray:
+    """Class probabilities from the centroid distances.
+
+    🗣️ Plain: turn "how much nearer to one typical patient than the other" into chances that add up to one.
+    💻 Developer: softmax over classes of −½(D²_k − min_l D²_l) + log π_k (the log term only if prior); subtracting
+    each patient's smallest D² first keeps it stable and makes classes with identical centroids tie exactly, so a fit
+    whose markers have all been shrunk away gives every patient the same risk. Returns n × K; O(n·K·d).
+    🔬 Technical: P(k | x) = π_k exp(−½D²_k)/Σ_l π_l exp(−½D²_l); for two classes the log-odds is ½(D²₀ − D²₁) +
+    log(π₁/π₀), linear in x. It is the posterior only when the diagonal Normal model holds; correlated markers are
+    each counted in full, so their evidence is added more than once.
+
+    Hand-derived: centroid_fit([0, 2, 4, 6], [0, 0, 1, 1]) → P(1 | 4) = σ(2) = 0.88079708, as LDA. X = [0, 2, 4, 6,
+    8], y = [0, 0, 0, 1, 1] at x = 5: D² = 2.7 and 1.2 → log-odds 0.75 + ln(2/3) = 0.34453489, P(1) = 0.58529168;
+    prior=False → σ(0.75) = 0.67917870.
+    """
+    D = centroid_scores(model, X, prior=False)
+    L = -0.5 * (D - D.min(1, keepdims=True)) + (np.log(model["priors"]) if prior else 0.0)
+    p = np.exp(L - L.max(1, keepdims=True))
+    return p / p.sum(1, keepdims=True)
+
+
+def centroid_rates(sep, prevalence: float | None = None) -> dict:
+    """Population sensitivity, specificity and AUC of the nearest-centroid rule for two Normal groups whose centres sit
+    `sep` standardised units apart, with or without counting how common the disease is.
+
+    🗣️ Plain: if the typical patient with the disease and the typical patient without it sit `sep` spreads apart, the
+    two groups overlap, and the overlap alone fixes how many patients a nearest-centroid call gets right. Ignoring how
+    common the disease is, it catches as many with the disease as it clears without (sensitivity = specificity).
+    Counting a rare disease's rarity moves the line towards the disease's centre: fewer flagged, more missed.
+    💻 Developer: c = 0 if prevalence is None else ln((1 − π)/π); sensitivity = Φ(sep/2 − c/sep), specificity =
+    Φ(sep/2 + c/sep), auc = Φ(sep/√2). Vectorised over sep; at sep = 0 with c > 0 the rule flags nobody (sensitivity
+    0, specificity 1). Returns {"sensitivity", "specificity", "auc"}; O(len(sep)).
+    🔬 Technical: x | k ~ N(μ_k, D), D diagonal and shared, sep² = (μ₁ − μ₀)ᵀD⁻¹(μ₁ − μ₀). The rule's log-odds without
+    the prior term, u = (μ₁ − μ₀)ᵀD⁻¹(x − (μ₀ + μ₁)/2), is N(+sep²/2, sep²) given disease and N(−sep²/2, sep²) given
+    none; the rule flags u > c. Population parameters only: estimated centroids add error, and correlated markers break
+    D's diagonality (then sep is not the rule's separation).
+
+    Hand-derived: sep = 2, no prevalence → sensitivity = specificity = Φ(1) = 0.84134475, auc = Φ(√2) = 0.92135040.
+    sep = 2, prevalence 0.2 → c = ln 4, c/sep = ln 2: sensitivity Φ(1 − ln 2) = 0.62052230, specificity Φ(1 + ln 2) =
+    0.95478627. sep = 0, prevalence 0.2 → 0 and 1.
+    """
+    from scipy.special import ndtr
+    sep = np.asarray(sep, float)
+    c = 0.0 if prevalence is None else float(np.log((1 - prevalence) / prevalence))
+    shift = np.where(sep > 0, c / np.where(sep > 0, sep, 1.0), np.inf if c > 0 else -np.inf if c < 0 else 0.0)
+    return {"sensitivity": ndtr(sep / 2 - shift), "specificity": ndtr(sep / 2 + shift), "auc": ndtr(sep / np.sqrt(2))}

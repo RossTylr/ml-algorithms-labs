@@ -1209,6 +1209,50 @@ def test_classification_da_predict_proba():
     assert cl.da_predict_proba(cl.qda_fit([0, 2, 3, 5, 7], [0, 0, 1, 1, 1]), [3])[0, 1] == approx(0.63619602)
 
 
+CENT_X, CENT_Y = [0, 2, 4, 6, 8], [0, 0, 0, 1, 1]
+
+
+def test_classification_centroid_fit():
+    m = cl.centroid_fit(CENT_X, CENT_Y)
+    assert m["centroids"][:, 0] == approx([2, 7]) and m["overall"] == approx([4]) and m["s"] ** 2 == approx([10 / 3])
+    assert m["t"][:, 0] == approx([-3, 3]) and m["active"].tolist() == [True]
+    m1 = cl.centroid_fit(CENT_X, CENT_Y, shrink=1)
+    assert m1["t_shrunk"][:, 0] == approx([-2, 2]) and m1["centroids"][:, 0] == approx([2.66666667, 6])
+    m3 = cl.centroid_fit(CENT_X, CENT_Y, shrink=3)
+    assert m3["centroids"][:, 0] == approx([4, 4]) and m3["active"].tolist() == [False]
+    two = cl.centroid_fit([[0, 0], [2, 1], [4, 0], [6, 1]], [0, 0, 1, 1])            # marker 2: equal means
+    assert two["active"].tolist() == [True, False]
+    assert cl.centroid_fit(CENT_X, CENT_Y, s0=None)["s0"] == approx(np.sqrt(10 / 3))  # median of one s_j
+    with pytest.raises(ValueError):
+        cl.centroid_fit([[0, 1], [2, 1], [4, 1], [6, 1]], [0, 0, 1, 1])                # marker 2 has no spread
+
+
+def test_classification_centroid_scores():
+    m = cl.centroid_fit([0, 2, 4, 6], [0, 0, 1, 1])
+    assert cl.centroid_scores(m, [4], prior=False)[0] == approx([4.5, 0.5])
+    assert cl.centroid_scores(m, [4])[0] == approx([5.88629436, 1.88629436])
+
+
+def test_classification_centroid_predict_proba():
+    assert cl.centroid_predict_proba(cl.centroid_fit([0, 2, 4, 6], [0, 0, 1, 1]), [4])[0, 1] == approx(0.88079708)
+    m = cl.centroid_fit(CENT_X, CENT_Y)
+    assert cl.centroid_predict_proba(m, [5])[0, 1] == approx(0.58529168)
+    assert cl.centroid_predict_proba(m, [5], prior=False)[0, 1] == approx(0.67917870)
+    flat = cl.centroid_fit([[0, 1], [2, 9], [4, 0], [6, 7], [8, 3]], CENT_Y, shrink=50)  # every marker shrunk away
+    assert np.unique(cl.centroid_predict_proba(flat, np.random.default_rng(0).normal(0, 9, (500, 2)))[:, 1]).tolist() == approx([0.4])
+    lda = cl.lda_fit(CENT_X, CENT_Y)                                                    # one marker: diagonal = full LDA
+    assert cl.centroid_predict_proba(m, [1, 5, 9])[:, 1] == approx(cl.da_predict_proba(lda, [1, 5, 9])[:, 1])
+
+
+def test_classification_centroid_rates():
+    r = cl.centroid_rates(2.0)
+    assert (r["sensitivity"], r["specificity"], r["auc"]) == approx((0.84134475, 0.84134475, 0.92135040))
+    r = cl.centroid_rates([2.0, 0.0], prevalence=0.2)
+    assert r["sensitivity"] == approx([0.62052230, 0]) and r["specificity"] == approx([0.95478627, 1])
+    r0 = cl.centroid_rates(0.0)
+    assert (float(r0["sensitivity"]), float(r0["auc"])) == approx((0.5, 0.5))
+
+
 # ── ensembles ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_ensembles_bootstrap_sample():
     idx = en.bootstrap_sample(10_000)

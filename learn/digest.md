@@ -2,6 +2,14 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 05.08.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision. Round 1's U1 is open: the "without bm_12, log loss chooses Δ = 1.0 instead of 10.0" support for Experiment 1 rests on one 10-fold split, and the all-13 log-loss path is flat from Δ = 6 to 12. The builder also hardened `centroid_predict_proba` against a rounding artefact: with every marker shrunk away it gave AUC 0.6449 instead of 0.5. A test now covers this.
+
+Round 1:
+PASS — no findings.
+U1: RASHOMON — Unknown — Where it breaks says that cross-validated log loss choosing Δ = 1.0 without bm_12 (against 10.0 with all 13) "supports" Experiment 1's reading, but each choice comes from a single 10-fold split. The saved all-13 log-loss path is flat from Δ = 6 to 12 (0.2789 to 0.2775). Deciding this would need the log-loss path without bm_12, or repeated splits, to show the 1.0 versus 10.0 contrast is stable.
+
 ## 05.07.01
 
 BUILT — PASS G1–G16, skeptic PASS (attempt 2). No findings stand. Round 1's F1–F2 were revised. F1: the 🗣️ paragraph now defines a score as signed distance from the line before using confidence language. F2: cell 9's left-panel title now reports only the order-0 rules it draws (frozen 18.00, online 3.00–7.60). Round 1's U1 was also settled in cell 2, which was in scope: Zinkevich's bound needs a projection and bounded ‖a‖, which `online_fit` lacks, so here it is a guide, not a guarantee. Round 2's U1 is open: cell 12's near-window test uses chance < 0.5 only, while cell 13's definition also includes redrawn records; at most one window differs. Round 2's U2 is open: is the perceptron's step really "big", given that its answers do not depend on lr?

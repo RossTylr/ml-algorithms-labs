@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 50 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 51 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -511,3 +511,15 @@ The size of the nudge is the key choice. A big nudge follows a real change quick
 > 📈 *Patient {t:,}*
 
 <sub>P1 · predict · `05_classification/07_online/01_online_linear_classifiers_perceptron_sgd_passive_aggressive.ipynb`</sub>
+
+### Centroid Classification
+
+Picture a ward sister who keeps two "typical patients" in her head: the average blood results of every past patient who turned out to have the disease, and the average of every past patient who did not. Each average is a *centroid*, the centre of its group. When a new patient's results arrive she asks, marker by marker, how far they sit from each typical patient. Markers are measured on different scales, so each gap is counted in units of that marker's usual spread within a group (its *standard deviation*, SD: roughly how far a patient sits from their own group's average). The gaps are squared and added into one *distance*, and the nearer typical patient wins. That is the whole rule.
+
+Two additions. The disease is uncommon, so she can also count how common it is (its *prevalence*): a patient must then sit clearly nearer the disease centroid before she calls it, and the distances turn into a *risk*, a chance between 0 and 1. And *shrinkage*: by chance a marker's two averages differ a little even when it carries no signal, so every marker's gap is pulled towards zero by a fixed amount, the threshold. A gap smaller than the threshold vanishes, and that marker stops counting.
+
+How well the rule can do is set by *overlap*: how far apart the two centroids sit compared with the spread of patients around them. Far apart, few patients sit in between; close together, many do, and no rule calls all of them right. The rule's blind spot: it adds markers up as if each brought separate news, so a marker that repeats another is counted twice.
+
+> 📈 *Counting prevalence:\nsensitivity {Q_.sens.iloc[0]:.2f} up to separation {Q_.sep[Q_.sens == 0].max():.2f}, {Q_.sens.iloc[-1]:.2f} at {Q_.sep.iloc[-1]:.2f}*
+
+<sub>P1 · predict · `05_classification/08_nearest_centroid/01_centroid_classification.ipynb`</sub>

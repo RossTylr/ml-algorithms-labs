@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 47 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 48 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -471,3 +471,17 @@ Keep asking and every leaf ends up pure. The tree has then learned its past pati
 > 📈 *Grown to purity: Brier {E1.past[DF]:.4f} on its own past patients, {E1.later[DF]:.4f} on later ones, {*
 
 <sub>P1 · predict · `05_classification/04_decision_trees/01_decision_trees_splitting_pruning_gain_ratio.ipynb`</sub>
+
+### Support Vector Machines — Margin, Dual & Kernels
+
+Plot each patient as a dot by their two marker values, one colour per diagnosis, and imagine laying a road between the two groups. A *support vector machine* (SVM) lays the widest road it can. The road's centre line is the *boundary*: a patient on one side is called diagnosis 1, on the other diagnosis 0. The road itself, kerb to kerb, is the *margin*, called the corridor here. Only the patients standing on a kerb, on the road or across the centre line set the road's direction; they are the *support vectors*. Take away any other patient and the road keeps its direction, and its place too, unless no patient stands exactly on a kerb: then the road's place is a midpoint between limits that other patients help set, and it can shift.
+
+Real groups overlap, so a road with no one on it may not exist. The *soft margin* lets patients onto the road at a price, *C*: a fine for every step a patient stands short of their own kerb. Raising C never widens the road and never adds to the patients' total shortfall; lowering C does the reverse, and usually lets more patients on. Each support vector's say in where the road goes is a weight, *α* (alpha), which can never exceed C. Finding these weights, rather than the road itself, is called solving the *dual*.
+
+A straight road cannot separate a ring of patients from the patients round it. A *kernel* is the rule the SVM uses to say how alike two patients are. The *linear* kernel keeps the road straight. The *polynomial* kernel of degree 2 judges likeness as if each patient also had made-up measurements (each marker squared, and the two multiplied), so the road can bend into circles, ellipses and crossing curves. The *RBF* (radial basis function) kernel judges likeness by distance alone, 1 for identical patients and falling towards 0 as they move apart, so the road can bend round clusters of almost any shape; *gamma* sets how fast that likeness falls.
+
+An SVM's *score* for a patient says which side of the road they are on and how far, with the kerbs at −1 and +1. It is not a probability, and the same score can mean very different chances. *Accuracy* is the share of later patients put on the right side. *Sensitivity* is the share with the condition who are flagged; *specificity*, the share without it who are cleared. *AUC* is the chance that a patient with the condition scores higher than one without (0.5 is a coin toss). *Cross-validation* (CV) picks C from past patients alone: fit on four fifths, score the fifth, rotate.
+
+> 📈 *{sh}, {k}: later accuracy {acc:.3f} (generator {best:.3f});\n{len(m[*
+
+<sub>P1 · predict · `05_classification/05_svm/01_support_vector_machines_margin_dual_kernels.ipynb`</sub>

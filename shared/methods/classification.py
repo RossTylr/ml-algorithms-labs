@@ -1,5 +1,5 @@
-"""shared.methods.classification — logistic regression, nearest neighbours, trees, naive Bayes and the perceptron
-from scratch (module 05). Labels are 0/1; coefficient vectors put the intercept first."""
+"""shared.methods.classification — logistic regression, nearest neighbours, trees, naive Bayes, the perceptron and the
+support vector machine from scratch (module 05). Labels are 0/1; coefficient vectors put the intercept first."""
 from __future__ import annotations
 
 import re
@@ -11,7 +11,7 @@ __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logi
            "gini", "best_split", "split_scores", "tree_fit", "tree_apply", "tree_predict_proba", "ccp_path", "tree_prune",
            "tree_rules",
            "gaussian_nb_fit", "gaussian_nb_predict_proba", "word_counts", "multinomial_nb_fit", "bernoulli_nb_fit",
-           "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron"]
+           "complement_nb_fit", "nb_log_joint", "nb_predict_proba", "perceptron", "svm_kernel", "svm_fit", "svm_decision"]
 
 
 def _X(X) -> np.ndarray:
@@ -774,3 +774,156 @@ def perceptron(X, y, n_epochs: int = 100, lr: float = 1.0) -> tuple[np.ndarray, 
         if m == 0:
             break
     return beta, mistakes
+
+
+# ── support vector machines ─────────────────────────────────────────────────────────────────────────────────────────
+_SVM_TAU = 1e-12  # LIBSVM's floor for a non-positive curvature in the two-patient step
+
+
+def svm_kernel(A, B, kind: str = "linear", degree: int = 2, gamma: float = 1.0, coef0: float = 1.0) -> np.ndarray:
+    """The kernel matrix: how alike each patient in A is to each patient in B, by the rule an SVM compares them with.
+
+    🗣️ Plain: an SVM never looks at a patient alone, only at how alike two patients are. The linear kernel multiplies
+    their measurements and adds up (the dot product). The polynomial kernel takes that, adds 1 and squares it, which
+    gives exactly the dot product of six made-up measurements built from the two real ones (each one, each squared, and
+    their product); so a straight line among the made-up measurements is a curve among the real ones. The RBF (radial
+    basis function) kernel is 1 for identical patients and falls towards 0 as they move apart; gamma sets how fast.
+    💻 Developer: linear A·Bᵀ; poly (A·Bᵀ + coef0)^degree; rbf exp(−gamma·‖a − b‖²) with ‖a − b‖² = ‖a‖² + ‖b‖² − 2a·b
+    clipped at 0. Returns n_A × n_B. O(n_A·n_B·d) time, O(n_A·n_B) memory.
+    🔬 Technical: K(u, v) = u·v; (u·v + c)^d (Cortes and Vapnik 1995, eq. 37); exp(−γ‖u − v‖²). Each satisfies Mercer's
+    condition, so K(u, v) = φ(u)·φ(v) for some feature map φ: for d = 2, c = 1 in two dimensions
+    φ(u) = (1, √2u₁, √2u₂, u₁², u₂², √2u₁u₂); for the rbf, φ has infinitely many coordinates.
+
+    Hand-derived: u = [1, 2], v = [3, 4]: linear 11; poly (11 + 1)² = 144, and φ(u)·φ(v) = 1 + 6 + 16 + 9 + 64 + 48 =
+    144; rbf with γ = 0.5: ‖u − v‖² = 8, so e⁻⁴ = 0.018316.
+    """
+    A, B = _X(A), _X(B)
+    G = A @ B.T
+    if kind == "linear":
+        return G
+    if kind == "poly":
+        return (G + coef0) ** degree
+    if kind == "rbf":
+        d2 = (A ** 2).sum(1)[:, None] + (B ** 2).sum(1)[None, :] - 2 * G
+        return np.exp(-gamma * np.maximum(d2, 0.0))
+    raise ValueError("kind must be 'linear', 'poly' or 'rbf'")
+
+
+def _svm_step(a, G, Q, QD, s, Cv, i, j) -> None:
+    """LIBSVM's exact two-variable update of α_i, α_j (Solver::Solve), clipped to the box; updates a and G in place."""
+    ai, aj = a[i], a[j]
+    if s[i] != s[j]:
+        quad = QD[i] + QD[j] + 2 * Q[i, j]
+        delta, diff = (-G[i] - G[j]) / (quad if quad > 0 else _SVM_TAU), a[i] - a[j]
+        a[i] += delta
+        a[j] += delta
+        if diff > 0 and a[j] < 0:
+            a[j], a[i] = 0.0, diff
+        elif diff <= 0 and a[i] < 0:
+            a[i], a[j] = 0.0, -diff
+        if diff > Cv[i] - Cv[j]:
+            if a[i] > Cv[i]:
+                a[i], a[j] = Cv[i], Cv[i] - diff
+        elif a[j] > Cv[j]:
+            a[j], a[i] = Cv[j], Cv[j] + diff
+    else:
+        quad = QD[i] + QD[j] - 2 * Q[i, j]
+        delta, tot = (G[i] - G[j]) / (quad if quad > 0 else _SVM_TAU), a[i] + a[j]
+        a[i] -= delta
+        a[j] += delta
+        if tot > Cv[i]:
+            if a[i] > Cv[i]:
+                a[i], a[j] = Cv[i], tot - Cv[i]
+        elif a[j] < 0:
+            a[j], a[i] = 0.0, tot
+        if tot > Cv[j]:
+            if a[j] > Cv[j]:
+                a[j], a[i] = Cv[j], tot - Cv[j]
+        elif a[i] < 0:
+            a[i], a[j] = 0.0, tot
+    G += Q[i] * (a[i] - ai) + Q[j] * (a[j] - aj)
+
+
+def svm_fit(X, y, C=1.0, kernel: str = "linear", degree: int = 2, gamma: float = 1.0, coef0: float = 1.0,
+            tol: float = 1e-3, max_iter: int = 1_000_000) -> dict:
+    """The soft-margin support vector machine, fitted by solving its dual with sequential minimal optimisation (SMO).
+
+    🗣️ Plain: draw the boundary between two diagnoses that leaves the widest empty corridor (the margin) either side
+    of it. Only the patients on the corridor's edge, inside it or on the wrong side (the support vectors) set its
+    direction: removing any other patient keeps the direction, and the place too unless no support vector sits exactly
+    on the edge (then b is a midpoint that other patients help bound, and it can shift). C is the price of each unit
+    by which a patient falls short of the corridor's edge: a large C buys a narrow corridor with few patients inside; a small C a wide
+    corridor with many inside, each support vector's say (α) capped at C.
+    💻 Developer: labels 0/1 → s = ±1; K = svm_kernel(X, X); Q = ssᵀ∘K; α = 0, G = −1 (the dual's gradient). Repeat:
+    i = the patient whose α can still move and whose −sᵢGᵢ is largest; j = the partner that gives the largest
+    second-order fall in the dual (Fan, Chen and Lin 2005, as in LIBSVM); solve the two-variable problem exactly, clip
+    to [0, Cᵢ], update G with two rows of Q. Stop when the largest violation m − M < tol. b is the mean over free
+    support vectors (0 < α < C), else the midpoint of the feasible interval. C may be one number or one per patient
+    (class weights). Returns dict(alpha, b, sv, coef = αₛᵥ·sₛᵥ, X_sv, s, C, kernel settings, w (linear kernel only),
+    norm_w, dual, n_iter, converged). O(n²) memory for K, O(n) per iteration; no shrinking or caching.
+    🔬 Technical: primal min_{w,b,ξ} ½‖w‖² + Σ Cᵢξᵢ s.t. sᵢ(w·φ(xᵢ) + b) ≥ 1 − ξᵢ, ξᵢ ≥ 0 (Cortes and Vapnik 1995,
+    eq. 24 with σ = 1 and F(u) = u). Dual max_α Σαᵢ − ½ΣΣαᵢαⱼsᵢsⱼK(xᵢ, xⱼ) s.t. Σαᵢsᵢ = 0, 0 ≤ αᵢ ≤ Cᵢ;
+    w = Σαᵢsᵢφ(xᵢ). KKT: αᵢ = 0 ⇒ sᵢf(xᵢ) ≥ 1; 0 < αᵢ < Cᵢ ⇒ sᵢf(xᵢ) = 1; αᵢ = Cᵢ ⇒ sᵢf(xᵢ) ≤ 1. A convex QP; SMO
+    with second-order working-set selection converges to a tol-approximate optimum (Chen, Fan and Lin 2006). The margin
+    width is 2/‖w‖, ‖w‖² = ΣΣαᵢαⱼsᵢsⱼKᵢⱼ; at the optimum the dual equals the primal.
+
+    Hand-derived: hard margin (C = 1000) on X = [0,0], [1,0], [0,1], [−1,−1], [0,−1] (y = 0) and [2,2], [3,2], [2,3],
+    [3,3], [4,1] (y = 1): support vectors [1,0], [0,1], [2,2] with α = 2/9, 2/9, 4/9; w = (2/3, 2/3), b = −5/3,
+    margin 2/‖w‖ = 3/√2 = 2.1213, dual = ½‖w‖² = 4/9. Soft margin x = [−1, 1], y = [0, 1], C = 0.1: α = [0.1, 0.1]
+    (both capped), w = 0.2, b = 0, primal = dual = 0.18. XOR [0,0], [0,1], [1,0], [1,1] (y = 0, 1, 1, 0), poly degree
+    2, C = 100: α = 10/3, 8/3, 8/3, 2 and b = −1.
+    """
+    X = _X(X)
+    s = np.where(np.asarray(y) > 0, 1.0, -1.0)
+    n = len(s)
+    Cv = np.broadcast_to(np.asarray(C, float), (n,)).astype(float)
+    K = svm_kernel(X, X, kernel, degree, gamma, coef0)
+    Q = s[:, None] * s[None, :] * K
+    QD = np.diag(Q).copy()
+    a, G = np.zeros(n), -np.ones(n)
+    it, converged = 0, False
+    while it < max_iter:
+        up = ((s > 0) & (a < Cv)) | ((s < 0) & (a > 0))
+        low = ((s < 0) & (a < Cv)) | ((s > 0) & (a > 0))
+        v = -s * G
+        vu = np.where(up, v, -np.inf)
+        i = int(vu.argmax())
+        if vu[i] - np.where(low, v, np.inf).min() < tol:
+            converged = True
+            break
+        quad = QD[i] + QD - 2 * s[i] * s * Q[i]
+        obj = np.where(low & (v < vu[i]), -((vu[i] - v) ** 2) / np.where(quad > 0, quad, _SVM_TAU), np.inf)
+        _svm_step(a, G, Q, QD, s, Cv, i, int(obj.argmin()))
+        it += 1
+    yG = s * G
+    free = (a > 0) & (a < Cv)
+    if free.any():
+        rho = yG[free].mean()
+    else:
+        ub_m = ((a >= Cv) & (s < 0)) | ((a <= 0) & (s > 0))
+        lb_m = ((a >= Cv) & (s > 0)) | ((a <= 0) & (s < 0))
+        rho = (np.min(yG[ub_m], initial=np.inf) + np.max(yG[lb_m], initial=-np.inf)) / 2
+    sv = np.flatnonzero(a > 0)
+    coef = a[sv] * s[sv]
+    norm_w = float(np.sqrt(max(coef @ K[np.ix_(sv, sv)] @ coef, 0.0)))
+    return {"alpha": a, "b": float(-rho), "sv": sv, "coef": coef, "X_sv": X[sv], "s": s, "C": Cv, "kernel": kernel,
+            "degree": degree, "gamma": gamma, "coef0": coef0, "w": coef @ X[sv] if kernel == "linear" else None,
+            "norm_w": norm_w, "dual": float(a.sum() - 0.5 * norm_w ** 2), "n_iter": it, "converged": converged}
+
+
+def svm_decision(model: dict, X) -> np.ndarray:
+    """An SVM's score for each patient: positive means diagnosis 1, and ±1 are the edges of the margin.
+
+    🗣️ Plain: a new patient's score is a vote by the support vectors alone, each counted by its say (α) and by how
+    alike it is to the new patient (the kernel), plus a fixed offset (b). The sign gives the diagnosis. The size says
+    how far the patient sits from the boundary, in units where the corridor's edges are at −1 and +1. It is not a
+    probability.
+    💻 Developer: f = svm_kernel(X, X_sv) @ coef + b, coef = αₛᵥ·sₛᵥ; O(n·n_sv·d) time and memory.
+    🔬 Technical: f(x) = Σ_{i∈SV} αᵢsᵢK(xᵢ, x) + b; the distance from the boundary in feature space is f(x)/‖w‖. The
+    score orders patients but carries no calibration: Platt (1999) fits a sigmoid to it for that.
+
+    Hand-derived: the hard-margin model in svm_fit's example (w = (2/3, 2/3), b = −5/3): f([1, 1]) = −1/3, f([2, 2]) =
+    1, f([0, 0]) = −5/3.
+    """
+    K = svm_kernel(X, model["X_sv"], model["kernel"], model["degree"], model["gamma"], model["coef0"])
+    return K @ model["coef"] + model["b"]

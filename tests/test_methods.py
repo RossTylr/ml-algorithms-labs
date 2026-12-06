@@ -1130,6 +1130,35 @@ def test_classification_perceptron():
     assert mistakes[-1] == 0 and ((rg.add_intercept(X) @ beta) > 0).astype(int).tolist() == [0, 0, 0, 1]
 
 
+def test_classification_svm_kernel():
+    u, v = [[1, 2]], [[3, 4]]
+    assert cl.svm_kernel(u, v)[0, 0] == approx(11) and cl.svm_kernel(u, v, "poly")[0, 0] == approx(144)
+    phi = lambda a: np.array([1, math.sqrt(2) * a[0], math.sqrt(2) * a[1], a[0] ** 2, a[1] ** 2, math.sqrt(2) * a[0] * a[1]])
+    assert phi(u[0]) @ phi(v[0]) == approx(144)
+    assert cl.svm_kernel(u, v, "rbf", gamma=0.5)[0, 0] == approx(math.exp(-4))
+
+
+SVM_HARD_X = [[0, 0], [1, 0], [0, 1], [-1, -1], [0, -1], [2, 2], [3, 2], [2, 3], [3, 3], [4, 1]]
+SVM_HARD_Y = [0] * 5 + [1] * 5
+
+
+def test_classification_svm_fit():
+    m = cl.svm_fit(SVM_HARD_X, SVM_HARD_Y, C=1000, tol=1e-10)
+    assert m["converged"] and m["sv"].tolist() == [1, 2, 5]
+    assert m["alpha"][[1, 2, 5]] == approx([2 / 9, 2 / 9, 4 / 9], abs=1e-8) and m["w"] == approx([2 / 3, 2 / 3], abs=1e-8)
+    assert m["b"] == approx(-5 / 3, abs=1e-8) and 2 / m["norm_w"] == approx(3 / math.sqrt(2)) and m["dual"] == approx(4 / 9)
+    m = cl.svm_fit([-1, 1], [0, 1], C=0.1, tol=1e-10)                  # soft margin: both α capped at C
+    assert m["alpha"] == approx([0.1, 0.1]) and m["w"] == approx([0.2]) and m["b"] == approx(0, abs=1e-12)
+    assert m["dual"] == approx(0.5 * 0.2 ** 2 + 0.1 * (0.8 + 0.8))       # primal = dual = 0.18
+    m = cl.svm_fit([[0, 0], [0, 1], [1, 0], [1, 1]], [0, 1, 1, 0], C=100, kernel="poly", tol=1e-10)
+    assert m["alpha"] == approx([10 / 3, 8 / 3, 8 / 3, 2], abs=1e-8) and m["b"] == approx(-1, abs=1e-8)
+
+
+def test_classification_svm_decision():
+    m = cl.svm_fit(SVM_HARD_X, SVM_HARD_Y, C=1000, tol=1e-10)
+    assert cl.svm_decision(m, [[1, 1], [2, 2], [0, 0]]) == approx([-1 / 3, 1, -5 / 3], abs=1e-8)
+
+
 # ── ensembles ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_ensembles_bootstrap_sample():
     idx = en.bootstrap_sample(10_000)

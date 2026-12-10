@@ -1,6 +1,7 @@
 """shared.methods.ensembles — bootstrap, regression trees, bagging, random forests (with out-of-bag estimates, strength
 and correlation, and impurity and permutation importance), extremely randomised trees, voting, stumps, AdaBoost (on
-stumps, or on small weighted trees with a record of the patient weights) and gradient boosting from scratch (module 06).
+stumps, or on small weighted trees with a record of the patient weights) and gradient boosting (on stumps, or on small
+regression trees with shrinkage, a held-out loss path and early stopping) from scratch (module 06).
 Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees and weighted trees use
 the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
 from __future__ import annotations
@@ -16,7 +17,8 @@ __all__ = ["bootstrap_sample", "regression_tree_fit", "regression_tree_predict",
            "adaboost", "adaboost_predict", "gradient_boost", "gradient_boost_predict", "forest_tree_fit", "forest_fit",
            "forest_votes", "forest_predict_proba", "oob_mask", "forest_oob_proba", "strength_correlation",
            "mdi_importance", "permutation_importance", "forest_oob_permutation", "extra_tree_fit", "extra_trees_fit",
-           "weighted_tree_fit", "adaboost_fit", "adaboost_score"]
+           "weighted_tree_fit", "adaboost_fit", "adaboost_score", "gradient_boosting_fit",
+           "gradient_boosting_predict", "gradient_boosting_path"]
 
 
 def _X(X) -> np.ndarray:
@@ -898,3 +900,115 @@ def adaboost_score(model: dict, X, rounds=None, proba: bool = False) -> np.ndarr
         out += [F.copy()] * (len(want) - k)
         F = np.asarray(out)
     return 1 / (1 + np.exp(-2 * F)) if proba else F
+
+
+def gradient_boosting_fit(X, y, n_rounds: int = 100, lr: float = 0.1, max_depth: int = 1, min_leaf: int = 1,
+                          X_val=None, y_val=None, patience: int | None = None) -> dict:
+    """Gradient boosting for squared error with small regression trees: each round a tree is fitted to the residuals of
+    the model so far, shrunk by the learning rate and added; given patients set aside, it can stop early.
+
+    🗣️ Plain: start every patient at the average. Then, round after round, work out what the current guess gets wrong
+    for each past patient (the residual: what happened minus what was guessed), grow a small flowchart of yes/no
+    questions that predicts those misses from the admission items, and add a fraction of its answer (the learning
+    rate) to every patient's guess. Each round corrects part of what is still wrong. With some past patients set aside
+    (a validation set), their error is checked after every round; once it has gone a set number of rounds (the
+    patience) without a new low, growth stops and the model is read at its best round (early stopping).
+    💻 Developer: F = mean(y); for m = 1..M: r = y − F; tree = regression_tree_fit(X, r, max_depth, min_leaf);
+    F += lr·tree(X); with X_val, also F_val += lr·tree(X_val), record its mean squared error, and break after
+    `patience` rounds with no new minimum. Returns {"f0", "lr", "trees", "train_loss", "val_loss", "best_round",
+    "rounds"}: losses are mean squared errors after rounds 0..M (round 0 is the mean alone); best_round is the round of
+    the lowest val_loss (the earliest on ties), or M with no validation set; rounds is the number of trees grown.
+    O(M·d·n log n) for trees of fixed depth; memory O(M·nodes + n).
+    🔬 Technical: Friedman (2001); ESL §10.10, Algorithm 10.3. Gradient descent in function space on
+    L(F) = Σᵢ ½(yᵢ − F(xᵢ))²: the negative gradient at the data, −∂L/∂F(xᵢ) = yᵢ − F(xᵢ), is the residual; the tree is
+    its least-squares fit among trees of the given depth, and for squared error the tree's leaf means are already the
+    line-search step in each leaf (Friedman's γ_jm). Shrinkage, F_m = F_{m−1} + ν·h_m with 0 < ν ≤ 1, takes shorter
+    steps along the same directions; the number of rounds M is then the regulariser, chosen on held-out loss (early
+    stopping; ESL §10.12.1).
+
+    Hand-derived: x = [1, 2, 3, 4], y = [1, 1, 3, 5], stumps, lr 0.5, two rounds. F₀ = 2.5 and the residuals are
+    [−1.5, −1.5, 0.5, 2.5]; the stump cuts at 2.5 (leaves −1.5 and 1.5), so F₁ = [1.75, 1.75, 3.25, 3.25]; the
+    residuals [−0.75, −0.75, −0.25, 1.75] are cut at 3.5 (leaves −7/12 and 1.75), so F₂ = [1.4583, 1.4583, 2.9583,
+    4.125]. Mean squared error 2.75, 1.0625, 0.296875. With one patient set aside at x = 4, y = 3, the held-out error
+    is 0.25, 0.0625, 1.265625: best round 1, and with patience 1 the fit stops after growing 2 trees.
+    """
+    X, y = _X(X), np.asarray(y, float)
+    f0 = float(y.mean())
+    F = np.full(len(y), f0)
+    out = {"f0": f0, "lr": float(lr), "trees": [], "train_loss": [float(np.mean((y - F) ** 2))], "val_loss": []}
+    val = X_val is not None
+    if val:
+        Xv, yv = _X(X_val), np.asarray(y_val, float)
+        Fv = np.full(len(yv), f0)
+        out["val_loss"].append(float(np.mean((yv - Fv) ** 2)))
+    best, wait = 0, 0
+    for m in range(1, n_rounds + 1):
+        t = regression_tree_fit(X, y - F, max_depth, min_leaf)
+        F = F + lr * regression_tree_predict(t, X)
+        out["trees"].append(t)
+        out["train_loss"].append(float(np.mean((y - F) ** 2)))
+        if val:
+            Fv = Fv + lr * regression_tree_predict(t, Xv)
+            out["val_loss"].append(float(np.mean((yv - Fv) ** 2)))
+            if out["val_loss"][-1] < out["val_loss"][best]:
+                best, wait = m, 0
+            else:
+                wait += 1
+            if patience is not None and wait >= patience:
+                break
+    out["rounds"] = len(out["trees"])
+    out["best_round"] = best if val else out["rounds"]
+    out["train_loss"], out["val_loss"] = np.asarray(out["train_loss"]), np.asarray(out["val_loss"])
+    return out
+
+
+def gradient_boosting_predict(model: dict, X, rounds=None) -> np.ndarray:
+    """A boosted model's predictions after all its rounds, or after each round count listed.
+
+    🗣️ Plain: the average every patient started from, plus the shrunken correction of every round so far.
+    💻 Developer: F = f0 + Σ_{m ≤ M} lr·tree_m(X), a running sum; with rounds (any order, 0 allowed, counts beyond the
+    model's length read the full model) returns a (len(rounds), n) array in the order given; without, a length-n
+    array. O(M·n·depth); memory O(len(rounds)·n).
+    🔬 Technical: F_M(x) = F₀ + ν Σ_{m ≤ M} h_m(x), nested in M, so one pass gives every round count.
+
+    Hand-derived: the model from gradient_boosting_fit's example predicts 2.5, 3.25 and 4.125 at x = 4 after rounds 0,
+    1 and 2, and [1.4583, 1.4583, 2.9583, 4.125] on its own x after both.
+    """
+    X = _X(X)
+    want = None if rounds is None else [int(r) for r in rounds]
+    stop = len(model["trees"]) if want is None else min(max(want), len(model["trees"]))
+    F, snap = np.full(len(X), model["f0"]), {}
+    if want is not None and 0 in want:
+        snap[0] = F.copy()
+    for m, t in enumerate(model["trees"][:stop], start=1):
+        F = F + model["lr"] * regression_tree_predict(t, X)
+        if want is not None and m in want:
+            snap[m] = F.copy()
+    if want is None:
+        return F
+    return np.array([snap.get(min(r, stop), F) for r in want])
+
+
+def gradient_boosting_path(model: dict, X, targets) -> np.ndarray:
+    """Mean squared error of a boosted model after every round, 0 to M, against one or more target vectors.
+
+    🗣️ Plain: score the model on a set of patients after each round, to see where adding rounds stops helping.
+    💻 Developer: one running sum F over the trees; after each round, mean((t − F)²) for every target t (for example the
+    stays that happened and the generator's own mean). targets: one length-n vector or a (k, n) array; returns
+    (k, M + 1), or (M + 1,) for one vector. Stores no (M, n) array. O(M·n·(depth + k)); memory O(k·n).
+    🔬 Technical: the path m ↦ (1/n) Σᵢ (tᵢ − F_m(xᵢ))². Against new outcomes it estimates expected prediction error;
+    against the true regression function it is the excess error (squared bias plus variance at the data, given the
+    fitted model), whose minimum over m is the best stopping point that model allows.
+
+    Hand-derived: the model from gradient_boosting_fit's example, scored on its own x and y, gives 2.75, 1.0625,
+    0.296875, its train_loss; scored at x = 4 against 3, 0.25, 0.0625, 1.265625.
+    """
+    X = _X(X)
+    T = np.atleast_2d(np.asarray(targets, float))
+    F = np.full(len(X), model["f0"])
+    out = [((T - F) ** 2).mean(1)]
+    for t in model["trees"]:
+        F = F + model["lr"] * regression_tree_predict(t, X)
+        out.append(((T - F) ** 2).mean(1))
+    out = np.asarray(out).T
+    return out[0] if np.ndim(targets) == 1 else out

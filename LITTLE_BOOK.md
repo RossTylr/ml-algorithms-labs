@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 56 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 57 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -579,3 +579,15 @@ Four scores judge the result on later patients. The *Brier score* is the average
 > 📈 *After 400 rounds the {ODDS.sum()} patients against the odds ({ODDS.mean():.4f} of 2,000) hold {W[-1][ODDS].sum():.2f} of the weight*
 
 <sub>P1 · predict · `06_ensembles/04_adaboost/01_adaptive_boosting.ipynb`</sub>
+
+### Gradient Boosting — Function-Space Descent & Early Stopping
+
+A ward wants each patient's likely stay on the day they arrive. Gradient boosting builds that estimate the way a team titrates a drug: a little at a time, checking after each change. It starts by giving every patient the ward's average stay. Then it looks at the *residuals*: each past patient's actual stay minus their current estimate, positive for those it guessed too short and negative for those it guessed too long. It finds the single yes/no question about the admission ("severity above 4.05?") that best separates the too-short from the too-long. This one-question rule is called a *stump*. It then shifts every patient's estimate by a fraction of the average residual on their side of the question, so too-short guesses go up and too-long ones come down. That fraction is the *learning rate*: at 1 the estimate takes the whole average residual, at 0.1 a tenth of it. One question and one move make one *round*, and the next round asks a fresh question about what is still wrong. Each round lowers the error on the past patients a little. Each move is a step downhill on the total error, taken directly in the patients' estimates (in *function space*, the space of all possible estimates), rather than in the numbers of a formula. That is where the method gets its name.
+
+There is a catch. Past patients' stays also contain chance: some patients stayed long for reasons no admission item records. After enough rounds the questions start chasing that chance, and the estimates for new patients get worse even while those for past patients keep improving. *Early stopping* guards against this. Set some past patients aside (*held out*), for example 200 of 1,000, fit the model on the rest, and after every round check how wrong it is about the held-out patients. Once that check has gone a set number of rounds (the *patience*, here 50) without reaching a new low, stop, and keep the model as it was at the low. A smaller learning rate takes more rounds to reach its best; once the rate is small, halving it roughly doubles them.
+
+The stays are worked on a *log scale*, on which doubling a stay is always the same step, so that one very long stay cannot dominate. Converted back, the estimate is a *typical stay*: the stay that half of similar patients exceed. The ward refers a patient when their typical stay is 7 days or more.
+
+> 📈 *Lowest {LOW[1.0][1]:.4f} at rate 1; {LOW[0.3][1]:.4f} to {LOW[0.03][1]:.4f} at rates 0.3 to 0.03*
+
+<sub>P2 · decide · `06_ensembles/05_gradient_boosting/01_gradient_boosting_function_space_descent_early_stopping.ipynb`</sub>

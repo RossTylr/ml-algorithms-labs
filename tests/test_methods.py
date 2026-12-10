@@ -1547,6 +1547,34 @@ def test_ensembles_adaboost_score():
     assert en.adaboost_score(m, [4], proba=True) == approx([15 / 16])
 
 
+
+def test_ensembles_gradient_boosting_fit():
+    m = en.gradient_boosting_fit([1, 2, 3, 4], [1, 1, 3, 5], n_rounds=2, lr=0.5)
+    assert m["f0"] == 2.5 and m["train_loss"] == approx([2.75, 1.0625, 0.296875])
+    assert [t["threshold"][0] for t in m["trees"]] == [2.5, 3.5] and m["trees"][1]["value"][1:] == approx([-7 / 12, 1.75])
+    assert m["best_round"] == 2 and m["rounds"] == 2 and len(m["val_loss"]) == 0
+    v = en.gradient_boosting_fit([1, 2, 3, 4], [1, 1, 3, 5], n_rounds=10, lr=0.5, X_val=[4], y_val=[3], patience=1)
+    assert v["val_loss"] == approx([0.25, 0.0625, 1.265625]) and v["best_round"] == 1 and v["rounds"] == 2
+    rng = np.random.default_rng(0)                                  # lr 1 with a depth-1 tree on one item: residuals fall
+    x = rng.uniform(0, 10, 200)
+    yy = np.sin(x) + rng.normal(0, 0.1, 200)
+    tl = en.gradient_boosting_fit(x, yy, n_rounds=30, lr=1.0)["train_loss"]
+    assert (np.diff(tl) <= 1e-12).all()
+
+
+def test_ensembles_gradient_boosting_predict():
+    m = en.gradient_boosting_fit([1, 2, 3, 4], [1, 1, 3, 5], n_rounds=2, lr=0.5)
+    assert en.gradient_boosting_predict(m, [4], rounds=[0, 1, 2])[:, 0] == approx([2.5, 3.25, 4.125])
+    assert en.gradient_boosting_predict(m, [1, 2, 3, 4]) == approx([1.75 - 7 / 24, 1.75 - 7 / 24, 3.25 - 7 / 24, 4.125])
+    assert en.gradient_boosting_predict(m, [4], rounds=[2, 0, 9])[:, 0] == approx([4.125, 2.5, 4.125])
+
+
+def test_ensembles_gradient_boosting_path():
+    m = en.gradient_boosting_fit([1, 2, 3, 4], [1, 1, 3, 5], n_rounds=2, lr=0.5)
+    assert en.gradient_boosting_path(m, [1, 2, 3, 4], [1, 1, 3, 5]) == approx(m["train_loss"])
+    assert en.gradient_boosting_path(m, [4], [3]) == approx([0.25, 0.0625, 1.265625])
+    assert en.gradient_boosting_path(m, [1, 2, 3, 4], [[1, 1, 3, 5], [1, 1, 3, 5]]).shape == (2, 3)
+
 # ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_evaluation_confusion():
     assert ev.confusion([0, 0, 1, 1], [0, 1, 1, 0]) == (1, 1, 1, 1)

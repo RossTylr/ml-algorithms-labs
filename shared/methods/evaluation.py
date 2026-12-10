@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 
-__all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "mcc",
+__all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "auc_midrank", "mcc",
            "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision", "calibration_bins"]
 
 
@@ -119,6 +119,26 @@ def auc_rank(y_true, score) -> float:
     y, s = np.asarray(y_true).astype(bool), np.asarray(score, float)
     pos, neg = s[y][:, None], s[~y][None, :]
     return float(((pos > neg) + 0.5 * (pos == neg)).mean())
+
+
+def auc_midrank(y_true, score) -> float:
+    """AUC from ranks: the same number as auc_rank, in O(n log n) time and O(n) memory, for tens of thousands of patients.
+
+    🗣️ Plain: line every patient up by score; the AUC is how far up the line the ill patients sit on average, scaled so
+    that 0.5 is guessing and 1 is every ill patient above every well one.
+    💻 Developer: midranks of the scores (ties share the average of their ranks), via argsort and np.unique; AUC =
+    (sum of the ill patients' ranks − n₊(n₊ + 1)/2) / (n₊n₋). O(n log n).
+    🔬 Technical: the Mann–Whitney U statistic U = R₊ − n₊(n₊ + 1)/2 with midranks for ties, U/(n₊n₋) = P(S⁺ > S⁻) +
+    ½P(S⁺ = S⁻), identical to auc_rank.
+
+    Hand-derived: y = [0, 0, 1, 1], score = [0.1, 0.4, 0.35, 0.8]: ranks [1, 3, 2, 4]; the ill hold 2 + 4 = 6;
+    (6 − 3)/4 = 0.75. With score = [0, 1, 1, 1] the three tied share rank 3: (3 + 3 − 3)/4 = 0.75.
+    """
+    y, s = np.asarray(y_true).astype(bool), np.asarray(score, float)
+    _, inv, counts = np.unique(s, return_inverse=True, return_counts=True)
+    mid = np.cumsum(counts) - (counts - 1) / 2                           # midrank of each distinct score
+    n1, n0 = int(y.sum()), int((~y).sum())
+    return float((mid[inv][y].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
 
 
 def mcc(tn: int, fp: int, fn: int, tp: int) -> float:

@@ -1,5 +1,6 @@
-"""shared.methods.ensembles — bootstrap, regression trees, bagging, voting, stumps, AdaBoost and gradient boosting from
-scratch (module 06). Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees use
+"""shared.methods.ensembles — bootstrap, regression trees, bagging, random forests (with out-of-bag estimates, strength
+and correlation, and impurity and permutation importance), voting, stumps, AdaBoost and gradient boosting from scratch
+(module 06). Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees use
 the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
 from __future__ import annotations
 
@@ -11,7 +12,9 @@ from .classification import tree_apply
 
 __all__ = ["bootstrap_sample", "regression_tree_fit", "regression_tree_predict", "bagging_fit", "bagging_predict",
            "oob_predict", "majority_vote", "soft_vote", "fit_stump", "stump_predict", "adaboost_step",
-           "adaboost", "adaboost_predict", "gradient_boost", "gradient_boost_predict"]
+           "adaboost", "adaboost_predict", "gradient_boost", "gradient_boost_predict", "forest_tree_fit", "forest_fit",
+           "forest_votes", "forest_predict_proba", "oob_mask", "forest_oob_proba", "strength_correlation",
+           "mdi_importance", "permutation_importance", "forest_oob_permutation"]
 
 
 def _X(X) -> np.ndarray:
@@ -346,3 +349,299 @@ def gradient_boost_predict(model, X) -> np.ndarray:
     f0, stumps = model
     X = _X(X)
     return f0 + sum((lr * stump_predict(st, X) for lr, st in stumps), np.zeros(len(X)))
+
+
+def _gini_split_cols(X, y, min_leaf: int) -> tuple[int, float, float]:
+    """(column, threshold, weighted Gini) of the best binary split of one node over the columns of X, all columns in one
+    vectorised pass; column −1 if no split is allowed. Ties go to the earlier column, then the lower threshold."""
+    m, c = len(y), int(y.sum())
+    o = np.argsort(X, axis=0, kind="stable")
+    xs = np.take_along_axis(X, o, 0)
+    cl = np.cumsum(y[o], axis=0)[:-1]                                   # cases on the left at each cut, per column
+    nl = np.arange(1, m)[:, None]
+    nr = m - nl
+    ok = (xs[1:] > xs[:-1]) & (nl >= min_leaf) & (nr >= min_leaf)
+    if not ok.any():
+        return -1, float("nan"), float("inf")
+    g = np.where(ok, 2 * (cl * (1 - cl / nl) + (c - cl) * (1 - (c - cl) / nr)) / m, np.inf).T.ravel()
+    b = int(np.argmin(g))
+    j, k = divmod(b, m - 1)
+    return j, float((xs[k, j] + xs[k + 1, j]) / 2), float(g[b])
+
+
+def forest_tree_fit(X, y, max_features: int | None = None, min_leaf: int = 1, max_depth: int | None = None,
+                    seed: int = 42) -> dict:
+    """One random-forest tree: a classification tree (CART, Gini) that may look at only a random few items at each split.
+
+    🗣️ Plain: grow a yes/no flowchart as an ordinary decision tree does, with one change: before each question, draw a
+    few items at random (say 3 of the 15) and pick the best question about those items only. The best item overall is
+    often not on offer, so trees grown this way differ from one another more than ordinary trees do.
+    💻 Developer: depth-first with a stack. At each node, the items not constant in the node are shuffled and the first
+    max_features of them are scored together (_gini_split_cols: argsort per column, running case counts, weighted
+    Gini at every midpoint; ties to the lowest item, then the lowest cut, as classification.tree_fit); the best
+    (item, cut) splits the node even when it lowers Gini by nothing, as sklearn does,
+    so the tree grows until its leaves are pure, smaller than 2·min_leaf, or at max_depth. Returns the flat layout of
+    classification.tree_fit (feature −1 at a leaf, threshold, left, right, n, n1, depth, impurity), so
+    classification.tree_apply walks it, plus "drawn", the items offered at each node. O(F·n log n) per level for
+    F = max_features; memory O(nodes).
+    🔬 Technical: node t splits on argmin over j ∈ J_t and s of (n_L G(L) + n_R G(R))/n_t, J_t a uniform draw of
+    min(F, |V_t|) items without replacement from the items V_t that vary in t, G the Gini impurity (Breiman 2001
+    "Forest-RI"; ESL Algorithm 15.1). F = d gives the ordinary CART tree; F = 1 picks the item at random and only the
+    cut is chosen.
+
+    Hand-derived: X = [[1, 0], [2, 1], [3, 0], [4, 1]], y = [0, 0, 1, 1], max_features = 2: item 0 cut at 2.5 leaves
+    Gini 0, item 1 leaves 0.5, so the root splits item 0 at 2.5 into pure leaves: feature [0, −1, −1], n [4, 2, 2],
+    n1 [2, 0, 2], impurity [0.5, 0, 0], drawn at the root {0, 1}.
+    """
+    X, y = _X(X), np.asarray(y).astype(np.int64)
+    d = X.shape[1]
+    F = d if max_features is None else max(1, min(int(max_features), d))
+    rng = np.random.default_rng(seed)
+    cols = {k: [] for k in ("feature", "threshold", "left", "right", "n", "n1", "depth", "impurity")}
+    drawn = []
+    stack = [(np.arange(len(y)), 0, -1, "left")]
+    while stack:
+        idx, dep, parent, side = stack.pop()
+        node, nt, ct = len(cols["n"]), len(idx), int(y[idx].sum())
+        if parent >= 0:
+            cols[side][parent] = node
+        for k, v in zip(cols, (-1, float("nan"), -1, -1, nt, ct, dep, 2 * (ct / nt) * (1 - ct / nt))):
+            cols[k].append(v)
+        drawn.append(())
+        if (max_depth is not None and dep >= max_depth) or ct in (0, nt) or nt < 2 * min_leaf:
+            continue
+        Xn = X[idx]
+        vary = np.flatnonzero(Xn.max(0) > Xn.min(0))
+        if not len(vary):
+            continue
+        J = np.sort(rng.permutation(vary)[:F])                          # ties go to the lowest item, as in tree_fit
+        drawn[node] = tuple(int(j) for j in J)
+        k, t, _ = _gini_split_cols(Xn[:, J], y[idx], min_leaf)
+        if k < 0:
+            continue
+        j = int(J[k])
+        cols["feature"][node], cols["threshold"][node] = j, t
+        m = Xn[:, j] <= t
+        stack += [(idx[~m], dep + 1, node, "right"), (idx[m], dep + 1, node, "left")]
+    out = {k: np.asarray(v, float if k in ("threshold", "impurity") else np.int64) for k, v in cols.items()}
+    out["drawn"] = drawn
+    return out
+
+
+def forest_fit(X, y, n_trees: int = 100, max_features: int | None = None, min_leaf: int = 1,
+               max_depth: int | None = None, seed: int = 42, idx=None) -> dict:
+    """A random forest of classification trees: bagging plus a random few items offered at each split.
+
+    🗣️ Plain: make many new cohorts by drawing past patients with replacement (some twice, about a third not at all),
+    and grow one random-item tree (forest_tree_fit) on each. Each tree is a weak, quirky judge; because each saw a
+    different cohort and different items, their quirks differ, and the forest's answer is their average.
+    💻 Developer: idx = default_rng(seed).integers(0, n, (n_trees, n)) unless given; tree b uses the b-th row and its
+    own feature-draw seed from default_rng([seed, 1]), so the first k trees of a forest are the k-tree forest with the
+    same seed, and forests with different max_features share their resamples. Returns {"trees", "idx", "n",
+    "max_features"}. O(n_trees) tree fits; memory O(n_trees·(nodes + n)); the loop parallelises.
+    🔬 Technical: h(x, Θ_b), Θ_b = (bootstrap draw, item draws) i.i.d. (Breiman 2001, Definition 1.1); the forest's
+    risk is p̂(x) = (1/B) Σ_b n₁(t_b(x))/n(t_b(x)), which with pure leaves is the share of trees voting 1. As B → ∞ the
+    forest converges almost surely (Breiman's Theorem 1.2), so more trees do not overfit.
+
+    Hand-derived: X = [[1, 0], [2, 1], [3, 0], [4, 1]], y = [0, 0, 1, 1], idx = [[0, 1, 2, 3], [0, 1, 1, 2]],
+    max_features = 2: tree 1 splits item 0 at 2.5 (pure leaves); tree 2's resample has y = [0, 0, 0, 1] and item 0 cut
+    at 2.5 leaves Gini 0 (item 1 leaves 0.25), so it splits there too, into leaves of n 3 (n1 0) and n 1 (n1 1).
+    """
+    X, y = _X(X), np.asarray(y).astype(np.int64)
+    n = len(y)
+    idx = np.random.default_rng(seed).integers(0, n, (n_trees, n)) if idx is None else np.asarray(idx, np.int64)
+    seeds = np.random.default_rng([seed, 1]).integers(0, 2 ** 31 - 1, len(idx))
+    trees = [forest_tree_fit(X[i], y[i], max_features, min_leaf, max_depth, seed=int(s)) for i, s in zip(idx, seeds)]
+    return {"trees": trees, "idx": idx, "n": n, "max_features": max_features}
+
+
+def forest_votes(model: dict, X, soft: bool = False, n_trees: int | None = None) -> np.ndarray:
+    """Every tree's answer for every patient: its vote (0 or 1), or the share with the outcome in the patient's leaf.
+
+    🗣️ Plain: ask each tree separately. A tree's vote is 1 if most past patients in the patient's final group had the
+    outcome; its share is how many of them did.
+    💻 Developer: (B, m) array; row b = n1/n at classification.tree_apply(tree_b, X); with soft = False, 1 where that
+    share exceeds 0.5. O(B·m·depth); memory O(B·m).
+    🔬 Technical: h(x, Θ_b) = 1[n₁(t_b(x)) / n(t_b(x)) > ½]; soft, the leaf frequency itself. With pure leaves
+    (min_leaf 1, grown to purity) the two coincide.
+
+    Hand-derived: the forest from forest_fit's example votes [[0, 1], [0, 1]] for x = [[1.5, 0], [3, 0]]. Cut to
+    max_depth 0 (one leaf each), the trees' shares are 2/4 = 0.5 and 1/4 = 0.25, and their votes are 0 and 0.
+    """
+    X = _X(X)
+    leaves = [(t, tree_apply(t, X)) for t in model["trees"][:n_trees]]
+    out = np.array([t["n1"][leaf] / t["n"][leaf] for t, leaf in leaves])
+    return out if soft else (out > 0.5).astype(np.int64)
+
+
+def forest_predict_proba(model: dict, X, n_trees: int | None = None) -> np.ndarray:
+    """The forest's risk for each patient: the average over trees of the share with the outcome in the patient's leaf.
+
+    🗣️ Plain: average the trees' answers; with trees grown until each final group is all one outcome, this is the share
+    of trees that vote yes.
+    💻 Developer: forest_votes(model, X, soft=True).mean(0), over the first n_trees trees if given (as sklearn's
+    RandomForestClassifier.predict_proba). O(B·m·depth).
+    🔬 Technical: p̂(x) = (1/B) Σ_b n₁(t_b(x))/n(t_b(x)); not a calibrated probability in general.
+
+    Hand-derived: the max_depth 0 forest from forest_votes' example gives (0.5 + 0.25)/2 = 0.375 to everyone.
+    """
+    return forest_votes(model, X, soft=True, n_trees=n_trees).mean(0)
+
+
+def oob_mask(model: dict, n_trees: int | None = None) -> np.ndarray:
+    """Which patients each tree never saw: True where patient i is out of tree b's resample.
+
+    🗣️ Plain: for each tree, tick the past patients left out of its cohort; those are the patients it can be tested on.
+    💻 Developer: (B, n) bool from the in-bag rows model["idx"] (bagging_fit or forest_fit); bincount(row) == 0;
+    O(B·n).
+    🔬 Technical: 1[i ∉ S_b]; P(i ∉ S_b) = (1 − 1/n)ⁿ → e⁻¹ ≈ 0.368.
+
+    Hand-derived: idx = [[0, 1, 2, 3], [0, 1, 1, 2]] gives [[F, F, F, F], [F, F, F, T]]: only patient 3, only tree 2.
+    """
+    return np.array([np.bincount(i, minlength=model["n"]) == 0 for i in model["idx"][:n_trees]])
+
+
+def forest_oob_proba(model: dict, X, n_trees: int | None = None, soft: bool = True) -> dict:
+    """Out-of-bag risk for each past patient: the forest's answer from only the trees that never saw that patient.
+
+    🗣️ Plain: about a third of the trees were grown without a given patient; their average answer is an honest
+    prediction for that patient, as if they were new, with no patients held back and no refitting.
+    💻 Developer: X is the training X in forest_fit's order; V = forest_votes(model, X, soft), M = oob_mask(model);
+    returns {"pred": (V·M).sum(0) / M.sum(0), NaN where M.sum(0) = 0, "n_trees": M.sum(0)}. O(B·n·depth).
+    🔬 Technical: p̂_oob(xᵢ) = Σ_b 1[i ∉ S_b] h_b(xᵢ) / Σ_b 1[i ∉ S_b], about 0.368·B trees per patient (Breiman 2001
+    §3.1): it estimates the error of a forest of about B/e trees, a little worse than the B-tree forest's.
+
+    Hand-derived: the forest from forest_fit's example: only patient 3 is out of bag, only from tree 2, which puts
+    x = [4, 1] in its leaf of n 1 (n1 1): pred [NaN, NaN, NaN, 1], n_trees [0, 0, 0, 1].
+    """
+    V, M = forest_votes(model, X, soft=soft, n_trees=n_trees), oob_mask(model, n_trees)
+    k = M.sum(0)
+    return {"pred": np.where(k > 0, (V * M).sum(0) / np.maximum(k, 1), np.nan), "n_trees": k}
+
+
+def strength_correlation(votes, y, mask=None) -> dict:
+    """Breiman's strength and correlation of a two-class forest's trees, and his bound on its error.
+
+    🗣️ Plain: strength is how far, on average, the trees' vote for the right answer beats the vote for the wrong one
+    (1 if every tree is always right, 0 for a coin toss); correlation is how alike the trees' right-and-wrong patterns
+    are across patients. A forest errs little when its trees are strong and unalike; the bound puts a ceiling on its
+    error from those two numbers alone.
+    💻 Developer: votes (B, n) of 0/1, y (n,) of 0/1, mask (B, n) bool of the (tree, patient) pairs to use (oob_mask
+    for Breiman's out-of-bag estimates; all pairs if None). Q = per-patient share of counted trees voting the true
+    class; margin = 2Q − 1; strength s = mean margin; var = mean margin² − s²; per tree, p = its share right over its
+    counted patients, sd = √(1 − (2p − 1)²); correlation ρ̄ = var / (mean sd)²; returns {"strength", "correlation",
+    "c_s2", "bound", "error", "margin"}; error = share of patients with margin < 0 (the majority vote's error, ties not
+    counted). O(B·n).
+    🔬 Technical: two classes: mr(x, y) = 2P_Θ(h(x, Θ) = y) − 1, s = E mr, PE* = P(mr < 0) ≤ ρ̄(1 − s²)/s² for s > 0
+    (Breiman 2001, Theorem 2.3), with ρ̄ = var(mr)/(E_Θ sd(Θ))² (eq. 7) and sd(Θ)² = 1 − (2p_Θ − 1)² the variance of
+    the raw margin 2·1[h(X, Θ) = Y] − 1; c/s² = ρ̄/s². Appendix II's out-of-bag estimates use only pairs with
+    i ∉ S_b. The bound comes from Chebyshev's inequality and is usually loose.
+
+    Hand-derived: votes [[1, 1, 1, 0], [1, 0, 0, 0], [1, 1, 0, 1]], y = [1, 1, 0, 0]: each tree is right on 3 of 4
+    (sd √0.75); Q = [1, 2/3, 2/3, 2/3], margins [1, 1/3, 1/3, 1/3]; s = 0.5, var = 1/3 − 1/4 = 1/12, ρ̄ = (1/12)/0.75
+    = 1/9, c/s² = 4/9, bound = (1/9)(0.75/0.25) = 1/3, error 0.
+    """
+    V, y = np.asarray(votes, float), np.asarray(y, float)
+    M = np.ones(V.shape, bool) if mask is None else np.asarray(mask, bool)
+    right = (V == y[None, :]) * M
+    use = M.sum(0) > 0
+    Q = right.sum(0)[use] / M.sum(0)[use]
+    mr = 2 * Q - 1
+    s = float(mr.mean())
+    var = float((mr ** 2).mean() - s ** 2)
+    keep = M.sum(1) > 0
+    p = right.sum(1)[keep] / M.sum(1)[keep]
+    sd = np.sqrt(np.clip(1 - (2 * p - 1) ** 2, 0, None))
+    rho = var / float(sd.mean()) ** 2
+    return {"strength": s, "correlation": rho, "c_s2": rho / s ** 2, "bound": rho * (1 - s ** 2) / s ** 2,
+            "error": float((mr < 0).mean()), "margin": mr}
+
+
+def mdi_importance(model: dict, n_features: int) -> np.ndarray:
+    """Mean decrease in impurity (MDI, "Gini importance"): how much each item's splits purified the trees' groups.
+
+    🗣️ Plain: every question a tree asks makes its groups less mixed; credit that improvement to the item the question
+    was about, weighted by how many patients the question sorted, and add it up over all the trees.
+    💻 Developer: per tree, gain_t = n_t·G_t − n_L·G_L − n_R·G_R at every split node, summed by item, divided by the
+    root's n and normalised to sum 1; then averaged over trees and normalised again (sklearn's
+    feature_importances_). Computed from the training (in-bag) patients only; no data needed. O(nodes).
+    🔬 Technical: MDI(j) ∝ (1/B) Σ_b Σ_{t ∈ b: v(t) = j} p(t) ΔG(t), p(t) = n_t/n (Breiman et al. 1984; ESL §15.3.2).
+    It is measured on the data the trees were grown on, so it credits items with many possible cuts for the noise they
+    fitted (Strobl et al. 2007), and an item and its stand-in split the credit between them.
+
+    Hand-derived: the forest from forest_fit's example splits only item 0 (gains 4·0.5 − 0 = 2 and 4·0.375 − 0 = 1.5),
+    so MDI = [1, 0].
+    """
+    out = np.zeros(n_features)
+    for t in model["trees"]:
+        inner = np.flatnonzero(t["feature"] >= 0)
+        if not len(inner):
+            continue
+        L, R, nG = t["left"][inner], t["right"][inner], t["n"] * t["impurity"]
+        g = np.bincount(t["feature"][inner], weights=nG[inner] - nG[L] - nG[R], minlength=n_features) / t["n"][0]
+        out += g / g.sum() if g.sum() > 0 else g
+    return out / out.sum() if out.sum() > 0 else out
+
+
+def permutation_importance(predict, X, y, metric, n_repeats: int = 5, seed: int = 42) -> dict:
+    """Permutation importance: how much a score falls when one item's values are shuffled among the patients.
+
+    🗣️ Plain: scramble one item, say severity, so that each patient gets another patient's value, leave everything else
+    alone, and see how much worse the model does. An item the model relies on costs a lot to scramble; an item it
+    ignores costs nothing.
+    💻 Developer: predict(X) → scores, metric(y, scores) → higher is better (e.g. AUC). base = metric on X; for each
+    column j and each of n_repeats shuffles (default_rng(seed), one shared stream), drop = base − metric on X with
+    column j permuted. Returns {"base", "importance": mean drop per column, "sd": SD over repeats, "drops"
+    (n_repeats, d)}. O(d·n_repeats) predictions. Model-agnostic; X should be patients the model did not see.
+    🔬 Technical: I(j) = S(f; X, y) − E_π S(f; X^{π_j}, y) (Breiman 2001 §10; Fisher, Rudin and Dominici 2019). The
+    shuffle breaks the item's link with the outcome and with the other items alike, so a correlated item is scored at
+    combinations of values no patient has.
+
+    Hand-derived: predict = the first column, y = [0, 1], metric = −mean squared error: base 0; a shuffle of two
+    patients either keeps the order (drop 0) or swaps them (drop 1), so item 0's importance is the share of swaps;
+    an item the prediction ignores scores exactly 0.
+    """
+    X, y = _X(X), np.asarray(y)
+    rng = np.random.default_rng(seed)
+    base = float(metric(y, predict(X)))
+    drops = np.zeros((n_repeats, X.shape[1]))
+    for r in range(n_repeats):
+        for j in range(X.shape[1]):
+            Xp = X.copy()
+            Xp[:, j] = X[rng.permutation(len(X)), j]
+            drops[r, j] = base - float(metric(y, predict(Xp)))
+    return {"base": base, "importance": drops.mean(0), "sd": drops.std(0), "drops": drops}
+
+
+def forest_oob_permutation(model: dict, X, seed: int = 42, soft: bool = True) -> np.ndarray:
+    """Breiman's out-of-bag permutation: each past patient's out-of-bag risk with one item shuffled, item by item.
+
+    🗣️ Plain: for each tree, shuffle one item among the patients that tree never saw, and ask the tree again; average
+    those answers per patient as out-of-bag risk does. Comparing the result with the untouched out-of-bag risk shows
+    how much the forest leans on the item, using past patients only.
+    💻 Developer: X is the training X in forest_fit's order. For each tree b and item j, its out-of-bag rows get item j
+    permuted among themselves (default_rng(seed)), are sent down tree b, and their answers accumulate; returns a (d, n)
+    array, row j the out-of-bag risk with item j shuffled (NaN where a patient is in every resample). Score each row
+    against y with any metric and subtract from the unshuffled forest_oob_proba's score. O(B·d·n·depth).
+    🔬 Technical: Breiman (2001) §10: per tree, the out-of-bag values of x_j are permuted and the out-of-bag data run
+    down that tree; the plurality of out-of-bag votes with x_j noised is compared with the truth. A shuffle within one
+    tree's out-of-bag patients keeps the item's marginal distribution there and breaks its link with y and with the
+    other items.
+
+    Hand-derived: in the forest from forest_fit's example only patient 3 is out of bag, in tree 2 alone; a shuffle of
+    one patient changes nothing, so both rows equal forest_oob_proba: [NaN, NaN, NaN, 1].
+    """
+    X = _X(X)
+    rng = np.random.default_rng(seed)
+    d, n = X.shape[1], model["n"]
+    acc, cnt = np.zeros((d, n)), np.zeros(n)
+    for t, i in zip(model["trees"], model["idx"]):
+        out = np.flatnonzero(np.bincount(i, minlength=n) == 0)
+        cnt[out] += 1
+        for j in range(d):
+            Xp = X[out].copy()
+            Xp[:, j] = Xp[rng.permutation(len(out)), j]
+            leaf = tree_apply(t, Xp)
+            share = t["n1"][leaf] / t["n"][leaf]
+            acc[j, out] += share if soft else (share > 0.5)
+    return np.where(cnt > 0, acc / np.maximum(cnt, 1), np.nan)

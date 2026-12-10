@@ -1403,6 +1403,94 @@ def test_ensembles_gradient_boost_predict():
     assert en.gradient_boost_predict((1.0, []), [5]).tolist() == [1.0]
 
 
+_FX, _FY = [[1, 0], [2, 1], [3, 0], [4, 1]], [0, 0, 1, 1]
+
+
+def _forest(**kw):
+    return en.forest_fit(_FX, _FY, idx=[[0, 1, 2, 3], [0, 1, 1, 2]], max_features=2, **kw)
+
+
+def test_ensembles_forest_tree_fit():
+    t = en.forest_tree_fit(_FX, _FY, max_features=2)
+    assert t["feature"].tolist() == [0, -1, -1] and t["threshold"][0] == approx(2.5) and t["n"].tolist() == [4, 2, 2]
+    assert t["n1"].tolist() == [2, 0, 2] and t["impurity"] == approx([0.5, 0, 0]) and set(t["drawn"][0]) == {0, 1}
+    t1 = en.forest_tree_fit(_FX, _FY, max_features=1, seed=3)                    # one item offered per node
+    assert all(len(dr) <= 1 for dr in t1["drawn"]) and (cl.tree_predict_proba(t1, _FX) == np.array(_FY)).all()
+    rng = np.random.default_rng(0)                                               # all items offered = classification.tree_fit
+    X, Xt = rng.normal(size=(400, 5)), rng.normal(size=(500, 5))
+    y = (X[:, 0] + X[:, 1] ** 2 + rng.normal(size=400) > 1).astype(int)
+    for leaf in (1, 5):
+        assert cl.tree_predict_proba(en.forest_tree_fit(X, y, min_leaf=leaf), Xt) == approx(cl.tree_predict_proba(cl.tree_fit(X, y, min_leaf=leaf), Xt))
+    sk = pytest.importorskip("sklearn.tree")                                     # and sklearn's CART where no two items tie
+    t = en.forest_tree_fit(X, y, min_leaf=20)
+    ref = sk.DecisionTreeClassifier(min_samples_leaf=20, random_state=0).fit(X, y)
+    assert cl.tree_predict_proba(t, Xt) == approx(ref.predict_proba(Xt)[:, 1])
+    assert en.mdi_importance({"trees": [t]}, 5) == approx(ref.feature_importances_)
+
+
+def test_ensembles_forest_fit():
+    m = _forest()
+    a, b = m["trees"]
+    assert a["feature"].tolist() == [0, -1, -1] and b["feature"].tolist() == [0, -1, -1] and b["threshold"][0] == approx(2.5)
+    assert b["n"].tolist() == [4, 3, 1] and b["n1"].tolist() == [1, 0, 1] and m["n"] == 4
+    rng = np.random.default_rng(1)
+    X, y = rng.normal(size=(60, 4)), rng.integers(0, 2, 60)
+    big, small = en.forest_fit(X, y, n_trees=5, max_features=2, seed=9), en.forest_fit(X, y, n_trees=3, max_features=2, seed=9)
+    assert (big["idx"][:3] == small["idx"]).all() and all((u["feature"] == v["feature"]).all() for u, v in zip(big["trees"], small["trees"]))
+    assert (en.forest_fit(X, y, n_trees=3, max_features=4, seed=9)["idx"] == small["idx"]).all()    # shared resamples across F
+
+
+def test_ensembles_forest_votes():
+    m = _forest()
+    assert en.forest_votes(m, [[1.5, 0], [3, 0]]).tolist() == [[0, 1], [0, 1]]
+    m0 = _forest(max_depth=0)
+    assert en.forest_votes(m0, [[1, 0]], soft=True)[:, 0] == approx([0.5, 0.25]) and en.forest_votes(m0, [[1, 0]])[:, 0].tolist() == [0, 0]
+
+
+def test_ensembles_forest_predict_proba():
+    assert en.forest_predict_proba(_forest(max_depth=0), [[1, 0], [9, 9]]) == approx([0.375, 0.375])
+    assert en.forest_predict_proba(_forest(max_depth=0), [[1, 0]], n_trees=1) == approx([0.5])
+
+
+def test_ensembles_oob_mask():
+    assert en.oob_mask(_forest()).tolist() == [[False] * 4, [False, False, False, True]]
+
+
+def test_ensembles_forest_oob_proba():
+    o = en.forest_oob_proba(_forest(), _FX)
+    assert o["n_trees"].tolist() == [0, 0, 0, 1] and o["pred"][3] == approx(1) and np.isnan(o["pred"][:3]).all()
+
+
+def test_ensembles_strength_correlation():
+    r = en.strength_correlation([[1, 1, 1, 0], [1, 0, 0, 0], [1, 1, 0, 1]], [1, 1, 0, 0])
+    assert r["strength"] == approx(0.5) and r["correlation"] == approx(1 / 9) and r["c_s2"] == approx(4 / 9)
+    assert r["bound"] == approx(1 / 3) and r["error"] == 0 and r["margin"] == approx([1, 1 / 3, 1 / 3, 1 / 3])
+    M = np.ones((3, 4), bool); M[2, 0] = False                                   # tree 3 not counted for patient 0
+    q = en.strength_correlation([[1, 1, 1, 0], [1, 0, 0, 0], [1, 1, 0, 1]], [1, 1, 0, 0], M)
+    sd = np.array([math.sqrt(0.75), math.sqrt(0.75), math.sqrt(1 - (2 * 2 / 3 - 1) ** 2)])
+    assert q["strength"] == approx(0.5) and q["correlation"] == approx((1 / 3 - 1 / 4) / sd.mean() ** 2)
+
+
+def test_ensembles_mdi_importance():
+    assert en.mdi_importance(_forest(), 2) == approx([1, 0])
+
+
+def test_ensembles_permutation_importance():
+    first = lambda X: X[:, 0]
+    neg_mse = lambda y, p: -np.mean((y - p) ** 2)
+    r = en.permutation_importance(first, [[0, 5], [1, 7]], [0, 1], neg_mse, n_repeats=40, seed=3)
+    rng = np.random.default_rng(3)
+    swaps = [(rng.permutation(2)[0] == 1, rng.permutation(2))[0] for _ in range(40)]
+    assert r["base"] == 0 and r["importance"][1] == 0 and r["drops"][:, 0].tolist() == [float(s) for s in swaps]
+
+
+def test_ensembles_forest_oob_permutation():
+    P = en.forest_oob_permutation(_forest(), _FX)
+    assert P.shape == (2, 4) and (P[:, 3] == 1).all() and np.isnan(P[:, :3]).all()
+    m0 = _forest(max_depth=0)                                                    # a tree with no questions ignores every item
+    assert en.forest_oob_permutation(m0, _FX)[:, 3] == approx(en.forest_oob_proba(m0, _FX)["pred"][3])
+
+
 # ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_evaluation_confusion():
     assert ev.confusion([0, 0, 1, 1], [0, 1, 1, 0]) == (1, 1, 1, 1)
@@ -1434,6 +1522,14 @@ def test_evaluation_auc_trapezoid():
 
 def test_evaluation_auc_rank():
     assert ev.auc_rank([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8]) == approx(0.75)
+
+
+def test_evaluation_auc_midrank():
+    assert ev.auc_midrank([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8]) == approx(0.75)
+    assert ev.auc_midrank([0, 0, 1, 1], [0, 1, 1, 1]) == approx(0.75) == ev.auc_rank([0, 0, 1, 1], [0, 1, 1, 1])
+    rng = np.random.default_rng(0)
+    y, s = rng.integers(0, 2, 500), rng.integers(0, 20, 500)                    # heavy ties
+    assert ev.auc_midrank(y, s) == approx(ev.auc_rank(y, s))
 
 
 def test_evaluation_mcc():

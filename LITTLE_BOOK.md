@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 53 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 54 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -547,3 +547,11 @@ The trees work on the *logarithm* of the stay, a scale on which 2 to 4 days is t
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `06_ensembles/01_bagging/01_bootstrap_aggregating.ipynb`</sub>
+
+### Random Forest — Feature Subsampling, OOB & Tuning
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `06_ensembles/02_random_forest/01_random_forest_feature_subsampling_oob_tuning.ipynb`</sub>

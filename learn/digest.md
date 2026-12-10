@@ -2,6 +2,14 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 06.03.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision. Round 1 reran the failure cell's high-risk band with extra trees grown on the forest's resamples (0.3501 against 0.3506), so the shortfall is not caused by the forest counting repeated rows in its leaves. Round 1's U1 is open: the top band's low risks may come from groups that stop early when no random cut leaves 20 patients on each side, not from cuts landing in the wrong place. The builder added `extra_tree_fit` and `extra_trees_fit` to `shared/methods/ensembles.py`. Geurts et al. (2006) is not in the library, and the 🔬 paragraph's account of it was written from memory.
+
+Round 1:
+PASS — no findings.
+U1: TECHNICAL register — Unknown — cell 15 and the plain explainer blame extra trees' low risks in the top band (0.3506 against the forest's 0.4345; 0.4324 when all 15 items are offered) on random cuts landing in the wrong place. Another cause fits the same numbers: a group becomes a leaf when every random cut leaves fewer than 20 patients on one side. In my 30-tree check on sample 0 this stopped 0.156 of large enough, still-mixed groups for extra trees with 4 items offered, 0.044 with 15 offered, and 0.027 for the forest. Deciding it needs the notebook to count the groups stopped for lack of an allowed cut, for each number of items offered.
+
 ## 06.02.01
 
 BUILT — 3 reviewer findings standing (attempt 2). Round 2's F1–F3 stand in the notebook's review cell. Round 1's F1–F3 were revised. F1: the 0.25 cut is now derived from costs that charge only for unneeded follow-ups. F2: the refit now also drops three generator items (age −0.0138 AUC, prior admissions −0.0096, deprivation −0.0037), and the text now reads permutation's 3rd place for stay as how one forest uses the item. F3: refits at 8,000 and 16,000 admissions narrowed the gap to logistic regression (18.0 → 11.7 → 10.8 per 1,000) but did not close it. Round 2's F1 is the W2 word count (1,760 > 1,500), which the revision itself raised. F2: AUC and the clinician's index are left undefined for a plain reader. F3: the advice to refit item by item reports only the items whose verdict held; by cost, GP code and deprivation flip from sample to sample. The session restarted mid-build: a first builder wrote the forest methods, auc_midrank and the Breiman brief, then died before it touched the notebook. A second builder built the notebook on that work. The first builder's tokens are not counted.

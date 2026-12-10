@@ -1258,7 +1258,7 @@ def test_classification_sigmoid_normal_mean():
     assert cl.sigmoid_normal_mean(0, [0.1, 9, 159]) == approx([0.5, 0.5, 0.5])
     assert cl.sigmoid_normal_mean(LN3, 0) == approx(0.75)
     assert cl.sigmoid_normal_mean([0.40105814, -0.40105814], 0.80631473) == approx([0.58468155, 0.41531845])
-    from scipy.integrate import quad                                                   # a wide bell, against quadrature
+    from scipy.integrate import quad  # a wide bell, against quadrature
     ex = quad(lambda f: cl.sigmoid(f) * np.exp(-(f - 5) ** 2 / 318) / np.sqrt(318 * np.pi), -200, 200, points=[0], limit=800)[0]
     assert cl.sigmoid_normal_mean(5, 159) == approx(ex, abs=1e-10)
 
@@ -1489,6 +1489,33 @@ def test_ensembles_forest_oob_permutation():
     assert P.shape == (2, 4) and (P[:, 3] == 1).all() and np.isnan(P[:, :3]).all()
     m0 = _forest(max_depth=0)                                                    # a tree with no questions ignores every item
     assert en.forest_oob_permutation(m0, _FX)[:, 3] == approx(en.forest_oob_proba(m0, _FX)["pred"][3])
+
+
+def test_ensembles_extra_tree_fit():
+    for s in range(20):                                                          # one split on [0, 1]: the cut is the seed's uniform draw
+        t = en.extra_tree_fit([[0], [1]], [0, 1], max_depth=1, seed=s)
+        rng = np.random.default_rng(s); rng.permutation([0])
+        assert t["feature"].tolist() == [0, -1, -1] and t["threshold"][0] == approx(rng.random()) and 0 <= t["threshold"][0] < 1
+    t = en.extra_tree_fit([[1, 7], [2, 7], [3, 7], [4, 7]], [0, 0, 1, 1], seed=5)  # item 1 never varies; grown to purity
+    assert set(t["feature"][t["feature"] >= 0].tolist()) == {0} and (cl.tree_predict_proba(t, [[1, 7], [2, 7], [3, 7], [4, 7]]) == [0, 0, 1, 1]).all()
+    rng = np.random.default_rng(2)
+    X, y = rng.normal(size=(300, 4)), rng.integers(0, 2, 300)
+    t = en.extra_tree_fit(X, y, max_features=2, min_leaf=10, seed=1)             # every leaf holds at least min_leaf; ≤ 2 items offered
+    leaf = t["feature"] < 0
+    assert t["n"][leaf].min() >= 10 and all(len(d) <= 2 for d in t["drawn"])
+    inner = np.flatnonzero(~leaf)
+    assert (t["n"][inner] == t["n"][t["left"][inner]] + t["n"][t["right"][inner]]).all()
+
+
+def test_ensembles_extra_trees_fit():
+    m = en.extra_trees_fit([[0], [1]], [0, 1], n_trees=4000, max_depth=1, seed=3)   # the mean of steps at uniform cuts is a ramp
+    p = en.forest_predict_proba(m, [[0.1], [0.3], [0.7]])
+    assert p == approx([0.1, 0.3, 0.7], abs=0.03) and en.oob_mask(m).sum() == 0
+    assert en.forest_predict_proba(en.forest_fit([[0], [1]], [0, 1], n_trees=50, max_depth=1, idx=[[0, 1]] * 50), [[0.3]]) == approx([0])
+    rng = np.random.default_rng(1)
+    X, y = rng.normal(size=(60, 4)), rng.integers(0, 2, 60)
+    a, b = en.extra_trees_fit(X, y, n_trees=3, seed=9, bootstrap=True), en.forest_fit(X, y, n_trees=3, seed=9)
+    assert (a["idx"] == b["idx"]).all() and (en.extra_trees_fit(X, y, n_trees=2, seed=9)["idx"] == np.arange(60)).all()
 
 
 # ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────

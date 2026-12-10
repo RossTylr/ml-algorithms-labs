@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 54 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 55 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -555,3 +555,13 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `06_ensembles/02_random_forest/01_random_forest_feature_subsampling_oob_tuning.ipynb`</sub>
+
+### Extreme Randomisation
+
+Picture a ward that phones patients after discharge when their severity score is high enough. If every nurse used the same cut-off, a patient just below it would get no call and one just above it a call from everyone: the decision jumps at one point. Now let each nurse pick her own cut-off at random, anywhere between the lowest and highest score she has seen, and count how many would call. The count climbs steadily as severity rises, with no single cliff. That is the idea of this notebook.
+
+A *decision tree* is a flowchart of yes/no questions ("severity above 6.75?") that sorts patients into final groups, called *leaves*. A tree's *risk* for a patient is the share of past patients in their leaf who were readmitted; a forest's risk is the average over its trees. A *random forest* grows many trees, each on its own random redraw of the past patients, in which some appear twice and some not at all. At each question it draws a few *items* (recorded facts such as age or severity) at random and searches every possible cut-off on them for the one that best separates readmitted patients from the rest. *Extra trees* (short for extremely randomised trees) skip that search. At each question they draw a few items at random and one cut-off for each, anywhere in its range, and keep whichever ready-made question separates best. Every tree uses all the past patients. The best question is judged by *Gini impurity*, which measures how mixed a group is: the chance that two patients drawn from it had different outcomes (0 when all had the same). One extra tree is cruder than one searched tree. Averaged over hundreds of them, though, the risk changes in many small steps rather than a few big ones. The price is that a random cut-off seldom lands exactly where risk changes most, so very high and very low risks can be pulled towards the middle.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `06_ensembles/03_extra_trees/01_extreme_randomisation.ipynb`</sub>

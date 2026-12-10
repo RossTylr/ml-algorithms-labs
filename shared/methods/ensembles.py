@@ -1,7 +1,7 @@
 """shared.methods.ensembles — bootstrap, regression trees, bagging, random forests (with out-of-bag estimates, strength
-and correlation, and impurity and permutation importance), voting, stumps, AdaBoost and gradient boosting from scratch
-(module 06). Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees use
-the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
+and correlation, and impurity and permutation importance), extremely randomised trees, voting, stumps, AdaBoost and
+gradient boosting from scratch (module 06). Stumps here are one-split trees: (feature, threshold, left value, right
+value). Regression trees use the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
 from __future__ import annotations
 
 import math
@@ -14,7 +14,7 @@ __all__ = ["bootstrap_sample", "regression_tree_fit", "regression_tree_predict",
            "oob_predict", "majority_vote", "soft_vote", "fit_stump", "stump_predict", "adaboost_step",
            "adaboost", "adaboost_predict", "gradient_boost", "gradient_boost_predict", "forest_tree_fit", "forest_fit",
            "forest_votes", "forest_predict_proba", "oob_mask", "forest_oob_proba", "strength_correlation",
-           "mdi_importance", "permutation_importance", "forest_oob_permutation"]
+           "mdi_importance", "permutation_importance", "forest_oob_permutation", "extra_tree_fit", "extra_trees_fit"]
 
 
 def _X(X) -> np.ndarray:
@@ -645,3 +645,101 @@ def forest_oob_permutation(model: dict, X, seed: int = 42, soft: bool = True) ->
             share = t["n1"][leaf] / t["n"][leaf]
             acc[j, out] += share if soft else (share > 0.5)
     return np.where(cnt > 0, acc / np.maximum(cnt, 1), np.nan)
+
+
+def extra_tree_fit(X, y, max_features: int | None = None, min_leaf: int = 1, max_depth: int | None = None,
+                   seed: int = 42) -> dict:
+    """One extremely randomised tree (Extra-Trees): at each split a random few items, each with a random cut-off.
+
+    🗣️ Plain: grow a yes/no flowchart, but do not search for the best cut-off. Before each question, draw a few items
+    at random and, for each, a cut-off anywhere between the lowest and highest value among the patients in the group
+    (say severity above 6.3); ask whichever of those ready-made questions best separates readmitted patients from the
+    rest. Each tree is cruder than a searched tree, and trees differ from one another far more.
+    💻 Developer: depth-first with a stack. At each node, the items not constant in the node are shuffled and the first
+    max_features kept (J); for each j in J one cut c_j = lo_j + u·(hi_j − lo_j), u ~ U[0, 1), lo/hi the node's minimum and
+    maximum; the K candidate splits are scored by weighted Gini in one vectorised pass (x ≤ c_j goes left) and the best
+    taken, ties to the lowest item; a candidate leaving fewer than min_leaf on a side is not allowed, and a node with no
+    allowed candidate is a leaf. Stops as forest_tree_fit does (pure, < 2·min_leaf, max_depth, or no item varies).
+    Returns forest_tree_fit's flat layout (plus "drawn"), so classification.tree_apply and forest_votes read it. O(K·n)
+    per level for K = max_features (no sort); memory O(nodes).
+    🔬 Technical: Geurts, Ernst and Wehenkel (2006), Algorithm 1 (Split_a_node, Pick_a_random_split): node t splits on
+    the best of K pairs (j, c_j), j uniform without replacement from the items that vary in t, c_j ~ U[min_t x_j,
+    max_t x_j]; scored here by the Gini decrease (the paper uses a normalised Shannon information; sklearn's
+    ExtraTreesClassifier uses Gini). K = 1 gives totally randomised trees, whose structure does not depend on y.
+
+    Hand-derived: X = [[0], [1]], y = [0, 1], max_depth = 1: the root cuts at c = u ~ U[0, 1); a patient at x is sent
+    right, to the leaf with risk 1, exactly when c < x, so the tree says 1 with probability x (forest_tree_fit cuts at
+    the midpoint 0.5 every time). With X = [[1, 7], [2, 7]] item 1 never varies, so every split is on item 0.
+    """
+    X, y = _X(X), np.asarray(y).astype(np.int64)
+    d = X.shape[1]
+    F = d if max_features is None else max(1, min(int(max_features), d))
+    rng = np.random.default_rng(seed)
+    cols = {k: [] for k in ("feature", "threshold", "left", "right", "n", "n1", "depth", "impurity")}
+    drawn = []
+    stack = [(np.arange(len(y)), 0, -1, "left")]
+    while stack:
+        idx, dep, parent, side = stack.pop()
+        node, nt, ct = len(cols["n"]), len(idx), int(y[idx].sum())
+        if parent >= 0:
+            cols[side][parent] = node
+        for k, v in zip(cols, (-1, float("nan"), -1, -1, nt, ct, dep, 2 * (ct / nt) * (1 - ct / nt))):
+            cols[k].append(v)
+        drawn.append(())
+        if (max_depth is not None and dep >= max_depth) or ct in (0, nt) or nt < 2 * min_leaf:
+            continue
+        Xn = X[idx]
+        lo, hi = Xn.min(0), Xn.max(0)
+        vary = np.flatnonzero(hi > lo)
+        if not len(vary):
+            continue
+        J = np.sort(rng.permutation(vary)[:F])
+        cut = lo[J] + rng.random(len(J)) * (hi[J] - lo[J])
+        drawn[node] = tuple(int(j) for j in J)
+        go = Xn[:, J] <= cut                                            # (nt, K): who each candidate sends left
+        nl = go.sum(0)
+        nr = nt - nl
+        cl = y[idx] @ go
+        ok = (nl >= max(min_leaf, 1)) & (nr >= max(min_leaf, 1))
+        if not ok.any():
+            continue
+        L, Rn = np.maximum(nl, 1), np.maximum(nr, 1)
+        g = np.where(ok, 2 * (cl * (1 - cl / L) + (ct - cl) * (1 - (ct - cl) / Rn)) / nt, np.inf)
+        k = int(np.argmin(g))
+        j, t = int(J[k]), float(cut[k])
+        cols["feature"][node], cols["threshold"][node] = j, t
+        m = go[:, k]
+        stack += [(idx[~m], dep + 1, node, "right"), (idx[m], dep + 1, node, "left")]
+    out = {k: np.asarray(v, float if k in ("threshold", "impurity") else np.int64) for k, v in cols.items()}
+    out["drawn"] = drawn
+    return out
+
+
+def extra_trees_fit(X, y, n_trees: int = 100, max_features: int | None = None, min_leaf: int = 1,
+                    max_depth: int | None = None, seed: int = 42, bootstrap: bool = False) -> dict:
+    """Extra-Trees: many extremely randomised trees (extra_tree_fit), each grown on every past patient, averaged.
+
+    🗣️ Plain: grow many crude flowcharts whose cut-offs were drawn at random, all on the same past patients, and
+    average their answers. One tree's cut-offs fall in odd places; averaged over hundreds, the cut-offs spread out, so
+    the forest's risk climbs by many small steps where a random forest's climbs by a few large ones.
+    💻 Developer: no resampling by default (Geurts et al.): idx is every row for every tree, a read-only view, so
+    oob_mask is all False and there is no out-of-bag estimate; bootstrap = True draws forest_fit's resamples instead
+    (the same rows for the same seed). Tree b gets its own seed from default_rng([seed, 1]), as in forest_fit, so the
+    first k trees are the k-tree forest. Returns {"trees", "idx", "n", "max_features"}: forest_votes,
+    forest_predict_proba and mdi_importance read it unchanged. O(n_trees·K·n·depth) to fit, no sorting.
+    🔬 Technical: p̂(x) = (1/M) Σ_m n₁(t_m(x))/n(t_m(x)) over M trees grown on the full learning sample (Geurts, Ernst
+    and Wehenkel 2006). The average over trees of a step at a cut drawn from a density is a ramp, so as M → ∞ the
+    forest becomes a continuous function of each item, an argument Geurts et al. make; a forest of searched cuts keeps
+    its steps at midpoints between patients' values. Randomising the cut lowers variance and can add bias.
+
+    Hand-derived: X = [[0], [1]], y = [0, 1], max_depth = 1: each tree's cut is uniform on [0, 1), so the forest's
+    risk at x is the share of trees cutting below x, which tends to x itself (0.3 at x = 0.3; a searched cut gives 0
+    there). With bootstrap = True and the same seed, idx equals forest_fit's.
+    """
+    X, y = _X(X), np.asarray(y).astype(np.int64)
+    n = len(y)
+    idx = (np.random.default_rng(seed).integers(0, n, (n_trees, n)) if bootstrap
+           else np.broadcast_to(np.arange(n), (n_trees, n)))
+    seeds = np.random.default_rng([seed, 1]).integers(0, 2 ** 31 - 1, len(idx))
+    trees = [extra_tree_fit(X[i], y[i], max_features, min_leaf, max_depth, seed=int(s)) for i, s in zip(idx, seeds)]
+    return {"trees": trees, "idx": idx, "n": n, "max_features": max_features}

@@ -2,7 +2,8 @@
 and correlation, and impurity and permutation importance), extremely randomised trees, voting, stumps, AdaBoost (on
 stumps, or on small weighted trees with a record of the patient weights), gradient boosting (on stumps, or on small
 regression trees with shrinkage, a held-out loss path and early stopping) and XGBoost (second-order, regularised trees
-with learnt directions for blank items and monotone constraints) from scratch (module 06).
+with learnt directions for blank items and monotone constraints) from scratch (module 06), and LightGBM's histogram
+split search (items cut into ordered bins once; each question found by scanning per-bin gradient sums).
 Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees and weighted trees use
 the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
 from __future__ import annotations
@@ -19,7 +20,8 @@ __all__ = ["bootstrap_sample", "regression_tree_fit", "regression_tree_predict",
            "forest_votes", "forest_predict_proba", "oob_mask", "forest_oob_proba", "strength_correlation",
            "mdi_importance", "permutation_importance", "forest_oob_permutation", "extra_tree_fit", "extra_trees_fit",
            "weighted_tree_fit", "adaboost_fit", "adaboost_score", "gradient_boosting_fit",
-           "gradient_boosting_predict", "gradient_boosting_path", "xgb_tree_fit", "xgb_tree_apply", "xgb_fit", "xgb_predict"]
+           "gradient_boosting_predict", "gradient_boosting_path", "xgb_tree_fit", "xgb_tree_apply", "xgb_fit", "xgb_predict",
+           "histogram_bins", "histogram_split"]
 
 
 def _X(X) -> np.ndarray:
@@ -1252,3 +1254,64 @@ def xgb_predict(model: dict, X, rounds=None, proba: bool = True) -> np.ndarray:
             snap[m] = F.copy()
     out = F if want is None else np.array([snap.get(min(r, stop), F) for r in want])
     return 1 / (1 + np.exp(-out)) if proba else out
+
+
+def histogram_bins(x, max_bin: int = 255) -> tuple[np.ndarray, np.ndarray]:
+    """Each patient's bin on one item, and the bins' upper edges: the item cut into at most max_bin ordered buckets.
+
+    🗣️ Plain: instead of remembering every patient's exact blood pressure, put each patient in one of a fixed number of
+    ordered buckets (say 120–125, 125–130 …). A later question can then only ask "bucket 7 or below?", so there are
+    at most max_bin − 1 questions to try, however many patients there are.
+    💻 Developer: v = unique(x); if len(v) ≤ max_bin, one bin per value, upper edges at the midpoints between
+    consecutive values (+inf last); else edges = unique(quantile(x, k/max_bin)), k = 1 … max_bin − 1, +inf last.
+    bins = searchsorted(edges, x, side='left'), so x ≤ edge goes in that bin. O(n log n) once per item; memory O(n).
+    🔬 Technical: a monotone map b: ℝ → {0, …, B − 1}, B ≤ max_bin, fixed before boosting starts (Ke et al. 2017, Alg. 1).
+    Every split "b(x) ≤ k" is a split "x ≤ edge_k", so the search space shrinks from (distinct values − 1) cuts to
+    B − 1 per item and node; with one bin per distinct value nothing is lost. The equal-count edges used when values
+    outnumber bins are in the spirit of LightGBM's binning, not its exact rule (which also balances distinct values).
+
+    Hand-derived: x = [3, 1, 2, 2, 5], max_bin 255: values 1, 2, 3, 5 → bins [2, 0, 1, 1, 3], edges 1.5, 2.5, 4, inf.
+    x = 1 … 8 with max_bin 4: quantile edges 2.75, 4.5, 6.25 → bins [0, 0, 1, 1, 2, 2, 3, 3].
+    """
+    x = np.asarray(x, float).ravel()
+    v = np.unique(x)
+    if len(v) <= max_bin:
+        edges = np.r_[(v[:-1] + v[1:]) / 2, np.inf]
+    else:
+        edges = np.r_[np.unique(np.quantile(x, np.arange(1, max_bin) / max_bin)), np.inf]
+    return np.searchsorted(edges, x, side="left"), edges
+
+
+def histogram_split(bins, g, h, n_bins: int | None = None, lam: float = 0.0, min_hessian: float = 0.0) -> dict:
+    """The best yes/no question on one binned item, found from per-bin sums of gradients and curvatures (the histogram).
+
+    🗣️ Plain: for each bucket, add up how far its patients' current risks are from their outcomes (gradient) and how
+    unsettled those risks are (curvature). Then walk along the buckets once: "this bucket and below" against "above"
+    is scored by how much it would improve the fit. The best one is the question asked. The patients are read once to
+    fill the buckets; after that only the buckets are scanned.
+    💻 Developer: G_b = bincount(bins, g), H_b = bincount(bins, h), N_b = counts; prefix sums give G_L, H_L for
+    "bin ≤ k goes left", k = 0 … B − 2; gain_k = G_L²/(H_L+λ) + G_R²/(H_R+λ) − G²/(H+λ); a cut with an empty side
+    or a side whose H is below min_hessian is NaN. Returns G, H, count, gains, best (k, −1 if none), gain, and the
+    leaf weights −G_L/(H_L+λ), −G_R/(H_R+λ). O(n) to fill, O(B) to scan; memory O(B).
+    🔬 Technical: the second-order loss change of a split (Chen and Guestrin 2016, eq. 7, without the ½ and without γ:
+    LightGBM's scale; Ke et al. 2017, Alg. 1), maximised over the B − 1 bin boundaries instead of the n − 1 sorted
+    positions. With one bin per distinct value the maximiser equals the exact greedy one. A child's histogram is its
+    parent's minus its sibling's, so only the smaller child need be filled.
+
+    Hand-derived: bins [0, 0, 1, 2], g [1, 1, −1, −1], h 1 each, λ = 0: G_b = 2, −1, −1; H_b = 2, 1, 1; G = 0. Cut
+    after bin 0: 4/2 + 4/2 − 0 = 4; after bin 1: 1/3 + 1/1 = 1.3333. Best k = 0, gain 4, weights −1 and 1. With
+    λ = 1: 4/3 + 4/3 = 2.6667 and 1/4 + 1/2 = 0.75; weights −2/3 and 2/3.
+    """
+    b, g, h = np.asarray(bins, int).ravel(), np.asarray(g, float).ravel(), np.asarray(h, float).ravel()
+    B = int(b.max()) + 1 if n_bins is None else int(n_bins)
+    G, H, N = np.bincount(b, g, B), np.bincount(b, h, B), np.bincount(b, minlength=B)
+    GL, HL, NL = np.cumsum(G)[:-1], np.cumsum(H)[:-1], np.cumsum(N)[:-1]
+    Gt, Ht, Nt = G.sum(), H.sum(), N.sum()
+    ok = (NL > 0) & (NL < Nt) & (HL >= min_hessian) & (Ht - HL >= min_hessian) & (HL + lam > 0) & (Ht - HL + lam > 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        gains = GL ** 2 / (HL + lam) + (Gt - GL) ** 2 / (Ht - HL + lam) - Gt ** 2 / (Ht + lam)
+    gains = np.where(ok, gains, np.nan)
+    best = int(np.nanargmax(gains)) if ok.any() else -1
+    w = (-GL[best] / (HL[best] + lam), -(Gt - GL[best]) / (Ht - HL[best] + lam)) if best >= 0 else (np.nan, np.nan)
+    return {"G": G, "H": H, "count": N, "gains": gains, "best": best,
+            "gain": float(gains[best]) if best >= 0 else float("nan"), "weights": w}

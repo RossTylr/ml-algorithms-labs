@@ -1624,6 +1624,31 @@ def test_ensembles_xgb_predict():
     assert en.xgb_predict(m, [1, 4], proba=False) == approx([-1.135133, 1.135133], abs=1e-6)
     assert en.xgb_predict(m, [4], rounds=[9])[0, 0] == approx(0.756785, abs=1e-6)
 
+
+def test_ensembles_histogram_bins():
+    b, e = en.histogram_bins([3, 1, 2, 2, 5])
+    assert b.tolist() == [2, 0, 1, 1, 3] and e.tolist() == [1.5, 2.5, 4, np.inf]
+    b, e = en.histogram_bins(np.arange(1, 9), max_bin=4)
+    assert b.tolist() == [0, 0, 1, 1, 2, 2, 3, 3] and e[:3] == approx([2.75, 4.5, 6.25])
+    b, e = en.histogram_bins(np.random.default_rng(0).normal(size=10_000), max_bin=255)
+    assert len(e) <= 255 and b.max() == len(e) - 1
+
+
+def test_ensembles_histogram_split():
+    s = en.histogram_split([0, 0, 1, 2], [1, 1, -1, -1], [1, 1, 1, 1])
+    assert s["G"].tolist() == [2, -1, -1] and s["H"].tolist() == [2, 1, 1] and s["count"].tolist() == [2, 1, 1]
+    assert s["gains"] == approx([4, 4 / 3]) and s["best"] == 0 and s["gain"] == 4 and s["weights"] == approx((-1, 1))
+    s = en.histogram_split([0, 0, 1, 2], [1, 1, -1, -1], [1, 1, 1, 1], lam=1)
+    assert s["gains"] == approx([8 / 3, 0.75]) and s["weights"] == approx((-2 / 3, 2 / 3))
+    s = en.histogram_split([0, 0, 1, 2], [1, 1, -1, -1], [1, 1, 1, 1], min_hessian=2.5)   # no side may hold < 2.5
+    assert s["best"] == -1 and np.isnan(s["gains"]).all()
+    r = np.random.default_rng(0)                                     # one bin per value: the exact greedy cut
+    x = r.integers(0, 30, 400).astype(float); g = r.normal(size=400) + (x > 17); h = r.uniform(0.1, 0.25, 400)
+    b, e = en.histogram_bins(x)
+    s = en.histogram_split(b, g, h, lam=1)
+    t = en.xgb_tree_fit(x, g, h, max_depth=1, lam=1, min_child_weight=0)
+    assert e[s["best"]] == approx(t["threshold"][0]) and s["gain"] == approx(2 * t["gain"][0], rel=1e-5)
+
 # ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_evaluation_confusion():
     assert ev.confusion([0, 0, 1, 1], [0, 1, 1, 0]) == (1, 1, 1, 1)
@@ -3091,6 +3116,15 @@ def test_encoding_oof_target_encode():
     with pytest.raises(ValueError):
         enc.oof_target_encode(["a", "a", "b", "b"], [1, 0, 1, 1], folds[:1])
 
+
+def test_encoding_ordered_target_encode():
+    x, y = ["a", "b", "a", "a", "b"], [1, 0, 0, 1, 1]
+    assert enc.ordered_target_encode(x, y, order=np.arange(5), m=1) == approx([0.6, 0.6, 0.8, 1.6 / 3, 0.3])
+    assert enc.ordered_target_encode(x, y, order=[4, 3, 2, 1, 0], m=1) == approx([1.6 / 3, 0.8, 0.8, 0.6, 0.6])
+    assert enc.ordered_target_encode(x, y, order=np.arange(5), m=0) == approx([0.6, 0.6, 1, 0.5, 0])   # first in level → p̄
+    r = np.random.default_rng(0)                                                    # a level with no effect: no leak
+    X, Y = r.integers(0, 400, 5000), r.binomial(1, 0.45, 5000)
+    assert abs(np.corrcoef(enc.ordered_target_encode(X, Y, seed=1), Y)[0, 1]) < 0.05
 
 def test_encoding_encode_table():
     fit = {"d": np.array(["a", "a", "b", "b"]), "g": np.array(["x", "y", "x", "y"])}

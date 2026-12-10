@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 58 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 59 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -605,3 +605,11 @@ How many rounds to run is chosen on a quarter of the past patients *set aside*: 
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `06_ensembles/06_xgboost/01_xgboost_regularised_boosting_constraints.ipynb`</sub>
+
+### LightGBM & CatBoost
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `06_ensembles/07_lightgbm_catboost/01_lightgbm_catboost.ipynb`</sub>

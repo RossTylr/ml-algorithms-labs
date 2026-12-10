@@ -1,7 +1,8 @@
 """shared.methods.encoding — categorical encoding from scratch (module 03, Categorical Encoding, 01): one-hot indicator
 columns, integer (ordinal) codes, frequency encoding (each level's share of the patients), and target encoding (each
 level's outcome rate, optionally shrunk towards the overall rate), fitted on one set of patients and applied to another,
-in-sample, leave-one-out or out-of-fold.
+in-sample, leave-one-out, out-of-fold or ordered (CatBoost's ordered target statistic: each patient encoded from
+the patients before them in a random order).
 
 A categorical column is any 1-D array of labels (strings or integers). A level is one distinct label. Every encoder is
 fitted on the labels (and, for target encoding, the 0/1 outcomes) of the patients passed to it, and returns a NumPy
@@ -12,7 +13,7 @@ from __future__ import annotations
 import numpy as np
 
 __all__ = ["levels", "one_hot", "ordinal_codes", "frequency_encode", "target_map", "target_encode", "loo_target_encode",
-           "oof_target_encode", "encode_table", "level_uplift"]
+           "oof_target_encode", "ordered_target_encode", "encode_table", "level_uplift"]
 
 RULES = ("onehot", "code", "frequency", "target", "target-insample", "target-loo")
 
@@ -174,6 +175,46 @@ def oof_target_encode(x, y, folds, m: float = 0.0) -> np.ndarray:
         out[held] = target_encode(x[fit], y[fit], x[held], m)
     if np.isnan(out).any():
         raise ValueError("every patient must be in exactly one held-out fold")
+    return out
+
+
+def ordered_target_encode(x, y, order=None, m: float = 1.0, prior: float | None = None, seed: int = 42) -> np.ndarray:
+    """Ordered target statistic (CatBoost's idea, written from scratch): each patient's level rate from the patients
+    before them in one random order only.
+
+    🗣️ Plain: line the patients up in a random queue. For each patient, the postcode's rate is worked out from the
+    patients ahead of them in the queue who share the postcode, never from the patient or anyone behind. The first
+    patient from a postcode gets the overall rate. Nobody's own outcome is inside their own number, and every patient
+    is used.
+    💻 Developer: order[k] = the k-th patient in the queue (default: a permutation drawn with seed). Walking the queue,
+    keep per level the count c and outcome sum s seen so far; patient i gets (s + m·p̄)/(c + m) before its own y is
+    added; with c + m = 0 it gets p̄. p̄ = mean(y) unless given. Vectorised by a stable sort on level: O(n log n) time,
+    O(n) memory. New patients are encoded with target_encode(x, y, x_new, m), i.e. from every training patient.
+    🔬 Technical: x̂_σ(k) = (Σ_{j<k: x_σ(j) = x_σ(k)} y_σ(j) + a·p̄) / (Σ_{j<k} 1[x_σ(j) = x_σ(k)] + a), a = m
+    (Prokhorenkova et al. 2018, §3.2, eq. 5). x̂_i depends only on patients before i, so for independent patients
+    E[x̂_i | y_i] = E[x̂_i]: the statistic's distribution given the outcome is the same for training rows as for new
+    rows (no conditional shift), unlike in-sample (greedy) encoding. Early patients get noisy rates built from few
+    others; CatBoost averages over several orders, one per tree; this function uses one.
+
+    Hand-derived: x = [a, b, a, a, b], y = [1, 0, 0, 1, 1], order 0 … 4, m = 1, p̄ = 0.6: patients 0 and 1 are first
+    in their postcode → 0.6, 0.6; patient 2 (a; before it y = 1) → (1 + 0.6)/2 = 0.8; patient 3 (a; before it 1, 0)
+    → 1.6/3 = 0.5333; patient 4 (b; before it 0) → 0.6/2 = 0.3. With order [4, 3, 2, 1, 0] (queue 4, 3, 2, 1, 0) the
+    same patients get 1.6/3, 1.6/2, 1.6/2, 0.6, 0.6 = 0.5333, 0.8, 0.8, 0.6, 0.6.
+    """
+    x, y = _lab(x), np.asarray(y, float)
+    n = len(y)
+    p = float(y.mean()) if prior is None else float(prior)
+    order = np.random.default_rng(seed).permutation(n) if order is None else np.asarray(order, int)
+    _, lev = np.unique(x[order], return_inverse=True)
+    srt = np.argsort(lev, kind="stable")                     # queue positions grouped by level, queue order kept
+    lv, yv = lev[srt], y[order][srt]
+    start = np.maximum.accumulate(np.where(np.r_[True, lv[1:] != lv[:-1]], np.arange(n), 0))
+    cs = np.cumsum(yv)
+    s, c = cs - yv - np.r_[0.0, cs][start], np.arange(n) - start   # sum and count of earlier patients in the level
+    den = c + m
+    ts = np.where(den > 0, (s + m * p) / np.where(den > 0, den, 1), p)
+    out = np.empty(n)
+    out[order[srt]] = ts
     return out
 
 

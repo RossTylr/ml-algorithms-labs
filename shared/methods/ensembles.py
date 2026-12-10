@@ -1,7 +1,8 @@
 """shared.methods.ensembles — bootstrap, regression trees, bagging, random forests (with out-of-bag estimates, strength
 and correlation, and impurity and permutation importance), extremely randomised trees, voting, stumps, AdaBoost (on
-stumps, or on small weighted trees with a record of the patient weights) and gradient boosting (on stumps, or on small
-regression trees with shrinkage, a held-out loss path and early stopping) from scratch (module 06).
+stumps, or on small weighted trees with a record of the patient weights), gradient boosting (on stumps, or on small
+regression trees with shrinkage, a held-out loss path and early stopping) and XGBoost (second-order, regularised trees
+with learnt directions for blank items and monotone constraints) from scratch (module 06).
 Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees and weighted trees use
 the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
 from __future__ import annotations
@@ -18,7 +19,7 @@ __all__ = ["bootstrap_sample", "regression_tree_fit", "regression_tree_predict",
            "forest_votes", "forest_predict_proba", "oob_mask", "forest_oob_proba", "strength_correlation",
            "mdi_importance", "permutation_importance", "forest_oob_permutation", "extra_tree_fit", "extra_trees_fit",
            "weighted_tree_fit", "adaboost_fit", "adaboost_score", "gradient_boosting_fit",
-           "gradient_boosting_predict", "gradient_boosting_path"]
+           "gradient_boosting_predict", "gradient_boosting_path", "xgb_tree_fit", "xgb_tree_apply", "xgb_fit", "xgb_predict"]
 
 
 def _X(X) -> np.ndarray:
@@ -1012,3 +1013,242 @@ def gradient_boosting_path(model: dict, X, targets) -> np.ndarray:
         out.append(((T - F) ** 2).mean(1))
     out = np.asarray(out).T
     return out[0] if np.ndim(targets) == 1 else out
+
+
+def _X32(X) -> np.ndarray:
+    """Items held in single precision, as the xgboost library holds them, so cuts and routing match it exactly."""
+    X = np.asarray(X, np.float32).astype(float)
+    return X[:, None] if X.ndim == 1 else X
+
+
+def _xgb_leaf(G, H, lam, lo, hi):
+    """Leaf weight −G/(H + λ), clipped to [lo, hi], and the fall in the second-order objective it buys."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        w = np.clip(-G / (H + lam), lo, hi)
+    w = np.nan_to_num(w, nan=0.0, posinf=0.0, neginf=0.0)
+    return w, -(G * w + 0.5 * (H + lam) * w * w)
+
+
+def _xgb_split(X, g, h, lam, gamma, mcw, mono, lo, hi, colmiss):
+    """(feature, threshold, gain, default_left) of one node's best split by the regularised gain, or None.
+
+    The xgboost library's exact search, item by item in index order: a forward scan with the blanks sent right (run
+    only for items blank somewhere in the training records, `colmiss`), ending with every present value left and every
+    blank right; then a backward scan with the blanks sent left, ending with every present value right and every blank
+    left. Gains are compared in single precision and ties go to the first candidate in that order, so at a node holding
+    no blanks of an item that is blank elsewhere the blanks default right, and for an item never blank, left."""
+    m, d = X.shape
+    o = np.argsort(X, axis=0, kind="stable")                       # blanks (NaN) sort last
+    xs, go, ho = np.take_along_axis(X, o, 0), g[o], h[o]
+    nm = ~np.isnan(xs)
+    npres, has = nm.sum(0), ~nm.all(0)                             # present values per item; does the node hold blanks
+    z = np.zeros((1, d))
+    GL, HL = np.vstack([z, np.cumsum(go * nm, 0)]), np.vstack([z, np.cumsum(ho * nm, 0)])   # row i: i present left
+    Gm, Hm = (go * ~nm).sum(0), (ho * ~nm).sum(0)                  # the node's blanks, per item (0 where none)
+    G, H = g.sum(), h.sum()
+    i = np.arange(m + 1)[:, None]
+    reg = np.zeros((m + 1, d), bool)
+    reg[1:m] = nm[1:] & (xs[1:] > xs[:-1])                         # a cut between two present values
+    base = _xgb_leaf(G, H, lam, lo, hi)[1]
+
+    def scan(gl, hl, ok):
+        (wl, sl), (wr, sr) = _xgb_leaf(gl, hl, lam, lo, hi), _xgb_leaf(G - gl, H - hl, lam, lo, hi)
+        good = ok & (hl >= mcw) & (H - hl >= mcw) & (mono * (wl - wr) <= 0)
+        return np.where(good, sl + sr - base, -np.inf)
+
+    fwd = scan(GL, HL, (reg | ((i == npres) & has)) & colmiss)     # blanks right
+    bwd = scan(GL + Gm, HL + Hm, reg | ((i == 0) & has))           # blanks left
+    seq = np.vstack([fwd, bwd[::-1]]).astype(np.float32)           # per item: forward ascending, then backward descending
+    b = int(np.argmax(seq.T.ravel()))                              # the first best: lowest item, then scan order
+    j, k = divmod(b, 2 * (m + 1))
+    left = k > m                                                   # blanks go left
+    k = 2 * m + 1 - k if left else k                               # the number of present values on the left
+    gain = float((bwd if left else fwd)[k, j]) - gamma
+    if not np.isfinite(gain) or gain <= 1e-12:
+        return None
+    if k == 0 or k == npres[j]:                                    # present against blank: every present value one way
+        t = -np.inf if k == 0 else np.inf
+    else:
+        t = float(np.float32((np.float32(xs[k - 1, j]) + np.float32(xs[k, j])) * np.float32(0.5)))
+    return j, t, gain, bool(left)
+
+
+def xgb_tree_fit(X, g, h, max_depth: int = 3, lam: float = 1.0, gamma: float = 0.0, min_child_weight: float = 1.0,
+                 monotone=None) -> dict:
+    """One XGBoost tree: grown on each patient's gradient and curvature, scored by the regularised gain, with a learnt
+    direction for blank items and optional monotone constraints.
+
+    🗣️ Plain: each past patient carries two numbers from the model so far: how far, and which way, its risk is off
+    (the gradient g), and how sure the model already is (the curvature h, near 0 when the risk is near 0 or 1). A
+    question (one item, one cut-off) is worth asking if the two groups it makes each pull their risk clearly one way:
+    the gain. A penalty λ makes small groups pull less, and a fee γ is charged for every extra group, so a question that
+    gains less than γ is not asked. A patient whose item is blank goes whichever way the past blanks fitted best. A
+    monotone constraint forbids a question that would give a higher item a lower risk.
+    💻 Developer: exact greedy split finding (Chen and Guestrin 2016, Alg. 1 and 3), depth-first. At each node, every
+    item at once: argsort (blanks last), running sums G_L, H_L over present values, and for every cut between distinct
+    present values the gain ½[G_L²/(H_L+λ) + G_R²/(H_R+λ) − G²/(H+λ)] − γ with the blanks sent right, then left, plus
+    every present value against every blank, both ways; a split needs gain > 0 and H ≥ min_child_weight on each side.
+    Ties go as in the library's exact search (blanks right first, for items blank anywhere in X; ties in single
+    precision), so a node holding no blanks of an item blank elsewhere sends future blanks right, of an item never
+    blank, left. monotone (one of −1, 0, +1 per
+    item) rejects splits whose clipped weights go the wrong way and passes the midpoint of the two weights down as a
+    bound (xgboost's rule). x < threshold goes left; items held in single precision with cuts at single-precision
+    midpoints, as in the xgboost library. Returns flat arrays: feature (−1 at a leaf), threshold, left, right,
+    default_left, weight (−G/(H+λ), clipped to the node's bounds), gain, cover (H), n, depth. O(d·n log n) per level;
+    memory O(nodes).
+    🔬 Technical: second-order objective at round t, L̃ = Σᵢ[gᵢf(xᵢ) + ½hᵢf(xᵢ)²] + γT + ½λΣⱼwⱼ² (eq. 3), minimised
+    for a fixed structure by wⱼ* = −Gⱼ/(Hⱼ+λ) (eq. 5) with value −½ΣⱼGⱼ²/(Hⱼ+λ) + γT (eq. 6); a split's loss reduction
+    is eq. 7. With bounds [lo, hi] (monotone constraints) the weight is clipped and a leaf's reduction is
+    −(Gw + ½(H+λ)w²), which equals ½G²/(H+λ) when nothing is clipped. Splits are made only when the reduction exceeds γ
+    (pre-pruning); the xgboost library grows first, prunes after, and reports and compares its gamma with twice this
+    reduction.
+
+    Hand-derived: x = [1, 2, 3, 4, blank], g = [0.5, 0.5, −0.5, −0.5, −0.5], h = 0.25 each, λ = 1, min_child_weight 0,
+    depth 1. Root G = −0.5, H = 1.25, ½G²/(H+λ) = 0.055556. The cut at 2.5 with the blank sent right gives
+    ½[1/1.5 + 2.25/1.75 − 0.25/2.25] = 0.920635 (sent left: 0.349206), the best: weights −1/1.5 = −0.666667 and
+    1.5/1.75 = 0.857143, root weight 0.222222, default_left False. With γ = 1 no split is allowed and the tree is one
+    leaf of weight 0.222222. With monotone [−1] every cut is refused but the blank alone on the left (threshold −inf):
+    weights 0.5/1.25 = 0.4 and 0, gain ½[0.25/1.25 − 0.25/2.25] = 0.044444. With x = [1, …, 6, blank], g = [.5, .5,
+    −.5, −.5, .5, .5, .5], depth 2: root cut 4.5, blank right, gain ½[2.25/1.75 − 2.25/2.75] = 0.233766; its left
+    child (no blanks) cuts 2.5, gain ½[1/1.5 + 1/1.5] = 0.666667, default_left False (the xgboost library agrees).
+    """
+    X, g, h = _X32(X), np.asarray(g, float), np.asarray(h, float)
+    mono = np.zeros(X.shape[1]) if monotone is None else np.asarray(monotone, float)
+    colmiss = np.isnan(X).any(0)                                   # items blank somewhere in these records
+    cols = {k: [] for k in ("feature", "threshold", "left", "right", "default_left", "weight", "gain", "cover", "n", "depth")}
+    stack = [(np.arange(len(g)), 0, -1, "left", -np.inf, np.inf)]
+    while stack:
+        idx, dep, parent, side, lo, hi = stack.pop()
+        node = len(cols["n"])
+        if parent >= 0:
+            cols[side][parent] = node
+        G, H = g[idx].sum(), h[idx].sum()
+        for k, v in zip(cols, (-1, np.nan, -1, -1, True, _xgb_leaf(G, H, lam, lo, hi)[0], 0.0, H, len(idx), dep)):
+            cols[k].append(v)
+        s = None if dep >= max_depth or len(idx) < 2 else _xgb_split(X[idx], g[idx], h[idx], lam, gamma,
+                                                                      min_child_weight, mono, lo, hi, colmiss)
+        if s is None:
+            continue
+        j, t, gain, dl = s
+        cols["feature"][node], cols["threshold"][node], cols["gain"][node], cols["default_left"][node] = j, t, gain, dl
+        v = X[idx, j]
+        mL = np.where(np.isnan(v), dl, v < t)
+        GL, HL = g[idx[mL]].sum(), h[idx[mL]].sum()
+        mid = (_xgb_leaf(GL, HL, lam, lo, hi)[0] + _xgb_leaf(G - GL, H - HL, lam, lo, hi)[0]) / 2
+        bl, br = ((lo, min(hi, mid)), (max(lo, mid), hi)) if mono[j] > 0 else \
+                 ((max(lo, mid), hi), (lo, min(hi, mid))) if mono[j] < 0 else ((lo, hi), (lo, hi))
+        stack += [(idx[~mL], dep + 1, node, "right", *br), (idx[mL], dep + 1, node, "left", *bl)]
+    out = {k: np.asarray(v) for k, v in cols.items()}
+    for k in ("feature", "left", "right", "n", "depth"):
+        out[k] = out[k].astype(np.int64)
+    out["default_left"] = out["default_left"].astype(bool)
+    out["threshold"], out["weight"] = out["threshold"].astype(float), out["weight"].astype(float)
+    return out
+
+
+def xgb_tree_apply(tree: dict, X) -> np.ndarray:
+    """The leaf each patient ends in on an XGBoost tree, blanks following the node's learnt default direction.
+
+    🗣️ Plain: answer the tree's questions for each patient; where the item asked about is blank, go the way the tree
+    learnt for blanks.
+    💻 Developer: all patients descend together, one level per pass: blank → default_left, else x < threshold → left.
+    Items are compared in single precision, as the tree was grown. O(n·depth).
+    🔬 Technical: q(x), the map from a patient to a leaf index (Chen and Guestrin 2016, eq. 1), with the default
+    direction of Fig. 4 for missing entries.
+
+    Hand-derived: the tree from xgb_tree_fit's example sends x = [0, 3, blank] to nodes [1, 2, 2].
+    """
+    X = _X32(X)
+    node = np.zeros(len(X), np.int64)
+    f, t, L, R, D = (tree[k] for k in ("feature", "threshold", "left", "right", "default_left"))
+    while True:
+        go = f[node] >= 0
+        if not go.any():
+            return node
+        i = np.flatnonzero(go)
+        nd = node[i]
+        v = X[i, f[nd]]
+        node[i] = np.where(np.where(np.isnan(v), D[nd], v < t[nd]), L[nd], R[nd])
+
+
+def _log_loss(y, F) -> float:
+    return float(np.mean(np.logaddexp(0, F) - y * F))
+
+
+def xgb_fit(X, y, n_rounds: int = 100, lr: float = 0.3, max_depth: int = 3, lam: float = 1.0, gamma: float = 0.0,
+            min_child_weight: float = 1.0, monotone=None, base_score: float | None = None, X_val=None, y_val=None,
+            patience: int | None = None) -> dict:
+    """XGBoost for a yes/no outcome (log loss): each round grows one regularised tree on the gradient and curvature of
+    the current risks, shrinks it by the learning rate and adds it.
+
+    🗣️ Plain: start every patient at the ward's overall rate. Each round, work out for every past patient how far and
+    which way their risk is off and how sure the model already is, grow one small tree of questions that corrects
+    that, with a brake on small groups (λ) and a fee per group (γ), and add a fraction (the learning rate) of its
+    answer. With patients set aside, their log loss is checked after every round, so the best number of rounds can be
+    read off.
+    💻 Developer: F = logit(base_score) (default the share of y = 1); for m = 1..M: p = σ(F); g = p − y; h = p(1 − p);
+    tree = xgb_tree_fit(X, g, h, …); F += lr·w[q(X)]. With X_val, val_loss[m] is the log loss after m rounds and
+    best_round its first minimum; patience stops after that many rounds with no new minimum. Returns {"f0", "lr",
+    "trees", "train_loss", "val_loss", "best_round", "rounds"}. O(M·depth·d·n log n); memory O(M·nodes + n).
+    🔬 Technical: Chen and Guestrin (2016) §2: additive training ŷ⁽ᵗ⁾ = ŷ⁽ᵗ⁻¹⁾ + ηf_t with the second-order
+    approximation of l(y, ŷ) = log(1 + e^ŷ) − yŷ, gᵢ = σ(ŷᵢ) − yᵢ, hᵢ = σ(ŷᵢ)(1 − σ(ŷᵢ)) (Newton boosting, Friedman,
+    Hastie and Tibshirani 2000); λ = γ = min_child_weight = 0 leaves unpenalised Newton boosting. A monotone
+    constraint per tree makes the sum monotone in that item.
+
+    Hand-derived: x = [1, 2, 3, 4], y = [0, 0, 1, 1], lr 1, λ = 1, min_child_weight 0, depth 1, two rounds. F₀ = 0;
+    round 1 cuts at 2.5 with weights ∓0.666667; then p = 0.339244 / 0.660756, h = 0.224158, and round 2 cuts at 2.5
+    again with weights ∓0.678488/1.448316 = ∓0.468467, so F = ∓1.135133 and the risks are 0.243215 and 0.756785.
+    """
+    X, y = _X32(X), np.asarray(y, float)
+    p0 = float(y.mean()) if base_score is None else float(base_score)
+    f0 = math.log(p0 / (1 - p0))
+    F = np.full(len(y), f0)
+    out = {"f0": f0, "lr": float(lr), "trees": [], "train_loss": [_log_loss(y, F)], "val_loss": []}
+    val = X_val is not None
+    if val:
+        Xv, yv = _X32(X_val), np.asarray(y_val, float)
+        Fv = np.full(len(yv), f0)
+        out["val_loss"].append(_log_loss(yv, Fv))
+    best, wait = 0, 0
+    for m in range(1, n_rounds + 1):
+        p = 1 / (1 + np.exp(-F))
+        t = xgb_tree_fit(X, p - y, p * (1 - p), max_depth, lam, gamma, min_child_weight, monotone)
+        F = F + lr * t["weight"][xgb_tree_apply(t, X)]
+        out["trees"].append(t)
+        out["train_loss"].append(_log_loss(y, F))
+        if val:
+            Fv = Fv + lr * t["weight"][xgb_tree_apply(t, Xv)]
+            out["val_loss"].append(_log_loss(yv, Fv))
+            best, wait = (m, 0) if out["val_loss"][-1] < out["val_loss"][best] else (best, wait + 1)
+            if patience is not None and wait >= patience:
+                break
+    out["rounds"] = len(out["trees"])
+    out["best_round"] = best if val else out["rounds"]
+    out["train_loss"], out["val_loss"] = np.asarray(out["train_loss"]), np.asarray(out["val_loss"])
+    return out
+
+
+def xgb_predict(model: dict, X, rounds=None, proba: bool = True) -> np.ndarray:
+    """An XGBoost model's risks (or log-odds) after all its rounds, or after each round count listed.
+
+    🗣️ Plain: the ward's starting rate, plus every round's shrunken correction, turned into a risk between 0 and 1.
+    💻 Developer: F = f0 + Σ_{m ≤ M} lr·w_m[q_m(X)], one running sum; with rounds (any order, 0 allowed, counts beyond
+    the model read the full model) returns (len(rounds), n), else n; proba=False returns the log-odds F.
+    O(M·n·depth); memory O(len(rounds)·n).
+    🔬 Technical: ŷ = σ(φ(x)), φ(x) = F₀ + η Σ_k f_k(x) (Chen and Guestrin 2016, eq. 1, with shrinkage), nested in
+    the number of trees.
+
+    Hand-derived: the model from xgb_fit's example gives x = 1 and x = 4 the risks 0.5, 0.339244, 0.243215 and 0.5,
+    0.660756, 0.756785 after rounds 0, 1, 2; their log-odds after both are ∓1.135133.
+    """
+    X = _X32(X)
+    want = None if rounds is None else [int(r) for r in rounds]
+    stop = len(model["trees"]) if want is None else min(max(want), len(model["trees"]))
+    F = np.full(len(X), model["f0"])
+    snap = {0: F.copy()}
+    for m, t in enumerate(model["trees"][:stop], start=1):
+        F = F + model["lr"] * t["weight"][xgb_tree_apply(t, X)]
+        if want is not None and m in want:
+            snap[m] = F.copy()
+    out = F if want is None else np.array([snap.get(min(r, stop), F) for r in want])
+    return 1 / (1 + np.exp(-out)) if proba else out

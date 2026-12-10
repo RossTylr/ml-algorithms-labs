@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 57 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 58 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -591,3 +591,17 @@ The stays are worked on a *log scale*, on which doubling a stay is always the sa
 > 📈 *Lowest {LOW[1.0][1]:.4f} at rate 1; {LOW[0.3][1]:.4f} to {LOW[0.03][1]:.4f} at rates 0.3 to 0.03*
 
 <sub>P2 · decide · `06_ensembles/05_gradient_boosting/01_gradient_boosting_function_space_descent_early_stopping.ipynb`</sub>
+
+### XGBoost — Regularised Boosting & Constraints
+
+Picture a discharge team refining a readmission checklist one round at a time. They start by giving every patient the ward's overall readmission rate as their *risk*, a number from 0 to 1. Each round they ask which past patients the current risks get most wrong, write one short flowchart of yes/no questions about the patient's recorded *items* (age, severity and so on), and add a tenth of the correction each resulting group seems to need. The flowchart is a *tree*, here at most 3 questions deep; each finishing group of patients is a *leaf*. Corrections are added on the *log-odds* scale, which runs over all numbers and turns back into a risk between 0 and 1. Round after round the corrections add up. That is *gradient boosting*; the version in scikit-learn, a free library of model-fitting code, is called *sklearn GBM* here.
+
+XGBoost changes three things. It weighs each past patient by how far from settled their current risk is: most at a risk of one half, almost nothing near 0 or 1. It brakes: a small group's correction is shrunk (a penalty called λ, lambda), and a question is asked only if it improves the fit by more than a fee (γ, gamma). And when an item is blank, each question learns from the past patients which side a blank should join.
+
+A *monotone constraint* is a rule set in advance, such as: more comorbidities may never lower a risk. XGBoost then refuses any question whose answer would break it.
+
+How many rounds to run is chosen on a quarter of the past patients *set aside*: the round where their log loss is lowest. *Log loss* is the average surprise at what happened: a high risk for a patient who was readmitted scores well, a low one badly; lower is better. *Sensitivity* is the share of readmitted patients who were followed up; *specificity* is the share of the others who were left alone. *Cost* adds 3 for every missed readmission and 1 for every unneeded follow-up, per 1,000 discharges. *AUC* is the chance that a readmitted patient got a higher risk than one who was not; 0.5 is a coin toss. The patients were made up by a computer program, the *generator*, which knows each one's true risk.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `06_ensembles/06_xgboost/01_xgboost_regularised_boosting_constraints.ipynb`</sub>

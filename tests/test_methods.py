@@ -1575,6 +1575,55 @@ def test_ensembles_gradient_boosting_path():
     assert en.gradient_boosting_path(m, [4], [3]) == approx([0.25, 0.0625, 1.265625])
     assert en.gradient_boosting_path(m, [1, 2, 3, 4], [[1, 1, 3, 5], [1, 1, 3, 5]]).shape == (2, 3)
 
+def test_ensembles_xgb_tree_fit():
+    x, g, h = [1, 2, 3, 4, np.nan], [0.5, 0.5, -0.5, -0.5, -0.5], [0.25] * 5
+    t = en.xgb_tree_fit(x, g, h, max_depth=1, lam=1, min_child_weight=0)
+    assert t["feature"].tolist() == [0, -1, -1] and t["threshold"][0] == 2.5 and not t["default_left"][0]
+    assert t["gain"][0] == approx(0.5 * (1 / 1.5 + 2.25 / 1.75 - 0.25 / 2.25))
+    assert t["weight"] == approx([0.5 / 2.25, -1 / 1.5, 1.5 / 1.75]) and t["cover"] == approx([1.25, 0.5, 0.75])
+    one = en.xgb_tree_fit(x, g, h, max_depth=1, lam=1, min_child_weight=0, gamma=1.0)   # the fee forbids every split
+    assert one["feature"].tolist() == [-1] and one["weight"] == approx([0.5 / 2.25])
+    neg = en.xgb_tree_fit(x, g, h, max_depth=1, lam=1, min_child_weight=0, monotone=[-1])
+    assert neg["feature"].tolist() == [0, -1, -1] and neg["threshold"][0] == -np.inf and neg["default_left"][0]
+    assert neg["gain"][0] == approx(0.5 * (0.25 / 1.25 - 0.25 / 2.25)) and neg["weight"] == approx([0.5 / 2.25, 0.4, 0])
+    two = en.xgb_tree_fit([1, 2, 3, 4, 5, 6, np.nan], [.5, .5, -.5, -.5, .5, .5, .5], [.25] * 7, max_depth=2, lam=1,
+                          min_child_weight=0)                        # node 1 holds no blanks; x is blank elsewhere
+    assert two["threshold"][:2].tolist() == [4.5, 2.5] and two["default_left"][:2].tolist() == [False, False]
+    assert two["gain"][:2] == approx([0.5 * (2.25 / 1.75 - 2.25 / 2.75), 0.5 * (2 / 1.5)])
+    rng = np.random.default_rng(0)                                   # a +1 constraint holds across a deep tree
+    X = rng.normal(size=(300, 2))
+    yy = (rng.uniform(size=300) < 1 / (1 + np.exp(-np.sin(3 * X[:, 0]) - X[:, 1]))).astype(float)
+    m = en.xgb_fit(X, yy, n_rounds=20, lr=0.3, max_depth=4, monotone=[1, 0])
+    grid = np.c_[np.linspace(-3, 3, 200), np.full(200, 0.3)]
+    assert (np.diff(en.xgb_predict(m, grid)) >= -1e-12).all()
+
+
+def test_ensembles_xgb_tree_apply():
+    t = en.xgb_tree_fit([1, 2, 3, 4, np.nan], [0.5, 0.5, -0.5, -0.5, -0.5], [0.25] * 5, max_depth=1, lam=1,
+                        min_child_weight=0)
+    assert en.xgb_tree_apply(t, [[0], [3], [np.nan]]).tolist() == [1, 2, 2]
+
+
+def test_ensembles_xgb_fit():
+    m = en.xgb_fit([1, 2, 3, 4], [0, 0, 1, 1], n_rounds=2, lr=1, max_depth=1, lam=1, min_child_weight=0)
+    assert m["f0"] == 0 and m["rounds"] == 2 and [t["threshold"][0] for t in m["trees"]] == [2.5, 2.5]
+    assert m["trees"][0]["weight"][1:] == approx([-2 / 3, 2 / 3])
+    p = 1 / (1 + math.exp(2 / 3))
+    w2 = 2 * p / (2 * p * (1 - p) + 1)
+    assert m["trees"][1]["weight"][1:] == approx([-w2, w2]) and w2 == approx(0.468467, abs=1e-6)
+    assert (np.diff(m["train_loss"]) < 0).all()
+    v = en.xgb_fit([1, 2, 3, 4], [0, 0, 1, 1], n_rounds=10, lr=1, max_depth=1, lam=1, min_child_weight=0,
+                   X_val=[1, 4], y_val=[1, 0], patience=1)              # held-out patients the other way round
+    assert v["best_round"] == 0 and v["rounds"] == 1 and len(v["val_loss"]) == 2
+
+
+def test_ensembles_xgb_predict():
+    m = en.xgb_fit([1, 2, 3, 4], [0, 0, 1, 1], n_rounds=2, lr=1, max_depth=1, lam=1, min_child_weight=0)
+    P = en.xgb_predict(m, [1, 4], rounds=[0, 1, 2])
+    assert P[:, 0] == approx([0.5, 0.339244, 0.243215], abs=1e-6) and P[:, 1] == approx([0.5, 0.660756, 0.756785], abs=1e-6)
+    assert en.xgb_predict(m, [1, 4], proba=False) == approx([-1.135133, 1.135133], abs=1e-6)
+    assert en.xgb_predict(m, [4], rounds=[9])[0, 0] == approx(0.756785, abs=1e-6)
+
 # ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_evaluation_confusion():
     assert ev.confusion([0, 0, 1, 1], [0, 1, 1, 0]) == (1, 1, 1, 1)

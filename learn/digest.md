@@ -2,6 +2,13 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 06.04.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision and no unknowns. Round 1 confirmed the bounds, Z_m, the line search, the F* link and the Bayes logit −3.985 against the generator. During the build, the builder corrected its own failure analysis. Grouping patients by the generator's risk pulled every noisy estimate towards the middle, logistic regression's too, so AdaBoost looked under-confident at the top. Grouping by AdaBoost's own risk shows the true fault: its risks are too extreme (calibration slope 0.83 at the chosen 66 rounds, 0.71 at 400). The builder added `weighted_tree_fit`, `adaboost_fit` and `adaboost_score` to `shared/methods/ensembles.py`. The 🔬 paragraph cites Freund and Schapire 1997, Schapire et al. 1998 and Friedman, Hastie and Tibshirani 2000 from memory; none of them is in the library.
+
+Round 1:
+PASS — no findings.
+
 ## 06.03.01
 
 BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision. Round 1 reran the failure cell's high-risk band with extra trees grown on the forest's resamples (0.3501 against 0.3506), so the shortfall is not caused by the forest counting repeated rows in its leaves. Round 1's U1 is open: the top band's low risks may come from groups that stop early when no random cut leaves 20 patients on each side, not from cuts landing in the wrong place. The builder added `extra_tree_fit` and `extra_trees_fit` to `shared/methods/ensembles.py`. Geurts et al. (2006) is not in the library, and the 🔬 paragraph's account of it was written from memory.

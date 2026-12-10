@@ -1518,6 +1518,35 @@ def test_ensembles_extra_trees_fit():
     assert (a["idx"] == b["idx"]).all() and (en.extra_trees_fit(X, y, n_trees=2, seed=9)["idx"] == np.arange(60)).all()
 
 
+def test_ensembles_weighted_tree_fit():
+    t = en.weighted_tree_fit([1, 2, 3, 4], [0, 1, 0, 1])                          # equal weights: 1.5 and 3.5 tie; lower kept
+    assert t["threshold"][0] == 1.5 and t["impurity"][0] == approx(0.5)
+    t = en.weighted_tree_fit([1, 2, 3, 4], [0, 1, 0, 1], [0.1, 0.1, 0.1, 0.7])
+    assert t["threshold"][0] == 3.5 and t["vote"].tolist() == [1, -1, 1]
+    assert t["w"].tolist() == approx([1.0, 0.3, 0.7]) and t["impurity"][1] == approx(4 / 9)
+    rng = np.random.default_rng(0)
+    X, y, w = rng.normal(size=(80, 3)), rng.integers(0, 2, 80), rng.random(80)
+    t = en.weighted_tree_fit(X, y, w / w.sum(), max_depth=2)                      # weighted-majority leaves: error at most ½
+    sh = t["vote"][cl.tree_apply(t, X)]
+    assert (w * (sh != np.where(y > 0, 1, -1))).sum() / w.sum() <= 0.5 and t["depth"].max() <= 2
+
+
+def test_ensembles_adaboost_fit():
+    m = en.adaboost_fit([1, 2, 3, 4], [0, 1, 0, 1], n_rounds=2, keep_weights=True)
+    assert m["alpha"] == approx([0.5 * LN3, 0.5 * math.log(5)]) and m["error"] == approx([0.25, 1 / 6])
+    assert m["Z"][0] == approx(2 * math.sqrt(3 / 16)) and m["weights"][1] == approx([1 / 6, 1 / 6, 0.5, 1 / 6])
+    assert [t["threshold"][0] for t in m["trees"]] == [1.5, 3.5]
+    assert len(en.adaboost_fit([1, 2, 3, 4], [0, 0, 1, 1], n_rounds=5)["alpha"]) == 1   # one stump separates: stop
+
+
+def test_ensembles_adaboost_score():
+    m = en.adaboost_fit([1, 2, 3, 4], [0, 1, 0, 1], n_rounds=2)
+    a1, a2 = 0.5 * LN3, 0.5 * math.log(5)
+    assert en.adaboost_score(m, [1, 2, 3, 4]) == approx([-a1 - a2, a1 - a2, a1 - a2, a1 + a2])
+    assert en.adaboost_score(m, [1, 2, 3, 4], rounds=[1, 2])[0] == approx([-a1, a1, a1, a1])
+    assert en.adaboost_score(m, [4], proba=True) == approx([15 / 16])
+
+
 # ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_evaluation_confusion():
     assert ev.confusion([0, 0, 1, 1], [0, 1, 1, 0]) == (1, 1, 1, 1)

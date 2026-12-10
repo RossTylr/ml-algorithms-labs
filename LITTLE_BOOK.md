@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 55 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 56 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -565,3 +565,17 @@ A *decision tree* is a flowchart of yes/no questions ("severity above 6.75?") th
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `06_ensembles/03_extra_trees/01_extreme_randomisation.ipynb`</sub>
+
+### Adaptive Boosting
+
+Picture a ward sister training a new nurse on a stack of past case cards. Each card shows one patient's test results and whether they turned out to have the disease. The nurse writes one simple rule, such as "bm_02 above 1.08 means disease", and the sister clips a paperclip to every card the rule got wrong. In the next round the cards are weighed, not counted: a card with clips counts for more, so the nurse's next rule is pushed to get those cards right, even at the cost of a few easy ones. After many rounds every rule votes on a new patient, and a rule that got more of the weighted cards right gets a louder vote. That is AdaBoost, short for *adaptive boosting*.
+
+Each rule here is a *stump*: one yes/no question about one test, with an answer, disease or no disease, for each side. A *depth-2 tree* asks a second question on each side. A patient's *weight* is how much their card counts; all the weights add up to 1. The vote total is turned into a *risk*, a number between 0 and 1, by a fixed S-shaped curve.
+
+There is a catch. These patients were made up by a computer program, the *generator*, which knows each patient's true chance of the disease from their tests. Some patients have the diagnosis their tests made unlikely: a patient with the disease whose markers look normal, or one without it whose markers look high. This notebook calls them *against the odds*. Any rule that calls them right also calls wrong the larger number of patients with similar tests and the other diagnosis, so their cards keep collecting clips.
+
+Four scores judge the result on later patients. The *Brier score* is the average squared gap between the risk given and what happened (1 for disease, 0 for none): lower is better. The *AUC* is the chance that a patient with the disease gets a higher risk than one without: 0.5 is a coin toss, 1 is perfect. *Sensitivity* is the share of patients with the disease who are flagged; *specificity* is the share without it who are not. The *calibration slope* asks whether a risk can be taken at its word: it is 1 when the risks are spread out as far as the outcomes bear out, and below 1 when they are too extreme, too close to 0 and 1. How many rounds to run is chosen by *cross-validation* (CV): split the past patients into five parts, build on four, score the fifth, and rotate.
+
+> 📈 *After 400 rounds the {ODDS.sum()} patients against the odds ({ODDS.mean():.4f} of 2,000) hold {W[-1][ODDS].sum():.2f} of the weight*
+
+<sub>P1 · predict · `06_ensembles/04_adaboost/01_adaptive_boosting.ipynb`</sub>

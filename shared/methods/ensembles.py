@@ -1,7 +1,8 @@
 """shared.methods.ensembles — bootstrap, regression trees, bagging, random forests (with out-of-bag estimates, strength
-and correlation, and impurity and permutation importance), extremely randomised trees, voting, stumps, AdaBoost and
-gradient boosting from scratch (module 06). Stumps here are one-split trees: (feature, threshold, left value, right
-value). Regression trees use the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
+and correlation, and impurity and permutation importance), extremely randomised trees, voting, stumps, AdaBoost (on
+stumps, or on small weighted trees with a record of the patient weights) and gradient boosting from scratch (module 06).
+Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees and weighted trees use
+the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
 from __future__ import annotations
 
 import math
@@ -14,7 +15,8 @@ __all__ = ["bootstrap_sample", "regression_tree_fit", "regression_tree_predict",
            "oob_predict", "majority_vote", "soft_vote", "fit_stump", "stump_predict", "adaboost_step",
            "adaboost", "adaboost_predict", "gradient_boost", "gradient_boost_predict", "forest_tree_fit", "forest_fit",
            "forest_votes", "forest_predict_proba", "oob_mask", "forest_oob_proba", "strength_correlation",
-           "mdi_importance", "permutation_importance", "forest_oob_permutation", "extra_tree_fit", "extra_trees_fit"]
+           "mdi_importance", "permutation_importance", "forest_oob_permutation", "extra_tree_fit", "extra_trees_fit",
+           "weighted_tree_fit", "adaboost_fit", "adaboost_score"]
 
 
 def _X(X) -> np.ndarray:
@@ -743,3 +745,156 @@ def extra_trees_fit(X, y, n_trees: int = 100, max_features: int | None = None, m
     seeds = np.random.default_rng([seed, 1]).integers(0, 2 ** 31 - 1, len(idx))
     trees = [extra_tree_fit(X[i], y[i], max_features, min_leaf, max_depth, seed=int(s)) for i, s in zip(idx, seeds)]
     return {"trees": trees, "idx": idx, "n": n, "max_features": max_features}
+
+
+def _wgini_split(X, y, w, min_leaf: int) -> tuple[int, float, float]:
+    """(column, threshold, weighted Gini) of the best binary split of one node by weighted Gini, every column in one
+    vectorised pass; column −1 if no split is allowed. Ties (within 1e-12) go to the earlier column, then the lower
+    threshold."""
+    m, W, W1 = len(y), w.sum(), (w * y).sum()
+    o = np.argsort(X, axis=0, kind="stable")
+    xs = np.take_along_axis(X, o, 0)
+    wl, w1l = np.cumsum(w[o], axis=0)[:-1], np.cumsum((w * y)[o], axis=0)[:-1]     # weight and case weight on the left
+    wr, w1r = W - wl, W1 - w1l
+    nl = np.arange(1, m)[:, None]
+    ok = (xs[1:] > xs[:-1]) & (nl >= min_leaf) & (m - nl >= min_leaf) & (wl > 0) & (wr > 0)
+    if not ok.any():
+        return -1, float("nan"), float("inf")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        g = 2 * (w1l * (1 - w1l / wl) + w1r * (1 - w1r / wr)) / W
+    g = np.where(ok, g, np.inf).T.ravel()
+    b = int(np.flatnonzero(g <= g.min() + 1e-12)[0])
+    j, k = divmod(b, m - 1)
+    return j, float((xs[k, j] + xs[k + 1, j]) / 2), float(g[b])
+
+
+def weighted_tree_fit(X, y, w=None, max_depth: int = 1, min_leaf: int = 1) -> dict:
+    """A small classification tree grown on weighted patients, each final group voting for its weighted majority:
+    AdaBoost's weak learner (a stump at max_depth 1).
+
+    🗣️ Plain: a short flowchart of yes/no questions about the tests, built as a decision tree is, except that some
+    patients count for more than others: a patient of weight 3 pulls on every question as three patients would. Each
+    final group says "disease" if the patients with the disease hold at least half of the group's weight.
+    💻 Developer: depth-first with a stack. At each node every column is sorted (argsort); running sums of weight and of
+    case weight give the weighted Gini at every midpoint between distinct values in one vectorised pass; ties to the
+    earliest column, then the lowest cut; a split is kept only if it lowers the weighted Gini. Returns the flat layout
+    of classification.tree_fit (feature −1 at a leaf, threshold, left, right, n, n1, depth, impurity), plus "w" and
+    "w1" (each node's weight and case weight) and "vote" (±1 per node: +1 when w1 ≥ w/2), so classification.tree_apply
+    walks it. w defaults to equal weights. O(d·n log n) per level of depth; memory O(nodes).
+    🔬 Technical: node t splits on argmin_{j,s} Σ_{c∈{L,R}} W_c·2p_c(1 − p_c), p_c = W₁(c)/W(c), the Gini impurity of
+    the weighted empirical distribution (as sklearn's DecisionTreeClassifier with sample_weight). Each leaf predicts its
+    weighted majority, so the tree's weighted error is Σ_leaves min(W₁, W − W₁)/W ≤ ½, with equality only when every
+    leaf is exactly balanced: on its own weights a weighted-majority tree never does worse than chance.
+
+    Hand-derived: x = [1, 2, 3, 4], y = [0, 1, 0, 1]. With equal weights the cuts at 1.5 and 3.5 tie (Gini 1/3) and
+    the lower, 1.5, is kept. With w = [0.1, 0.1, 0.1, 0.7] the cut at 1.5 leaves 0.9·2·(8/9)(1/9) = 0.1778 and the cut
+    at 3.5 leaves 0.3·2·(1/3)(2/3) = 0.1333, so the root cuts at 3.5 and its leaves vote [−1, +1].
+    """
+    X, y = _X(X), np.asarray(y).astype(np.int64)
+    w = np.full(len(y), 1 / len(y)) if w is None else np.asarray(w, float)
+    cols = {k: [] for k in ("feature", "threshold", "left", "right", "n", "n1", "depth", "impurity", "w", "w1", "vote")}
+    stack = [(np.arange(len(y)), 0, -1, "left")]
+    while stack:
+        idx, dep, parent, side = stack.pop()
+        node, nt, ct, wt, w1 = len(cols["n"]), len(idx), int(y[idx].sum()), w[idx].sum(), (w[idx] * y[idx]).sum()
+        if parent >= 0:
+            cols[side][parent] = node
+        p = w1 / wt if wt > 0 else 0.0
+        for k, v in zip(cols, (-1, float("nan"), -1, -1, nt, ct, dep, 2 * p * (1 - p), wt, w1, 1 if p >= 0.5 else -1)):
+            cols[k].append(v)
+        if dep >= max_depth or p in (0.0, 1.0) or nt < 2 * min_leaf:
+            continue
+        j, t, gs = _wgini_split(X[idx], y[idx], w[idx], min_leaf)
+        if j < 0 or gs >= 2 * p * (1 - p) - 1e-12:
+            continue
+        cols["feature"][node], cols["threshold"][node] = j, t
+        m = X[idx, j] <= t
+        stack += [(idx[~m], dep + 1, node, "right"), (idx[m], dep + 1, node, "left")]
+    return {k: np.asarray(v, float if k in ("threshold", "impurity", "w", "w1") else np.int64) for k, v in cols.items()}
+
+
+def adaboost_fit(X, y, n_rounds: int = 100, max_depth: int = 1, keep_weights: bool = False) -> dict:
+    """Discrete AdaBoost on small weighted trees (stumps at max_depth 1): each round a tree is fitted to the current
+    patient weights, earns a say α from its weighted error, and the weight moves onto the patients it got wrong.
+
+    🗣️ Plain: every past patient starts with the same weight. A one-question rule is fitted; the patients it gets
+    wrong have their weight raised and the rest lowered, so that, judged on the new weights, that rule is no better
+    than a coin toss. The next rule is fitted to the new weights, so it has to attend to the patients the last one
+    missed. Each rule gets a say that grows the fewer (weighted) patients it got wrong.
+    💻 Developer: labels 0/1 → s = ±1; w = 1/n each. For m = 1..M: h = weighted_tree_fit(X, y, w, max_depth); ŝ = h's
+    leaf vote; ε = Σ w·[ŝ ≠ s]; stop (round not kept) if ε ≥ ½; α = ½ ln((1 − ε)/ε), ε floored at 1e-12;
+    Z = Σ w·exp(−α s ŝ) = 2√(ε(1 − ε)); w ← w·exp(−α s ŝ)/Z; stop after the round if ε = 0. Returns {"trees", "alpha",
+    "error", "Z", "max_depth"} and, with keep_weights, "weights": the (rounds + 1) × n array of w before each round and
+    after the last. O(M·d·n log n) for stumps; memory O(M·nodes), plus O(M·n) with keep_weights.
+    🔬 Technical: Freund and Schapire (1997); Mohri, Rostamizadeh and Talwalkar (2018, ch. 7). D₁ = uniform;
+    D_{m+1}(i) = D_m(i)·exp(−α_m sᵢh_m(xᵢ))/Z_m; after the update h_m has weighted error exactly ½ under D_{m+1}. The
+    training error of sign F_M, F_M = Σ α_m h_m, is at most Π_m Z_m = Π_m 2√(ε_m(1 − ε_m)) ≤ exp(−2 Σ_m (½ − ε_m)²).
+    AdaBoost is coordinate descent on the exponential loss (1/n) Σᵢ exp(−sᵢF(xᵢ)) = Π_m Z_m, with α_m the exact line
+    search; D_{m+1}(i) ∝ exp(−sᵢF_m(xᵢ)), so a patient's weight is set by how far the vote so far is on the wrong side.
+
+    Hand-derived: x = [1, 2, 3, 4], y = [0, 1, 0, 1], two stumps. Round 1 cuts at 1.5 and votes [−1, +1, +1, +1]: the
+    3rd patient is wrong, ε = ¼, α = ½ ln 3 = 0.5493, Z = 2√(3/16) = 0.8660, and the weights become [⅙, ⅙, ½, ⅙], under
+    which round 1's stump has weighted error ½. Round 2 cuts at 3.5 and votes [−1, −1, −1, +1]: ε = ⅙, α = ½ ln 5 =
+    0.8047.
+    """
+    X, y = _X(X), np.asarray(y).astype(np.int64)
+    y = (y > 0).astype(np.int64)
+    s = np.where(y > 0, 1.0, -1.0)
+    w = np.full(len(y), 1 / len(y))
+    out = {"trees": [], "alpha": [], "error": [], "Z": [], "max_depth": max_depth}
+    W = [w]
+    for _ in range(n_rounds):
+        t = weighted_tree_fit(X, y, w, max_depth)
+        sh = t["vote"][tree_apply(t, X)].astype(float)
+        eps = float(w[sh != s].sum() / w.sum())
+        if eps >= 0.5 - 1e-12:
+            break
+        a = 0.5 * math.log((1 - max(eps, 1e-12)) / max(eps, 1e-12))
+        u = w * np.exp(-a * s * sh)
+        out["trees"].append(t)
+        out["alpha"].append(a)
+        out["error"].append(eps)
+        out["Z"].append(float(u.sum() / w.sum()))
+        w = u / u.sum()
+        W.append(w)
+        if eps == 0:
+            break
+    out["alpha"], out["error"], out["Z"] = (np.asarray(out[k]) for k in ("alpha", "error", "Z"))
+    if keep_weights:
+        out["weights"] = np.asarray(W)
+    return out
+
+
+def adaboost_score(model: dict, X, rounds=None, proba: bool = False) -> np.ndarray:
+    """AdaBoost's weighted vote F(x) = Σ α_m h_m(x), after every round or after each round count listed; with proba,
+    the vote read as a risk, 1/(1 + e^(−2F)).
+
+    🗣️ Plain: each rule votes +α for "disease" or −α for "no disease"; the patient's score is the total. A large
+    positive total is a strong "disease", a large negative one a strong "no disease". To read the total as a risk
+    between 0 and 1, pass twice the total through the logistic curve, the S-shaped curve that turns any number into a
+    proportion.
+    💻 Developer: h_m(x) = vote[tree_apply(tree_m, X)]; running sum over m, kept at each count in rounds (sorted
+    ascending; counts beyond the model's length keep the full sum). Returns (n,) for rounds None, else
+    (len(rounds), n); proba maps F to 1/(1 + exp(−2F)). O(M·n·depth); memory O(len(rounds)·n).
+    🔬 Technical: F_M(x) = Σ_{m≤M} α_m h_m(x). The population minimiser of E[exp(−sF(x))] is F*(x) =
+    ½ ln(η(x)/(1 − η(x))), η(x) = P(s = 1 | x) (Friedman, Hastie and Tibshirani 2000), hence the link 1/(1 + e^(−2F)).
+    That link estimates η only insofar as F_M is near F*; the exponential loss on a finite sample is driven towards 0 by
+    letting |F| grow, so after many rounds the risks it gives need not be calibrated.
+
+    Hand-derived: the two-round model of adaboost_fit's example gives F = [−α₁ − α₂, α₁ − α₂, α₁ − α₂, α₁ + α₂] =
+    [−1.3540, −0.2554, −0.2554, 1.3540]; after round 1 alone, F = [−0.5493, 0.5493, 0.5493, 0.5493]; the last patient's
+    risk is 1/(1 + e^(−ln 3 − ln 5)) = 15/16 = 0.9375.
+    """
+    X = _X(X)
+    F, out = np.zeros(len(X)), []
+    want = None if rounds is None else sorted(int(r) for r in rounds)
+    k = 0
+    for m, (a, t) in enumerate(zip(model["alpha"], model["trees"]), start=1):
+        F = F + a * t["vote"][tree_apply(t, X)]
+        while want is not None and k < len(want) and want[k] == m:
+            out.append(F.copy())
+            k += 1
+    if want is not None:
+        out += [F.copy()] * (len(want) - k)
+        F = np.asarray(out)
+    return 1 / (1 + np.exp(-2 * F)) if proba else F

@@ -1846,6 +1846,28 @@ def test_evaluation_calibration_bins():
     assert c["pred"] == approx([0.2, 0.7]) and c["obs"] == approx([0, 1]) and list(c["n"]) == [2, 2] and c["ece"] == approx(0.25)
     assert ev.calibration_bins([0, 1, 0, 1], [0.5] * 4, n_bins=2)["ece"] == approx(0)   # flat risk at the prevalence
 
+def test_evaluation_regression_metrics():
+    m = ev.regression_metrics([1, 2, 4], [2, 2, 2])
+    assert m["MSE"] == approx(5 / 3) and m["RMSE"] == approx(1.29099445) and m["MAE"] == approx(1)
+    assert m["MAPE"] == approx(50) and m["R2"] == approx(-1 / 14)
+    assert m["R2"] == approx(rg.r_squared([1, 2, 4], [2, 2, 2]))
+    rows = ev.regression_metrics(np.array([[1, 2, 4], [2, 2, 2]]), [2, 2, 2])     # one set per row
+    assert rows["MSE"] == approx([5 / 3, 0]) and rows["MAPE"] == approx([50, 0])
+
+
+def test_evaluation_lognormal_best_point():
+    assert ev.lognormal_best_point(0, 1, "squared") == approx(1.64872127)
+    assert ev.lognormal_best_point(0, 1, "absolute") == approx(1)
+    assert ev.lognormal_best_point(0, 1, "percentage") == approx(0.36787944)
+    assert ev.lognormal_best_point(0, 1, "quantile", tau=0.5) == approx(1)
+    assert ev.lognormal_best_point(0, 1, "quantile", tau=0.84134475) == approx(2.71828183)
+    with pytest.raises(ValueError):
+        ev.lognormal_best_point(0, 1, "huber")
+    rng = np.random.default_rng(0)                       # the percentage minimiser, checked on a sample
+    y, c = np.exp(rng.normal(0, 1, 200_000)), np.linspace(0.2, 0.6, 401)
+    assert c[np.argmin([np.mean(np.abs(y - k) / y) for k in c])] == approx(0.36787944, abs=0.01)
+
+
 # ── numerics ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_numerics_machine_epsilon():
     assert nu.machine_epsilon(np.float16) == 2 ** -10 == 0.0009765625

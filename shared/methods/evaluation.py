@@ -7,7 +7,8 @@ import math
 import numpy as np
 
 __all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "auc_midrank", "auc_at_risk", "mcc",
-           "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision", "calibration_bins"]
+           "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision", "calibration_bins",
+           "regression_metrics", "lognormal_best_point"]
 
 
 def confusion(y_true, y_pred) -> tuple[int, int, int, int]:
@@ -301,3 +302,58 @@ def calibration_bins(y_true, p, n_bins: int = 10) -> dict:
     obs = np.array([y[g].mean() for g in groups])
     n = np.array([len(g) for g in groups])
     return {"pred": pred, "obs": obs, "n": n, "ece": float(np.sum(n / n.sum() * np.abs(obs - pred)))}
+
+
+# ── regression metrics (29.02.01) ───────────────────────────────────────────────────────────────────────────────────
+def regression_metrics(y, yhat) -> dict:
+    """MSE, RMSE, MAE, MAPE (in %) and R² of predictions against outcomes; one set per row when y is 2-D.
+
+    🗣️ Plain: five ways to score how far predicted stays fell from actual stays. The *error* is actual minus predicted.
+    MSE averages the squared errors; RMSE is its square root, back in days; MAE averages the errors with their sign
+    dropped, in days; MAPE averages each error as a percentage of that patient's actual stay; R² is the share of the
+    spread in stays between patients that the predictions account for (1 perfect, 0 no better than giving everyone
+    the average stay of the patients scored, below 0 worse).
+    💻 Developer: e = y − ŷ along the last axis; O(n) time per row, O(m·n) memory for an (m, n) y; ŷ broadcasts against
+    y. Returns floats for 1-D y, arrays of length m for (m, n) y. MAPE needs every y ≠ 0.
+    🔬 Technical: MSE = n⁻¹Σeᵢ², RMSE = √MSE, MAE = n⁻¹Σ|eᵢ|, MAPE = 100·n⁻¹Σ|eᵢ|/|yᵢ|, R² = 1 − Σeᵢ²/Σ(yᵢ − ȳ)² with ȳ
+    the mean of the y scored, so on fixed y, R² is a decreasing linear function of MSE. On 1-D input R² equals
+    regression.r_squared.
+
+    Hand-derived: y = [1, 2, 4], ŷ = [2, 2, 2] → e = [−1, 0, 2]: MSE 5/3 = 1.66666667, RMSE √(5/3) = 1.29099445,
+    MAE 3/3 = 1, MAPE 100·(1/1 + 0/2 + 2/4)/3 = 50, R² = 1 − 5/(14/3) = −1/14 = −0.07142857.
+    """
+    y = np.asarray(y, float)
+    e = y - np.asarray(yhat, float)
+    mse = (e ** 2).mean(axis=-1)
+    tot = ((y - y.mean(axis=-1, keepdims=True)) ** 2).sum(axis=-1)
+    out = {"MSE": mse, "RMSE": np.sqrt(mse), "MAE": np.abs(e).mean(axis=-1), "MAPE": 100 * np.abs(e / y).mean(axis=-1),
+           "R2": 1 - (e ** 2).sum(axis=-1) / tot}
+    return {k: float(v) for k, v in out.items()} if y.ndim == 1 else out
+
+
+def lognormal_best_point(mu, sigma: float, loss: str, tau: float = 0.5):
+    """The one predicted value with the smallest expected loss when the outcome is log-normal.
+
+    🗣️ Plain: when stays are spread the way this generator spreads them (most short, a long tail of long ones), each
+    score is best served by a different single guess: squared error by the average stay, absolute error by the middle
+    stay (half stay longer), percentage error by a shorter one, and a cost that charges tau per day a stay runs past
+    the guess and 1 − tau per day it falls short by the stay that a share 1 − tau of patients outlast.
+    💻 Developer: closed form, vectorised over mu; loss in {"squared", "absolute", "percentage", "quantile"}; O(1) per
+    value; scipy.stats.norm.ppf for the quantile.
+    🔬 Technical: Y = exp(μ + σZ), Z ~ N(0, 1). argmin_c E(Y − c)² = EY = exp(μ + σ²/2). argmin_c E|Y − c| = the
+    median, exp(μ). argmin_c E|Y − c|/Y is the median of the density ∝ f(y)/y, which is log-normal(μ − σ², σ²) (with
+    u = ln y, e^(−u)·exp(−(u − μ)²/2σ²) ∝ exp(−(u − μ + σ²)²/2σ²)), so exp(μ − σ²). argmin_c E ρ_τ(Y − c) is the
+    τ-quantile, exp(μ + σΦ⁻¹(τ)) (regression.pinball_loss).
+
+    Hand-derived: μ = 0, σ = 1: squared e^0.5 = 1.64872127; absolute 1; percentage e^−1 = 0.36787944; quantile at
+    τ = 0.5 → 1, at τ = Φ(1) = 0.84134475 → e = 2.71828183.
+    """
+    from scipy.stats import norm
+    mu = np.asarray(mu, float)
+    shift = {"squared": sigma ** 2 / 2, "absolute": 0.0, "percentage": -sigma ** 2}.get(loss)
+    if shift is None:
+        if loss != "quantile":
+            raise ValueError(f"loss must be squared, absolute, percentage or quantile, not {loss!r}")
+        shift = sigma * norm.ppf(tau)
+    out = np.exp(mu + shift)
+    return float(out) if out.ndim == 0 else out

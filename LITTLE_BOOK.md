@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 63 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 64 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -657,3 +657,11 @@ Picture a sentry at a gate where very few vehicles carry anything dangerous. A s
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `29_evaluation/01_classification_metrics/01_diagnostic_accuracy_sensitivity_specificity_ppv_npv_roc_mcc_κ.ipynb`</sub>
+
+### MSE, RMSE, MAE, MAPE & R²
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *25 stays (1%) re-recorded at 90 days: MSE ×{at(*
+
+<sub>P2 · decide · `29_evaluation/02_regression_metrics/01_mse_rmse_mae_mape_r².ipynb`</sub>

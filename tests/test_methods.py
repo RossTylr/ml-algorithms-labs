@@ -1928,6 +1928,68 @@ def test_evaluation_mean_average_precision():
     y, s, g = [1, 0, 1, 0, 1, 0, 1, 0, 0], [5, 4, 3, 2, 1, 2, 1, 2, 1], list("AAAAABBCC")
     assert ev.mean_average_precision(y, s, g) == approx(0.6277778)
 
+
+# ── evaluation: cross-validation schemes, nested selection, paired tests (29.04.01) ──────────────────────────────────
+def _covers(folds, n):
+    tests = np.concatenate([te for _, te in folds])
+    return sorted(tests.tolist()) == list(range(n)) and all(set(tr).isdisjoint(te) for tr, te in folds)
+
+
+def test_evaluation_stratified_kfold_indices():
+    y = [1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+    folds = ev.stratified_kfold_indices(y, 3)
+    assert [te.tolist() for _, te in folds] == [[2, 3, 6, 9], [0, 4, 7], [1, 5, 8]]
+    assert all(np.asarray(y)[te].sum() == 1 for _, te in folds) and _covers(folds, 10)
+    yr = np.random.default_rng(0).binomial(1, 0.2, 503)
+    sh = ev.stratified_kfold_indices(yr, 5, seed=1)
+    assert _covers(sh, 503) and np.ptp([yr[te].sum() for _, te in sh]) <= 1 and np.ptp([len(te) for _, te in sh]) <= 1
+
+
+def test_evaluation_group_kfold_indices():
+    g = list("aabbbcddef")
+    folds = ev.group_kfold_indices(g, 3)
+    assert [te.tolist() for _, te in folds] == [[0, 1, 8, 9], [2, 3, 4], [5, 6, 7]] and _covers(folds, 10)
+    gr = np.random.default_rng(0).integers(0, 200, 1000)
+    sh = ev.group_kfold_indices(gr, 5, seed=3)
+    assert _covers(sh, 1000) and all(set(gr[tr]).isdisjoint(gr[te]) for tr, te in sh)
+
+
+def test_evaluation_temporal_kfold_indices():
+    folds = ev.temporal_kfold_indices([1, 2, 2, 3, 4, 5, 6, 7, 8, 9], 4)
+    assert [te.tolist() for _, te in folds] == [[3], [4, 5], [6, 7], [8, 9]]
+    assert [tr.tolist() for tr, _ in folds] == [[0, 1, 2], [0, 1, 2, 3], [0, 1, 2, 3, 4, 5], list(range(8))]
+    t = [5, 1, 9, 3, 7, 2, 8, 4, 6, 0]
+    assert all(max(np.take(t, tr)) < min(np.take(t, te)) for tr, te in ev.temporal_kfold_indices(t, 4))
+
+
+def test_evaluation_cv_select():
+    y = np.array([0, 0, 0, 1, 1, 1])
+    sel = ev.cv_select(lambda c, tr, te: np.abs(y[te] - c).mean(), [0, 1], ev.kfold_indices(6, 3))
+    assert sel["table"].tolist() == [[0, 0.5, 1], [1, 0.5, 0]] and sel["means"].tolist() == [0.5, 0.5]
+    assert sel["best"] == 0 and sel["best_score"] == 0.5
+
+
+def test_evaluation_nested_cv():
+    y = np.array([0, 0, 0, 1, 1, 1])
+    nest = ev.nested_cv(lambda c, tr, te: np.abs(y[te] - c).mean(), [0, 1], ev.kfold_indices(6, 3),
+                        lambda tr: [(tr[a], tr[b]) for a, b in ev.kfold_indices(len(tr), 2)])
+    assert nest["chosen"].tolist() == [1, 0, 0] and nest["scores"].tolist() == [1, 0.5, 1]
+    assert nest["estimate"] == approx(0.8333333) and nest["inner_best"].tolist() == [0.25, 0.5, 0.25]
+
+
+def test_evaluation_paired_cv_t():
+    r = ev.paired_cv_t([1, 2, 3, 4, 5])
+    assert r["mean"] == 3 and r["se"] == approx(0.7071068) and r["t"] == approx(4.2426407) and r["df"] == 4
+    c = ev.paired_cv_t([1, 2, 3, 4, 5], test_train_ratio=0.25)
+    assert c["se"] == approx(1.0606602) and c["t"] == approx(2.8284271) and c["p"] > r["p"]
+    assert c["lo"] < r["lo"] < 3 < r["hi"] < c["hi"]
+
+
+def test_evaluation_five_by_two_t():
+    r = ev.five_by_two_t([[1, 3], [2, 2], [0, 4], [1, 1], [3, 1]])
+    assert r["mean"] == 1 and r["se"] == approx(1.5491933) and r["t"] == approx(0.6454972) and r["df"] == 5
+    assert r["lo"] < 1 < r["hi"] and 0.5 < r["p"] < 0.6
+
 # ── numerics ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_numerics_machine_epsilon():
     assert nu.machine_epsilon(np.float16) == 2 ** -10 == 0.0009765625

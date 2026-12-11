@@ -82,3 +82,6 @@
 - 2026-12-11 14:57 29.03.01: builder attempt 1 passed the gates with --execute (14/14); skeptic round 1 launched; AC power. If stopped here: resume 29.03.01 at step 4 (fresh skeptic round 1) on the working-tree notebook.
 - 2026-12-11 15:04 29.03.01: skeptic round 1 REVISE (F1 PLAIN, F2 AMRHEIN, F3 BOX; saved in scratch/29.03.01/round1.txt along with a pre-revision copy); revision sent to the builder. If stopped here: resume at step 5 (send round1.txt's F-lines to a builder).
 - 2026-12-11 15:09 29.03.01: revision done (cells 2, 10, 11, 12, 13 and quiz Q5); gates pass with --execute (14/14) (builder attempt 2); fresh skeptic round 2 launched. If stopped here: resume at step 6 (fresh skeptic); round 1 is in scratch/29.03.01/round1.txt.
+- 2026-12-11 15:17 29.03.01: skeptic round 2 REVISE, 3 findings standing; committed and pushed (9d3e124). 29.04.01: builder started; battery 100% discharging; run ends 21:00, last start about 20:00. If stopped here: discard uncommitted changes to 29.04.01 and anything its builder added, and rebuild 29.04.01 from step 1.
+- Fri 11 Dec 17:36 — 29.04.01 gates 14/14 pass (--execute); skeptic round 1 launched. Resume: await skeptic; on REVISE copy to scratch/29.04.01/pre-revision.ipynb and send F-lines to builder ad8870b5e2db0c3c7.
+- Fri 11 Dec 17:45 — 29.04.01 BUILT attempts=1 skeptic=PASS standing=0; committing.

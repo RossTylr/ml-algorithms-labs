@@ -9,7 +9,9 @@ import numpy as np
 __all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "auc_midrank", "auc_at_risk", "mcc",
            "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision", "calibration_bins",
            "regression_metrics", "lognormal_best_point", "silhouette_values", "adjusted_rand_index",
-           "normalised_mutual_information", "ndcg", "ranked_average_precision", "mean_average_precision"]
+           "normalised_mutual_information", "ndcg", "ranked_average_precision", "mean_average_precision",
+           "stratified_kfold_indices", "group_kfold_indices", "temporal_kfold_indices", "cv_select", "nested_cv",
+           "paired_cv_t", "five_by_two_t"]
 
 
 def confusion(y_true, y_pred) -> tuple[int, int, int, int]:
@@ -539,3 +541,182 @@ def mean_average_precision(relevant, score, groups, k: int | None = None) -> flo
     y, s, g = np.asarray(relevant, float), np.asarray(score, float), np.asarray(groups)
     aps = [ranked_average_precision(y[g == q], s[g == q], k) for q in np.unique(g)]
     return float(np.nanmean(aps))
+
+
+# ── cross-validation schemes, nested selection and paired tests (29.04.01) ──────────────────────────────────────────
+def _pairs(n: int, fold_of: np.ndarray, k: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    return [(np.flatnonzero(fold_of != i), np.flatnonzero(fold_of == i)) for i in range(k)]
+
+
+def stratified_kfold_indices(y, k: int, seed: int | None = None) -> list[tuple[np.ndarray, np.ndarray]]:
+    """K-fold splits in which every fold holds the outcome's own share, to within one patient per outcome group.
+
+    🗣️ Plain: deal one outcome group's cards round the k piles, then the other group's, carrying on from the pile
+    where the first deal stopped, so every pile gets its fair share of readmissions and the piles end up the same
+    size, give or take one card.
+    💻 Developer: order = each class's rows in turn (classes sorted), shuffled within class when seed is given; the
+    j-th row in that order goes to fold j mod k; returns [(train, test), …] as sorted index arrays; O(n).
+    🔬 Technical: each fold's count of class c is ⌊n_c/k⌋ or ⌈n_c/k⌉, so its outcome share differs from n_c/n by
+    less than 1/|fold| (unstratified folds have a hypergeometric count); fold sizes differ by at most one.
+
+    Hand-derived: y = [1, 1, 1, 0, 0, 0, 0, 0, 0, 0], k = 3, no shuffle: order rows 3–9, then 0–2; test folds
+    {2, 3, 6, 9}, {0, 4, 7}, {1, 5, 8}, each with one readmitted.
+    """
+    y, rng = np.asarray(y), np.random.default_rng(seed)
+    order = np.concatenate([rng.permutation(np.flatnonzero(y == c)) if seed is not None else np.flatnonzero(y == c)
+                            for c in np.unique(y)])
+    fold_of = np.empty(len(y), int)
+    fold_of[order] = np.arange(len(y)) % k
+    return _pairs(len(y), fold_of, k)
+
+
+def group_kfold_indices(groups, k: int, seed: int | None = None) -> list[tuple[np.ndarray, np.ndarray]]:
+    """K-fold splits that keep each patient's admissions together, in one test fold.
+
+    🗣️ Plain: take the patients one at a time, in a shuffled order, and put all of a patient's admission cards on
+    whichever of the k piles is smallest so far; no patient is ever both taught and tested on.
+    💻 Developer: u = unique groups (shuffled when seed is given); each goes to argmin(fold sizes so far), the first
+    fold on ties; test fold i = every row of the groups in fold i; returns [(train, test), …]; O(n log n + G·k).
+    🔬 Technical: a partition of the groups, so no group has rows on both sides: an effect shared by a group's rows
+    and learned in training cannot reach its test rows. Least-loaded assignment keeps the largest and smallest fold
+    within one largest group of each other.
+
+    Hand-derived: groups [a, a, b, b, b, c, d, d, e, f], k = 3, no shuffle: a → 0, b → 1, c → 2, d → 2, e → 0, f → 0
+    (sizes tied at 3, first fold): test folds {0, 1, 8, 9}, {2, 3, 4}, {5, 6, 7}.
+    """
+    g = np.asarray(groups)
+    u, inv, cnt = np.unique(g, return_inverse=True, return_counts=True)
+    order = np.random.default_rng(seed).permutation(len(u)) if seed is not None else np.arange(len(u))
+    size, fold_of_group = np.zeros(k, int), np.empty(len(u), int)
+    for q in order:
+        f = int(np.argmin(size))
+        fold_of_group[q], size[f] = f, size[f] + cnt[q]
+    return _pairs(len(g), fold_of_group[inv.ravel()], k)
+
+
+def temporal_kfold_indices(times, k: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Forward-chaining folds: the admissions in time order are cut into k + 1 blocks; fold j trains on the blocks
+    before block j and tests on block j, so every test admission is later than every admission its model learned from.
+
+    🗣️ Plain: line the admission cards up by date and cut the line into k + 1 stretches. Test on the second stretch
+    with a model taught on the first, then on the third with a model taught on the first two, and so on: always
+    tested on later patients, with the teaching pile growing each time.
+    💻 Developer: s = sort(times); cuts c_j = s[⌊j·n/(k + 1)⌋ − 1], j = 1…k; block(t) = #{j: t > c_j}; fold j:
+    train = block < j, test = block = j; ties at a cut stay in the earlier block; returns k pairs; O(n log n).
+    🔬 Technical: an expanding-window (rolling-origin) evaluation. Fold j trains on about j·n/(k + 1) rows, so the k
+    scores estimate performance at training sizes n/(k + 1) to k·n/(k + 1), all below n: under a law that does not
+    change with time their mean is biased against the model fitted on all n; under drift each score is one step ahead.
+
+    Hand-derived: times [1, 2, 2, 3, 4, 5, 6, 7, 8, 9], k = 4: cuts 2, 3, 5, 7; blocks 0 0 0 1 2 2 3 3 4 4; test
+    folds {3}, {4, 5}, {6, 7}, {8, 9}, trained on rows 0–2, 0–3, 0–5, 0–7.
+    """
+    t = np.asarray(times)
+    s, n = np.sort(t), len(t)
+    cuts = np.array([s[(j * n) // (k + 1) - 1] for j in range(1, k + 1)])
+    block = (t[:, None] > cuts[None, :]).sum(axis=1)
+    return [(np.flatnonzero(block < j), np.flatnonzero(block == j)) for j in range(1, k + 1)]
+
+
+def cv_select(score, candidates, folds) -> dict:
+    """Cross-validate every candidate on the same folds and pick the lowest mean score (a cost or an error: lower is
+    better).
+
+    🗣️ Plain: give each candidate model the same k practice exams and keep the one with the best average mark. That
+    average was the best of several tries, so as a forecast of the winner's real mark it flatters the winner.
+    💻 Developer: table[g, i] = score(candidates[g], train_i, test_i); means = table.mean(1); best = argmin, the first
+    on ties; returns {"table", "means", "best", "best_score"}; O(G·k) calls to score.
+    🔬 Technical: with CV estimates m̂_g, each unbiased for its candidate's expected risk m_g at the folds' training
+    size, best_score = min_g m̂_g and E[min_g m̂_g] ≤ min_g m_g ≤ E[m_ĝ]: biased low for the selected candidate's
+    risk unless one candidate wins by far more than the spread of the m̂_g (Varma and Simon 2006; Cawley and Talbot
+    2010).
+
+    Hand-derived: y = [0, 0, 0, 1, 1, 1], candidates the constant predictions 0 and 1, score = mean |y[test] − c|,
+    unshuffled folds {0, 1}, {2, 3}, {4, 5}: table [[0, 0.5, 1], [1, 0.5, 0]], means [0.5, 0.5], best 0 (first on the
+    tie), best_score 0.5.
+    """
+    table = np.array([[float(score(c, tr, te)) for tr, te in folds] for c in candidates])
+    means = table.mean(axis=1)
+    best = int(np.argmin(means))
+    return {"table": table, "means": means, "best": best, "best_score": float(means[best])}
+
+
+def nested_cv(score, candidates, outer, make_inner) -> dict:
+    """Nested cross-validation: an honest estimate of the procedure "pick the candidate with the best cross-validated
+    score, then refit it". Inside each outer training set cv_select picks on inner folds; the pick is refitted on the
+    whole outer training set and scored once on the outer test fold, which played no part in the choice.
+
+    🗣️ Plain: to mark a way of choosing a model, run the whole choosing on each practice exam's study material, then
+    mark the chosen model on an exam paper the choosing never saw. The marks belong to the way of choosing, not to
+    any one model.
+    💻 Developer: for (tr, te) in outer: sel = cv_select(score, candidates, make_inner(tr)); s = score(candidates[
+    sel["best"]], tr, te); make_inner(tr) returns folds of absolute row indices inside tr; returns {"scores", "chosen",
+    "inner_best", "estimate" = mean(scores)}; O(k_out·(G·k_in + 1)) calls to score.
+    🔬 Technical: each outer score is a held-out estimate of the risk of the whole procedure (select by inner CV, then
+    refit) trained on |tr| rows, because te is independent of the selection; the mean estimates that procedure's
+    expected risk at training size about n(k_out − 1)/k_out, not the risk of the model the procedure picks on all n.
+
+    Hand-derived: y = [0, 0, 0, 1, 1, 1], candidates 0 and 1, score = mean |y[test] − c|, outer folds {0, 1},
+    {2, 3}, {4, 5}, inner = two unshuffled folds of each outer training set: picks 1, 0 (tie), 0; outer scores 1,
+    0.5, 1; estimate 0.8333, against cv_select's 0.5 on the same outer folds.
+    """
+    scores, chosen, inner_best = [], [], []
+    for tr, te in outer:
+        sel = cv_select(score, candidates, make_inner(tr))
+        scores.append(float(score(candidates[sel["best"]], tr, te)))
+        chosen.append(sel["best"])
+        inner_best.append(sel["best_score"])
+    return {"scores": np.array(scores), "chosen": np.array(chosen), "inner_best": np.array(inner_best),
+            "estimate": float(np.mean(scores))}
+
+
+def paired_cv_t(d, test_train_ratio: float = 0.0, level: float = 0.95) -> dict:
+    """Paired t-test and interval for the mean of per-fold differences between two models scored on the same folds;
+    test_train_ratio = n_test/n_train gives the Nadeau–Bengio corrected resampled t, 0 the naive t.
+
+    🗣️ Plain: on each practice exam, subtract model B's mark from model A's, and ask whether the average difference
+    is bigger than its wobble. The naive version treats the exams as unrelated; but they are set from the same
+    patients, so their differences rise and fall together and the true wobble is bigger. The correction widens it.
+    💻 Developer: J = len(d); d̄ = mean(d); s² = var(d, ddof=1); se = √((1/J + ratio)·s²); t = d̄/se; df = J − 1;
+    p = 2·P(T_df > |t|); interval d̄ ± t_{df,(1+level)/2}·se; returns {"mean", "se", "t", "df", "p", "lo", "hi"}; O(J).
+    🔬 Technical: if the J differences share variance σ² and pairwise correlation ρ, Var(d̄) = σ²(ρ + (1 − ρ)/J), and
+    E s² = (1 − ρ)σ², so Var(d̄) = E s²·(1/J + ρ/(1 − ρ)). The naive t takes ρ = 0. Nadeau and Bengio (2003) take
+    ρ = n_test/(n_train + n_test), so ρ/(1 − ρ) = n_test/n_train: a heuristic, not a derivation, and the df stay J − 1.
+
+    Hand-derived: d = [1, 2, 3, 4, 5]: mean 3, s² = 2.5; naive se = √0.5 = 0.7071, t = 4.2426, df 4; with ratio
+    0.25, se = √(0.45·2.5) = 1.0607, t = 2.8284.
+    """
+    from scipy.stats import t as tdist
+    d = np.asarray(d, float).ravel()
+    J, m = len(d), float(d.mean())
+    se = math.sqrt((1 / J + test_train_ratio) * d.var(ddof=1))
+    q = float(tdist.ppf((1 + level) / 2, J - 1))
+    t = m / se if se > 0 else math.copysign(math.inf, m) if m else 0.0
+    return {"mean": m, "se": se, "t": t, "df": J - 1, "p": float(2 * tdist.sf(abs(t), J - 1)),
+            "lo": m - q * se, "hi": m + q * se}
+
+
+def five_by_two_t(d, level: float = 0.95) -> dict:
+    """Dietterich's 5×2cv paired t-test: five replications of 2-fold cross-validation; the first difference divided by
+    the pooled within-replication spread, on 5 degrees of freedom.
+
+    🗣️ Plain: split the patients in half five times; each time teach both models on one half and test on the other,
+    then swap. The two halves of one split share no patients, so how far a split's two differences disagree is a
+    fair measure of the wobble.
+    💻 Developer: d has shape (5, 2); d̄_i = mean(d_i); s_i² = Σ_j (d_ij − d̄_i)²; se = √(mean_i s_i²); t = d_11/se;
+    df = 5; p = 2·P(T_5 > |t|); interval d_11 ± t_{5,(1+level)/2}·se; returns {"mean" (= d_11), "se", "t", "df", "p",
+    "lo", "hi"}; O(1).
+    🔬 Technical: if d_i1 and d_i2 are Normal, independent, with mean 0 and variance σ² under H₀, then s_i²/σ² ~ χ²₁;
+    treating the five s_i² as independent of each other and of d_11 gives t ~ t₅ (Dietterich 1998). It compares the
+    two procedures at training size n/2, and its numerator is a single difference, so its power is low.
+
+    Hand-derived: d = [[1, 3], [2, 2], [0, 4], [1, 1], [3, 1]]: s² = 2, 0, 8, 0, 2, mean 2.4; se = 1.5492,
+    t = 1/1.5492 = 0.6455, df 5.
+    """
+    from scipy.stats import t as tdist
+    d = np.asarray(d, float).reshape(5, 2)
+    s2 = ((d - d.mean(axis=1, keepdims=True)) ** 2).sum(axis=1)
+    se, m = math.sqrt(s2.mean()), float(d[0, 0])
+    q = float(tdist.ppf((1 + level) / 2, 5))
+    t = m / se if se > 0 else math.copysign(math.inf, m) if m else 0.0
+    return {"mean": m, "se": se, "t": t, "df": 5, "p": float(2 * tdist.sf(abs(t), 5)), "lo": m - q * se,
+            "hi": m + q * se}

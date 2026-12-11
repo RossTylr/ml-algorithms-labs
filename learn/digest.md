@@ -2,6 +2,13 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 29.04.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision. admissions has no `return_truth`, so the notebook replays the generator's random stream to recover the true risks, with an assert that the recovered ages round to the recorded ones; round 1 confirmed this against `datasets/__init__.py` and recomputed the by-hand table (naive SE 0.200, corrected SE 0.300). Round 1 raised two near-misses that it did not count as findings. First, the clinical cell's reason that stratified folds are not truer rests on size alone, while the outputs show stratified CV slightly closer to the truth. Second, preferring nested CV rests on its lower bias, although its spread around the true cost is wider (SD 4.156 against 3.645); the `decide` goal puts the direction of an error first, which supports the choice. Experiment 1 cannot show what grouping by patient guards against, because patient ids carry nothing in this generator; the notebook says so. The builder added `stratified_kfold_indices`, `group_kfold_indices`, `temporal_kfold_indices`, `cv_select`, `nested_cv`, `paired_cv_t` and `five_by_two_t` to `shared/methods/evaluation.py`. Six references are cited from memory, outside the library: Varma and Simon 2006, Cawley and Talbot 2010, Nadeau and Bengio 2003, Bouckaert and Frank 2004, Dietterich 1998, and Bates, Hastie and Tibshirani 2024.
+
+Round 1:
+PASS — no findings.
+
 ## 29.03.01
 
 BUILT — 3 reviewer findings standing (attempt 2). Round 2's F1–F3 stand in the notebook's review cell. The builder was paused for about 1 h 44 min at the 5-hour usage limit and resumed within the same attempt; that pause is excluded from the ledger seconds. Round 1's F1–F3 were revised. F1: the Plain AP recipe now divides by min(relevant, k), matching AP@20. F2: gaps of 0.001–0.006 were read as wins; per-practice counts are now printed (index with ties by age beat age in 23 of 50). F3: the fitted model's perfect ranking is now explained by the set-up (grade fixed by segment; segments nearly separable, ARI 0.927). Round 2's F1: Plain NMI describes a one-way share, but the 🔬 formula is the two-way 2I/(H(U)+H(V)), and the by-hand 0.734 matches neither reading. F2: "binary gain" and "the fitted model" are undefined in plain prose. F3 (RASHOMON): the claim that the gain did not reorder the lists rests on record-order ties alone; across 200 random tie orders the index sits on both sides of age under binary gain and MAP but always below it under exponential gain. The round 1 tie-order failure was fixed in the failure cell, but its result never reached Experiment 2's conclusion.

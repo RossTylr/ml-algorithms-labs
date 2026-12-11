@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 65 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 66 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -677,3 +677,13 @@ The second is a worklist, the patients in the order a nurse will call them, top 
 > 📈 *The silhouette peaked at k = {PICK[*
 
 <sub>P1 · predict · `29_evaluation/03_clustering_ranking/01_silhouette_ari_nmi_ndcg_map.ipynb`</sub>
+
+### Cross-Validation, Nested CV & Model Comparison
+
+A *model* here is a formula that reads what is known about a patient (age, how ill they were, their other conditions, past admissions, how deprived their area is) and gives a *risk*: the chance they will be *readmitted*, back in hospital within 30 days. The ward calls every patient at a risk of 0.2 (one in five) or more, and judges a model by its *cost per 100 patients*: 4 for each readmitted patient not called, 1 for each patient called who was not readmitted. To learn that cost before using the model, it is tested on past patients it did not learn from. *Cross-validation* (CV) uses every patient for this: deal the 1,000 admissions into 5 piles, the *folds*; teach the model on 4 piles (800 admissions), count its cost on the fifth (200 it never saw), repeat until each pile has been tested once, and average the 5 costs. It works like mock exams marked by someone holding the answers. The piles can be dealt at random (*K-fold*); with the same share of readmitted patients in each (*stratified*); by date, always testing on admissions later than any taught on, so early rounds are taught on fewer (*temporal*); or with all of a patient's admissions in one pile (*by patient*), so no one is tested who was also taught on. Temporal piles would show a *drift*, a change in patients or risks over time. A *record set* is one made-up ward's 1,000 admissions; the experiments repeat everything on 500 of them.
+
+There are two traps. If the team tries seven models and keeps the one with the lowest CV cost, that cost is the best of seven mock-exam marks: part of the win is luck, so it flatters the winner (the *winner's own CV*). *Nested CV* marks the way of choosing instead: in each of the 5 rounds the choice is made again using the 800 alone, the chosen model is taught again on all 800 (*refitted*), and only it is tested on the 200, which played no part in the choice. And to ask whether one model really costs less than another, both are tested on the same folds and the difference is taken each time: a *paired test*. It weighs the average difference against its wobble and gives a *p-value* (how often a difference this large would turn up by chance if the two cost the same; below 0.05 is called *significant*) and a *95% interval* (a range built to hold the true difference 95 times in 100). Repeating the folds with fresh shuffles (*10 × 10-fold*: ten shuffles of 10 folds) feels like more evidence but reuses the same 1,000 patients. The *naive t* test counts every fold as new evidence; the *corrected t* widens the wobble for what the folds share; *5 × 2-fold* splits the patients in half five times, teaching on one half and testing on the other, then the other way round. *SD* (standard deviation) is the typical distance of a value from its average; *SE* (standard error) is the SD of an average; *r* (correlation) runs from −1 to 1, with 0 meaning two quantities do not rise and fall together. Every patient here is made up by a *generator*, a program that draws patients from fixed rules, so each model's *true cost*, its cost per 100 on 200,000 later patients worked out from their true risks, is known, and every estimate is checked against it.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `29_evaluation/04_validation/01_cross_validation_nested_cv_model_comparison.ipynb`</sub>

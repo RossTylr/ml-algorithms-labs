@@ -4,7 +4,8 @@ stumps, or on small weighted trees with a record of the patient weights), gradie
 regression trees with shrinkage, a held-out loss path and early stopping) and XGBoost (second-order, regularised trees
 with learnt directions for blank items and monotone constraints) from scratch (module 06), and LightGBM's histogram
 split search (items cut into ordered bins once; each question found by scanning per-bin gradient sums), with
-scikit-learn's HistGradientBoosting binning rule and its search for where blank items go.
+scikit-learn's HistGradientBoosting binning rule and its search for where blank items go; and stacking and blending
+(out-of-fold risks from several models, combined by a logistic regression on their log-odds).
 Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees and weighted trees use
 the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
 from __future__ import annotations
@@ -22,7 +23,8 @@ __all__ = ["bootstrap_sample", "regression_tree_fit", "regression_tree_predict",
            "mdi_importance", "permutation_importance", "forest_oob_permutation", "extra_tree_fit", "extra_trees_fit",
            "weighted_tree_fit", "adaboost_fit", "adaboost_score", "gradient_boosting_fit",
            "gradient_boosting_predict", "gradient_boosting_path", "xgb_tree_fit", "xgb_tree_apply", "xgb_fit", "xgb_predict",
-           "histogram_bins", "histogram_split", "histogram_bins_sklearn", "histogram_split_blanks"]
+           "histogram_bins", "histogram_split", "histogram_bins_sklearn", "histogram_split_blanks", "out_of_fold",
+           "stacking_fit", "blending_fit", "stacking_predict"]
 
 
 def _X(X) -> np.ndarray:
@@ -1423,3 +1425,126 @@ def histogram_split_blanks(bins, g, h, blank=None, n_bins: int | None = None, la
     return {"G": G, "H": H, "count": N, "G_blank": Gm, "H_blank": Hm, "n_blank": Nm, "gains_right": gr,
             "gains_left": gl, "best": best, "blanks_left": bool(left), "gain": float(top),
             "weights": (-GL / (HL + lam), -(Gt - GL) / (Ht - HL + lam)), "n_left": NL, "n_right": Nt - NL}
+
+
+def _logit(p, eps: float) -> np.ndarray:
+    p = np.clip(np.asarray(p, float), eps, 1 - eps)
+    return np.log(p / (1 - p))
+
+
+def out_of_fold(X, y, learners: dict, k: int = 5, seed: int | None = 42) -> np.ndarray:
+    """Every past patient's risk from every model, each fitted without that patient: the data a stack learns from.
+
+    🗣️ Plain: split the past patients into k groups. For each group, fit every model on the other groups and score
+    the group's patients. Every patient then has one risk per model from models that never saw them, so how those risks
+    line up with what happened is how the models do on patients they have not met.
+    💻 Developer: learners is {name: (fit, predict)} with fit(X, y) → model and predict(model, X) → risks; folds from
+    evaluation.kfold_indices(n, k, seed) (seed None: unshuffled); returns (n, m), columns in the learners' order.
+    k·m fits; memory O(n·m).
+    🔬 Technical: Wolpert's (1992) level-one data, zᵢⱼ = f̂ⱼ⁽⁻ᵏ⁽ⁱ⁾⁾(xᵢ), with k(i) the fold holding i: model j fitted
+    without fold k(i), so zᵢ does not depend on yᵢ given the other folds. A model of y on z then estimates how each
+    member's risks relate to outcomes in patients it was not fitted on (Breiman 1996, stacked regressions).
+
+    Hand-derived: x = 1..8, y = [0, 1, 0, 0, 1, 1, 0, 1], one learner that gives each side of 4.5 its fitted rate
+    (n₁ + 1)/(n + 2), k = 4 unshuffled folds of two: the left side's rate without patients 0–1 is 1/4, without 2–3 is
+    2/4; the right side's without 4–5 is 2/4, without 6–7 is 3/4: [0.25, 0.25, 0.5, 0.5, 0.5, 0.5, 0.75, 0.75].
+    """
+    from .evaluation import kfold_indices
+    X, y = _X(X), np.asarray(y)
+    Z = np.zeros((len(y), len(learners)))
+    for tr, te in kfold_indices(len(y), k, seed):
+        for j, (fit, predict) in enumerate(learners.values()):
+            Z[te, j] = predict(fit(X[tr], y[tr]), X[te])
+    return Z
+
+
+def _combine(Z, y, eps: float) -> dict:
+    from .statistics import logistic_newton
+    m = logistic_newton(_logit(Z, eps), y)
+    return {"beta": m["beta"], "se": m["se"], "converged": m["converged"]}
+
+
+def stacking_fit(X, y, learners: dict, k: int = 5, seed: int | None = 42, eps: float = 1e-3,
+                 level_one: str = "out-of-fold") -> dict:
+    """A stack: several models' risks combined by a logistic regression fitted on their out-of-fold risks.
+
+    🗣️ Plain: each model gives every past patient a risk from a version of it that never saw that patient
+    (out_of_fold). A second, simple model (the combiner) then learns how much to trust each one: it weighs the models'
+    risks, on the log-odds scale, so the combined risk best matches who was readmitted. Every model is then refitted on
+    all past patients, and a new patient's risk is the combiner applied to their risks. With level_one="in-sample" the
+    combiner learns from the risks the models give the very patients they were fitted on, the mistake stacking exists to
+    avoid: a model that has memorised its patients looks perfect there and gets all the trust.
+    💻 Developer: Z = out_of_fold(X, y, learners, k, seed) (or each full fit's own risks); β = statistics.
+    logistic_newton(logit(clip(Z, eps, 1 − eps)), y); models = {name: fit(X, y)}. Returns {"names", "models",
+    "predict", "beta", "se", "converged", "eps", "level_one"}; stacking_predict scores new patients. (k + 1)·m fits plus
+    one Newton fit on (n, m + 1); memory O(n·m) plus the models.
+    🔬 Technical: Wolpert (1992); Breiman (1996); ESL §8.8. Level-one data zᵢ as in out_of_fold; the combiner is
+    P(y = 1 | z) = σ(β₀ + Σⱼ βⱼ logit zⱼ), maximum likelihood, unconstrained (weights may be negative, and need not sum to
+    1). Fitted on in-sample risks, the combiner sees zⱼ = f̂ⱼ(xᵢ) with f̂ⱼ fitted on yᵢ itself, so it favours the member
+    that fits its own sample best, not the one that predicts best; with separation the likelihood has no finite maximum
+    and converged is False.
+
+    Hand-derived: the out_of_fold example: the out-of-fold log-odds −ln 3, 0, ln 3 each hold a 1/2 readmitted share,
+    so β = [0, 0] and every new patient gets 0.5. In-sample, the full fit gives the sides 2/6 and 4/6 (log-odds ∓ln 2)
+    and the sides' shares are 1/4 and 3/4, so β = [0, ln 3/ln 2] = [0, 1.5849625] and x = 2 gets
+    σ(1.5849625 · −ln 2) = σ(−ln 3) = 0.25.
+    """
+    X, y = _X(X), np.asarray(y)
+    models = {name: fit(X, y) for name, (fit, _) in learners.items()}
+    if level_one == "out-of-fold":
+        Z = out_of_fold(X, y, learners, k, seed)
+    elif level_one == "in-sample":
+        Z = np.column_stack([learners[name][1](m, X) for name, m in models.items()])
+    else:
+        raise ValueError("level_one is 'out-of-fold' or 'in-sample'")
+    return {"names": list(learners), "models": models, "predict": {n: p for n, (_, p) in learners.items()},
+            **_combine(Z, y, eps), "eps": eps, "level_one": level_one, "Z": Z}
+
+
+def blending_fit(X, y, learners: dict, holdout: float = 0.25, seed: int = 42, eps: float = 1e-3, idx=None) -> dict:
+    """A blend: the models fitted on most of the past patients, the combiner on the rest.
+
+    🗣️ Plain: set a share of the past patients aside (the hold-out). Fit every model on the others, score the
+    set-aside patients with them, and fit the combiner on those risks and outcomes. Nothing is refitted: the models a new
+    patient meets are the ones fitted without the hold-out, so the blend learns from fewer patients than a stack, but
+    fits each model only once.
+    💻 Developer: perm = default_rng(seed).permutation(n); hold = perm[:round(holdout·n)], fit = the rest (or
+    idx = (fit, hold)); models = {name: fit(X[fit], y[fit])}; β as in stacking_fit on the hold-out's risks. Returns
+    the same keys as stacking_fit (level_one "hold-out"), so stacking_predict scores it. m fits; memory O(n_hold·m).
+    🔬 Technical: the hold-out risks zᵢ, i ∈ hold, do not depend on yᵢ, as in out_of_fold, but only |hold| patients
+    inform β and only |fit| patients the members; stacking uses every patient for both at k + 1 times the fitting.
+
+    Hand-derived: the out_of_fold example, fitted on patients 2 and 4 (x = 3, y = 0; x = 5, y = 1): the sides' rates
+    are 1/3 and 2/3. The hold-out (0, 1, 3, 5, 6, 7) has readmitted shares 1/3 and 2/3 on the two sides, so
+    β = [0, 1], and x = 2 gets 1/3.
+    """
+    X, y = _X(X), np.asarray(y)
+    if idx is None:
+        perm = np.random.default_rng(seed).permutation(len(y))
+        cut = int(round(holdout * len(y)))
+        fit_i, hold = perm[cut:], perm[:cut]
+    else:
+        fit_i, hold = (np.asarray(i, np.int64) for i in idx)
+    models = {name: fit(X[fit_i], y[fit_i]) for name, (fit, _) in learners.items()}
+    Z = np.column_stack([learners[name][1](m, X[hold]) for name, m in models.items()])
+    return {"names": list(learners), "models": models, "predict": {n: p for n, (_, p) in learners.items()},
+            **_combine(Z, y[hold], eps), "eps": eps, "level_one": "hold-out", "Z": Z, "hold": hold}
+
+
+def stacking_predict(model: dict, X) -> dict:
+    """A stack's or blend's risks for new patients, with each member's risk.
+
+    🗣️ Plain: score the patient with every model, turn each risk into log-odds, weigh them with the combiner's
+    weights, add its starting value and turn the total back into a risk.
+    💻 Developer: P = [predict_j(model_j, X)] (m, n); risk = σ(β₀ + logit(clip(P, eps, 1 − eps))ᵀβ₁..ₘ); returns
+    {"members": P, "risk": risk}. O(cost of the members' predictions + n·m).
+    🔬 Technical: p̂(x) = σ(β₀ + Σⱼ βⱼ logit f̂ⱼ(x)), with f̂ⱼ the members fitted on all past patients (stack) or on the
+    fitting part (blend).
+
+    Hand-derived: the stacking_fit example: out-of-fold β = [0, 0] gives x = 2 and x = 7 (members 1/3, 2/3) 0.5 each;
+    the in-sample β gives 0.25 and 0.75; the blending_fit example gives x = 2 1/3.
+    """
+    X = _X(X)
+    P = np.array([model["predict"][n](model["models"][n], X) for n in model["names"]])
+    z = model["beta"][0] + _logit(P, model["eps"]).T @ model["beta"][1:]
+    return {"members": P, "risk": 1 / (1 + np.exp(-z))}

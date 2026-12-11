@@ -1683,6 +1683,39 @@ def test_ensembles_histogram_split_blanks():
         assert s["best"] == nd[0]["bin_threshold"] and s["blanks_left"] == bool(nd[0]["missing_go_to_left"])
         assert s["gain"] == approx(nd[0]["gain"]) and s["weights"] == approx((nd[nd[0]["left"]]["value"], nd[nd[0]["right"]]["value"]))
 
+def _side_fit(X, y):   # each side of x = 4.5 gets its fitted rate (n₁ + 1)/(n + 2)
+    x, y = np.asarray(X, float).ravel(), np.asarray(y, float); left = x <= 4.5
+    return ((y[left].sum() + 1) / (left.sum() + 2), (y[~left].sum() + 1) / ((~left).sum() + 2))
+
+
+SIDE = {"side": (_side_fit, lambda m, X: np.where(np.asarray(X, float).ravel() <= 4.5, m[0], m[1]))}
+X8, Y8 = np.arange(1, 9, dtype=float)[:, None], np.array([0, 1, 0, 0, 1, 1, 0, 1])
+
+
+def test_ensembles_out_of_fold():
+    assert en.out_of_fold(X8, Y8, SIDE, k=4, seed=None)[:, 0] == approx([0.25, 0.25, 0.5, 0.5, 0.5, 0.5, 0.75, 0.75])
+
+
+def test_ensembles_stacking_fit():
+    s = en.stacking_fit(X8, Y8, SIDE, k=4, seed=None)
+    assert s["converged"] and s["beta"] == approx([0, 0], abs=1e-9)
+    s = en.stacking_fit(X8, Y8, SIDE, k=4, seed=None, level_one="in-sample")
+    assert s["converged"] and s["beta"] == approx([0, math.log(3) / math.log(2)]) and s["models"]["side"] == approx((1 / 3, 2 / 3))
+
+
+def test_ensembles_blending_fit():
+    b = en.blending_fit(X8, Y8, SIDE, idx=([2, 4], [0, 1, 3, 5, 6, 7]))
+    assert b["converged"] and b["models"]["side"] == approx((1 / 3, 2 / 3)) and b["beta"] == approx([0, 1], abs=1e-9)
+
+
+def test_ensembles_stacking_predict():
+    new = [[2.0], [7.0]]
+    assert en.stacking_predict(en.stacking_fit(X8, Y8, SIDE, k=4, seed=None), new)["risk"] == approx([0.5, 0.5])
+    p = en.stacking_predict(en.stacking_fit(X8, Y8, SIDE, k=4, seed=None, level_one="in-sample"), new)
+    assert p["risk"] == approx([0.25, 0.75]) and p["members"][0] == approx([1 / 3, 2 / 3])
+    assert en.stacking_predict(en.blending_fit(X8, Y8, SIDE, idx=([2, 4], [0, 1, 3, 5, 6, 7])), new)["risk"][0] == approx(1 / 3)
+
+
 # ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_evaluation_confusion():
     assert ev.confusion([0, 0, 1, 1], [0, 1, 1, 0]) == (1, 1, 1, 1)

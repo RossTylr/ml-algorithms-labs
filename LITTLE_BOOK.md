@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 60 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 61 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -627,3 +627,11 @@ How many rounds to run is chosen on a quarter of the past patients *set aside*: 
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `06_ensembles/08_hist_gb/01_binned_features_sklearn.ipynb`</sub>
+
+### Stacking, Blending & Voting
+
+Picture three consultants on a ward round, each giving a patient a *risk*, their chance that the patient is readmitted within 30 days. Here the three are computer models, called *members*: a *random forest* (many flowcharts of yes/no questions, called *trees*, each grown on past patients drawn at random, some twice, and averaged), *gradient boosting* (small trees added one after another, each correcting the last) and *logistic regression* (a weighted sum of the recorded items turned into a risk). There are four ways to turn three opinions into one decision. A *hard vote* asks each member "follow up or not?" at the agreed cut of 0.25 and goes with the majority. A *soft vote* averages the three risks and then applies the cut. A *stack* learns from past patients how far to trust each member. The past patients are split into 5 groups (folds); each member is *fitted* on four groups (learns its questions or weights from them) and gives risks to the fifth, until every past patient has three risks from members that never saw them (*out of fold*). A second, small model, the *combiner*, then weighs the three risks so that the combined risk best matches who was in fact readmitted; a weight can be large, near zero, or negative, pulling the combined risk the other way. It works on *log-odds*, a stretched scale for risk (the logarithm of risk ÷ (1 − risk)) on which a risk of 0.5 sits at 0 and risks near 0 or 1 are pulled far out. A *blend* does the same with a single quarter of past patients set aside for the combiner, instead of 5 rounds. Why not let the combiner learn from risks the members give their own past patients? A member that has memorised its patients looks nearly perfect on them, and the combiner would trust it for the wrong reason. How the combinations are judged: the patients are synthetic, made by a program (the *generator*) whose true risk for every patient is known; *cost* counts 3 for each missed readmission and 1 for each unneeded follow-up, per 1,000 discharges; *lift* is the cost of the member that did best on past patients (out of fold) minus the combination's; *expected cost* (cost *priced at the generator's risk*) charges each call at the generator's true risk instead of at the one outcome it drew (what happened), a follow-up costing 1 minus the risk and leaving a patient 3 times the risk; *sensitivity* is the share of readmitted patients followed up, *specificity* the share of the rest left alone; and *AUC* is the chance that a readmitted patient gets a higher risk than one who was not.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `06_ensembles/09_stacking/01_stacking_blending_voting.ipynb`</sub>

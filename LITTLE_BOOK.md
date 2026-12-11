@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 59 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 60 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -613,3 +613,17 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `06_ensembles/07_lightgbm_catboost/01_lightgbm_catboost.ipynb`</sub>
+
+### Binned Features (sklearn)
+
+Picture a discharge team refining a readmission checklist one round at a time. Every patient starts at the ward's overall readmission rate as their *risk*. Each round the team asks which past patients the current risks get most wrong, writes one short flowchart of yes/no questions about their recorded *items* (age, severity, comorbidities and so on), and adds a tenth of the correction each group at the flowchart's ends seems to need. The flowchart is a *tree*, here at most 3 questions deep. Round after round the corrections add up: that is *gradient boosting*.
+
+To choose a question such as "severity 4 or less?", the slow way, *exact search*, lines the patients up by severity and tries a cut-off between every two neighbouring values. The fast way is like a pigeonhole rack for the ward's notes. Before any tree is grown, each item is sorted once into ordered pigeonholes, the *bins*. To choose a question it only adds up, pigeonhole by pigeonhole, how wrong the risks of the patients inside are (that table of totals is a *histogram*), then tries cut-offs between pigeonholes. *max_bins* is the most pigeonholes an item may have, at most 255. If an item takes no more different values than that, every value gets its own pigeonhole and nothing is lost; if it takes more, each pigeonhole holds about the same number of past patients, and a cut-off can only fall between them.
+
+A *blank* item, nothing recorded, goes in a pigeonhole of its own. At every question the method tries the blanks on each side and keeps whichever fits the past patients better, so it learns what a blank tended to mean: this is *native* handling of blanks (NaN, "not a number", is how the computer writes a blank). The alternative is *filling*: writing the past patients' *median*, their middle value, into every blank, sometimes with a yes/no *flag* item that says "this was blank". If no past patient had the item blank, there was nothing to learn, and scikit-learn sends a later blank, without a warning, to whichever side held more past patients.
+
+How many rounds to run is chosen on a quarter of the past patients *set aside*: the round where their *log loss* is lowest. Log loss is the average surprise at what happened: a high risk for a patient who was readmitted scores well, a low one badly; lower is better. *Sensitivity* is the share of readmitted patients who were followed up; *specificity* the share of the others who were left alone. *Cost* adds 3 for every missed readmission and 1 for every unneeded follow-up, per 1,000 discharges. *AUC* is the chance that a readmitted patient got a higher risk than one who was not; a coin toss scores one half. The patients were made up by a computer program, the *generator*, which knows each one's true risk.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `06_ensembles/08_hist_gb/01_binned_features_sklearn.ipynb`</sub>

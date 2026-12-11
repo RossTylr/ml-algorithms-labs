@@ -3,7 +3,8 @@ and correlation, and impurity and permutation importance), extremely randomised 
 stumps, or on small weighted trees with a record of the patient weights), gradient boosting (on stumps, or on small
 regression trees with shrinkage, a held-out loss path and early stopping) and XGBoost (second-order, regularised trees
 with learnt directions for blank items and monotone constraints) from scratch (module 06), and LightGBM's histogram
-split search (items cut into ordered bins once; each question found by scanning per-bin gradient sums).
+split search (items cut into ordered bins once; each question found by scanning per-bin gradient sums), with
+scikit-learn's HistGradientBoosting binning rule and its search for where blank items go.
 Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees and weighted trees use
 the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
 from __future__ import annotations
@@ -21,7 +22,7 @@ __all__ = ["bootstrap_sample", "regression_tree_fit", "regression_tree_predict",
            "mdi_importance", "permutation_importance", "forest_oob_permutation", "extra_tree_fit", "extra_trees_fit",
            "weighted_tree_fit", "adaboost_fit", "adaboost_score", "gradient_boosting_fit",
            "gradient_boosting_predict", "gradient_boosting_path", "xgb_tree_fit", "xgb_tree_apply", "xgb_fit", "xgb_predict",
-           "histogram_bins", "histogram_split"]
+           "histogram_bins", "histogram_split", "histogram_bins_sklearn", "histogram_split_blanks"]
 
 
 def _X(X) -> np.ndarray:
@@ -1315,3 +1316,110 @@ def histogram_split(bins, g, h, n_bins: int | None = None, lam: float = 0.0, min
     w = (-GL[best] / (HL[best] + lam), -(Gt - GL[best]) / (Ht - HL[best] + lam)) if best >= 0 else (np.nan, np.nan)
     return {"G": G, "H": H, "count": N, "gains": gains, "best": best,
             "gain": float(gains[best]) if best >= 0 else float("nan"), "weights": w}
+
+
+def histogram_bins_sklearn(x, max_bins: int = 255) -> tuple[np.ndarray, np.ndarray]:
+    """Each patient's bin on one item and the bin thresholds, by scikit-learn's HistGradientBoosting rule; a blank
+    (NaN) gets a bin of its own.
+
+    🗣️ Plain: put each patient in one of at most max_bins ordered buckets of the item. If the item takes few enough
+    different values, every value gets its own bucket and nothing is lost; otherwise the buckets are cut so that each
+    holds about the same number of past patients. A patient with nothing recorded goes in a separate "blank" bucket.
+    💻 Developer: v = unique(present x); thresholds t = midpoints of consecutive v if len(v) ≤ max_bins, else
+    unique(percentile(present x, linspace(0, 100, max_bins + 1)[1:-1], method="averaged_inverted_cdf")); bin =
+    searchsorted(t, x, side="left") (bin i holds t[i−1] < x ≤ t[i]); blanks get bin max_bins, the index scikit-learn
+    reserves for them. O(n log n) once per item; memory O(n). Matches HistGradientBoostingClassifier's
+    _bin_mapper.transform for numeric items when n ≤ 200,000 (above that scikit-learn sets the thresholds on a
+    random subsample of 200,000).
+    🔬 Technical: a monotone map b: ℝ → {0, …, B − 1}, B = len(t) + 1 ≤ max_bins, fixed on the fitting data before
+    boosting; every split "b(x) ≤ k" is the split "x ≤ t_k". With one bin per distinct value (len(v) ≤ max_bins) the
+    candidate partitions of the fitting patients are those of exact greedy search; where values outnumber bins, the
+    cuts are restricted to the equal-count thresholds. Unlike exact search, a threshold is fixed globally, so a node
+    whose patients skip a value keeps the global midpoint rather than its own.
+
+    Hand-derived: x = [3, 1, 2, 2, 5, blank], max_bins 255: values 1, 2, 3, 5 → thresholds 1.5, 2.5, 4 and bins
+    [2, 0, 1, 1, 3, 255]. x = 1 … 8, max_bins 4: the averaged-inverted-CDF quartiles are 2.5, 4.5, 6.5 (8 × 0.25 = 2
+    is a whole number, so the 2nd and 3rd values are averaged) → bins [0, 0, 1, 1, 2, 2, 3, 3]. x = [0, 0, 0, 0, 1, 2],
+    max_bins 2: the median is 0 → one threshold, 0; bins [0, 0, 0, 0, 1, 1].
+    """
+    x = np.asarray(x, float).ravel()
+    nan = np.isnan(x)
+    v = np.unique(x[~nan])
+    if len(v) <= 1:
+        t = np.array([])
+    elif len(v) <= max_bins:
+        t = (v[:-1] + v[1:]) / 2
+    else:
+        t = np.unique(np.percentile(x[~nan], np.linspace(0, 100, max_bins + 1)[1:-1], method="averaged_inverted_cdf"))
+    b = np.searchsorted(t, x, side="left")
+    b[nan] = max_bins
+    return b, t
+
+
+def histogram_split_blanks(bins, g, h, blank=None, n_bins: int | None = None, lam: float = 0.0, min_leaf: int = 1,
+                           min_hessian: float = 1e-3, seen_blanks: bool | None = None) -> dict:
+    """The best yes/no question on one binned item when some patients' item is blank, by scikit-learn's
+    HistGradientBoosting search: the blanks' sums are tried on the right, then on the left.
+
+    🗣️ Plain: fill the buckets as usual, and keep the patients with nothing recorded in a bucket of their own. Walk
+    along the buckets twice: once with the blank bucket joining the upper group, once joining the lower group; the
+    question that improves the fit most wins, and with it the side blanks will take from then on. If no past patient
+    had the item blank, nothing can be learnt: a later blank simply follows the larger group.
+    💻 Developer: per-bin G_b, H_b, N_b over present patients; G_m, H_m, N_m over blanks. Blanks right: left = bins
+    ≤ k, k = 0 … B − 2, plus k = B − 1 (every present value left, blanks alone right) when blanks were seen. Blanks
+    left (only when seen): left = bins ≤ k plus the blanks, k = 0 … B − 2. gain = G_L²/(H_L+λ) + G_R²/(H_R+λ) −
+    G²/(H+λ), kept only if each side has ≥ min_leaf patients and ≥ min_hessian curvature and gain > 0. The right scan
+    is read upwards and the left scan downwards, and a later candidate wins only if strictly better (scikit-learn's
+    order, so ties send blanks right). If blanks were never seen at fitting, blanks_left = (n_left > n_right).
+    Returns G, H, count, blank sums, gains_right, gains_left (NaN where not allowed), best (k, −1 if none),
+    blanks_left, gain, weights −G/(H+λ) of each side, n_left, n_right. O(n) to fill, O(B) to scan; memory O(B).
+    🔬 Technical: the second-order loss change of eq. 7 of Chen and Guestrin (2016) without the ½ and γ,
+    maximised over B − 1 bin boundaries and both default directions (their Alg. 3, on histograms). seen_blanks is
+    whether the item was blank anywhere in the fitting data (default: anywhere in this call); at a node holding no
+    blanks of an item blank elsewhere both scans tie and blanks default right. For an item never blank at fitting,
+    scikit-learn sends a later blank to the child with more fitting patients (n_left > n_right → left): a rule of
+    counts, not of outcome.
+
+    Hand-derived: present bins [0, 0, 1, 2], g = [1, 1, −1, −1], one blank with g = 1, h = 1 each, λ = 0. G = 1,
+    H = 5. Blanks right: k = 0 gives 4/2 + 1/3 − 1/5 = 2.1333, k = 1 gives 0.1333, k = 2 (blank alone right) 0.8;
+    blanks left: k = 0 gives 9/3 + 4/2 − 0.2 = 4.8, k = 1 gives 1.8. Best: k = 0, blanks left, gain 4.8, weights −1
+    and 1. With the blank's g = −1 instead: best k = 0, blanks right, gain 4.8. Never blank: bins [0, 0, 0, 1, 2],
+    g = [1, 1, 1, −1, −1]: k = 0, gain 9/3 + 4/2 − 1/5 = 4.8, 3 patients left against 2, so a later blank goes left.
+    """
+    b = np.asarray(bins, int).ravel()
+    g, h = np.asarray(g, float).ravel(), np.asarray(h, float).ravel()
+    m = np.zeros(len(g), bool) if blank is None else np.asarray(blank, bool).ravel()
+    B = int(b[~m].max()) + 1 if n_bins is None else int(n_bins)
+    G, H, N = np.bincount(b[~m], g[~m], B), np.bincount(b[~m], h[~m], B), np.bincount(b[~m], minlength=B)
+    Gm, Hm, Nm = float(g[m].sum()), float(h[m].sum()), int(m.sum())
+    Gt, Ht, Nt = float(g.sum()), float(h.sum()), len(g)
+    seen = Nm > 0 if seen_blanks is None else bool(seen_blanks)
+    cG, cH, cN = np.cumsum(G), np.cumsum(H), np.cumsum(N)
+
+    def gain(GL, HL, NL):
+        GR, HR, NR = Gt - GL, Ht - HL, Nt - NL
+        ok = (NL >= min_leaf) & (NR >= min_leaf) & (HL >= min_hessian) & (HR >= min_hessian)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            v = GL ** 2 / (HL + lam) + GR ** 2 / (HR + lam) - Gt ** 2 / (Ht + lam)
+        return np.where(ok & (v > 0), v, np.nan)
+
+    kr = B if seen else B - 1
+    gr = gain(cG[:kr], cH[:kr], cN[:kr])
+    gl = gain(cG[:B - 1] + Gm, cH[:B - 1] + Hm, cN[:B - 1] + Nm) if seen else np.full(B - 1, np.nan)
+    best, left, top = -1, False, 0.0
+    for k in range(len(gr)):                                       # blanks right, read upwards
+        if gr[k] > top:
+            best, left, top = k, False, gr[k]
+    for k in range(len(gl) - 1, -1, -1):                           # blanks left, read downwards
+        if gl[k] > top:
+            best, left, top = k, True, gl[k]
+    if best < 0:
+        return {"G": G, "H": H, "count": N, "G_blank": Gm, "H_blank": Hm, "n_blank": Nm, "gains_right": gr,
+                "gains_left": gl, "best": -1, "blanks_left": False, "gain": float("nan"), "weights": (np.nan, np.nan),
+                "n_left": 0, "n_right": Nt}
+    GL, HL, NL = cG[best] + (Gm if left else 0), cH[best] + (Hm if left else 0), int(cN[best]) + (Nm if left else 0)
+    if not seen:
+        left = NL > Nt - NL
+    return {"G": G, "H": H, "count": N, "G_blank": Gm, "H_blank": Hm, "n_blank": Nm, "gains_right": gr,
+            "gains_left": gl, "best": best, "blanks_left": bool(left), "gain": float(top),
+            "weights": (-GL / (HL + lam), -(Gt - GL) / (Ht - HL + lam)), "n_left": NL, "n_right": Nt - NL}

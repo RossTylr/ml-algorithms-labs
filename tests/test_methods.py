@@ -1649,6 +1649,40 @@ def test_ensembles_histogram_split():
     t = en.xgb_tree_fit(x, g, h, max_depth=1, lam=1, min_child_weight=0)
     assert e[s["best"]] == approx(t["threshold"][0]) and s["gain"] == approx(2 * t["gain"][0], rel=1e-5)
 
+
+def test_ensembles_histogram_bins_sklearn():
+    b, t = en.histogram_bins_sklearn([3, 1, 2, 2, 5, np.nan])
+    assert b.tolist() == [2, 0, 1, 1, 3, 255] and t.tolist() == [1.5, 2.5, 4]
+    b, t = en.histogram_bins_sklearn(np.arange(1, 9), max_bins=4)
+    assert b.tolist() == [0, 0, 1, 1, 2, 2, 3, 3] and t.tolist() == approx([2.5, 4.5, 6.5])
+    b, t = en.histogram_bins_sklearn([0, 0, 0, 0, 1, 2], max_bins=2)
+    assert b.tolist() == [0, 0, 0, 0, 1, 1] and t.tolist() == [0]
+    from sklearn.ensemble import HistGradientBoostingClassifier  # scikit-learn's own bins, blanks and few bins
+    r = np.random.default_rng(1); x = np.round(r.normal(size=300), 1); x[r.uniform(size=300) < 0.2] = np.nan
+    m = HistGradientBoostingClassifier(max_iter=1, max_bins=8).fit(x[:, None], r.integers(0, 2, 300))
+    b, t = en.histogram_bins_sklearn(x, max_bins=8)
+    assert b.tolist() == m._bin_mapper.transform(x[:, None])[:, 0].tolist() and t == approx(m._bin_mapper.bin_thresholds_[0])
+
+
+def test_ensembles_histogram_split_blanks():
+    s = en.histogram_split_blanks([0, 0, 1, 2, 0], [1, 1, -1, -1, 1], [1] * 5, blank=[0, 0, 0, 0, 1], min_hessian=0)
+    assert s["gains_right"] == approx([32 / 15, 2 / 15, 0.8]) and s["gains_left"] == approx([4.8, 1.8])
+    assert s["best"] == 0 and s["blanks_left"] and s["gain"] == approx(4.8) and s["weights"] == approx((-1, 1))
+    s = en.histogram_split_blanks([0, 0, 1, 2, 0], [1, 1, -1, -1, -1], [1] * 5, blank=[0, 0, 0, 0, 1], min_hessian=0)
+    assert s["best"] == 0 and not s["blanks_left"] and s["gain"] == approx(4.8) and s["weights"] == approx((-1, 1))
+    s = en.histogram_split_blanks([0, 0, 0, 1, 2], [1, 1, 1, -1, -1], [1] * 5, min_hessian=0)   # never blank
+    assert s["best"] == 0 and s["blanks_left"] and (s["n_left"], s["n_right"]) == (3, 2) and np.isnan(s["gains_left"]).all()
+    from sklearn.ensemble import HistGradientBoostingClassifier  # scikit-learn's first question, blanks seen and not
+    for seed, frac in ((3, 0.25), (4, 0.0)):
+        r = np.random.default_rng(seed); x = np.round(r.normal(size=60), 1); y = (r.uniform(size=60) < 1 / (1 + np.exp(-2 * x))).astype(int)
+        x[r.uniform(size=60) < frac] = np.nan; p0 = y.mean()
+        m = HistGradientBoostingClassifier(max_iter=1, learning_rate=1, max_depth=1, max_leaf_nodes=None, min_samples_leaf=1,
+                                           l2_regularization=1.0, max_bins=4, early_stopping=False).fit(x[:, None], y)
+        b, t = en.histogram_bins_sklearn(x, max_bins=4); nd = m._predictors[0][0].nodes
+        s = en.histogram_split_blanks(b, p0 - y, np.full(60, p0 * (1 - p0)), np.isnan(x), n_bins=len(t) + 1, lam=1.0)
+        assert s["best"] == nd[0]["bin_threshold"] and s["blanks_left"] == bool(nd[0]["missing_go_to_left"])
+        assert s["gain"] == approx(nd[0]["gain"]) and s["weights"] == approx((nd[nd[0]["left"]]["value"], nd[nd[0]["right"]]["value"]))
+
 # ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_evaluation_confusion():
     assert ev.confusion([0, 0, 1, 1], [0, 1, 1, 0]) == (1, 1, 1, 1)

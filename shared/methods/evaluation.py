@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 
-__all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "auc_midrank", "mcc",
+__all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "auc_midrank", "auc_at_risk", "mcc",
            "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision", "calibration_bins"]
 
 
@@ -139,6 +139,32 @@ def auc_midrank(y_true, score) -> float:
     mid = np.cumsum(counts) - (counts - 1) / 2                           # midrank of each distinct score
     n1, n0 = int(y.sum()), int((~y).sum())
     return float((mid[inv][y].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
+
+
+def auc_at_risk(p, score) -> float:
+    """The AUC a score is expected to reach when each patient's outcome is drawn from a known true risk p.
+
+    🗣️ Plain: on synthetic data each patient's true chance of the outcome is known. Instead of judging a model on one
+    roll of the dice (who in fact had the outcome), weigh every pair of patients by how likely it is that the first
+    has the outcome and the second does not, and count how often the score puts the first higher.
+    💻 Developer: group patients by distinct score (np.unique); with P_g = Σ p and N_g = Σ (1 − p) in group g,
+    concordant = Σ_g P_g·(N of all lower groups) + ½ Σ_g (P_g N_g − Σ_{i∈g} p_i(1 − p_i)); pairs = Σp·Σ(1 − p) −
+    Σ p_i(1 − p_i); AUC = concordant / pairs. O(n log n), memory O(n).
+    🔬 Technical: AUC* = Σ_{i≠j} p_i(1 − p_j)[1(s_i > s_j) + ½·1(s_i = s_j)] / Σ_{i≠j} p_i(1 − p_j): the expected
+    number of correctly ordered case–non-case pairs over the expected number of such pairs, outcomes independent
+    Bernoulli(p_i). A ratio of expectations, not the expectation of the ratio; with p ∈ {0, 1} it is the ordinary AUC.
+
+    Hand-derived: p = [1, 0, 1, 0], score = [0.9, 0.1, 0.4, 0.5]: three of four case–non-case pairs are ordered
+    correctly → 0.75 (auc_midrank's answer). p = [0.8, 0.2], score = [2, 1]: 0.8·0.8 / (0.8·0.8 + 0.2·0.2) = 0.64/0.68 =
+    0.9412; tied scores [1, 1] give 0.5.
+    """
+    p, s = np.asarray(p, float), np.asarray(score, float)
+    _, inv = np.unique(s, return_inverse=True)
+    P, N = np.bincount(inv, p), np.bincount(inv, 1 - p)
+    self_pairs = p * (1 - p)
+    below = np.concatenate([[0.0], np.cumsum(N)[:-1]])
+    conc = (P * below).sum() + 0.5 * ((P * N).sum() - self_pairs.sum())
+    return float(conc / (p.sum() * (1 - p).sum() - self_pairs.sum()))
 
 
 def mcc(tn: int, fp: int, fn: int, tp: int) -> float:

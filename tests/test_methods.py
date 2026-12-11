@@ -1716,6 +1716,60 @@ def test_ensembles_stacking_predict():
     assert en.stacking_predict(en.blending_fit(X8, Y8, SIDE, idx=([2, 4], [0, 1, 3, 5, 6, 7])), new)["risk"][0] == approx(1 / 3)
 
 
+def test_ensembles_isolation_c():
+    assert en.isolation_c(1) == 0 and en.isolation_c(2) == 1
+    assert en.isolation_c([3, 4, 256]) == approx([2 * (math.log(2) + 0.5772156649) - 4 / 3, 1.8517, 10.2448], abs=1e-4)
+
+
+def test_ensembles_isolation_tree_fit():
+    t = en.isolation_tree_fit([[1], [2]])
+    assert t["feature"].tolist() == [0, -1, -1] and t["n"].tolist() == [2, 1, 1] and t["depth"].tolist() == [0, 1, 1]
+    assert 1 <= t["threshold"][0] < 2
+    for s in range(5):
+        assert en.isolation_tree_fit([[5, 1], [5, 3]], seed=s)["feature"][0] == 1
+    assert en.isolation_tree_fit([[3], [3], [3]])["n"].tolist() == [3]
+
+
+def test_ensembles_isolation_forest_fit():
+    f = en.isolation_forest_fit(np.arange(8)[:, None], n_trees=3, sample_size=4)
+    assert f["idx"].shape == (3, 4) and all(len(set(r)) == 4 for r in f["idx"])
+    assert all(t["n"][0] == 4 and t["depth"].max() <= 2 for t in f["trees"]) and f["max_depth"] == 2 and f["c"] == approx(1.8517, abs=1e-4)
+
+
+def test_ensembles_isolation_path_length():
+    f = en.isolation_forest_fit([[1], [2]], n_trees=5)
+    assert en.isolation_path_length(f, [[0], [1.5], [3]]) == approx(np.ones((5, 3)))
+    g = en.isolation_forest_fit([[0], [1], [10]], n_trees=4, max_depth=0)
+    assert en.isolation_path_length(g, [[0], [5], [99]]) == approx(np.full((4, 3), en.isolation_c(3)))
+
+
+def test_ensembles_isolation_score():
+    assert en.isolation_score(en.isolation_forest_fit([[1], [2]], n_trees=5), [[0], [3]]) == approx([0.5, 0.5])
+    assert en.isolation_score(en.isolation_forest_fit([[0], [1], [10]], n_trees=4, max_depth=0), [[7]]) == approx([0.5])
+    f = en.isolation_forest_fit(np.random.default_rng(0).normal(size=(64, 2)), n_trees=20)
+    X = [[0, 0], [8, 8]]
+    assert en.isolation_score(f, X) == approx(2 ** (-en.isolation_path_length(f, X).mean(0) / f["c"]))
+
+
+def test_ensembles_rotation_matrix():
+    X = np.c_[np.arange(8), np.arange(8)].astype(float)
+    R = en.rotation_matrix(X, np.zeros(8), subset_size=2)
+    assert np.abs(R) == approx(np.full((2, 2), 1 / math.sqrt(2))) and R.T @ R == approx(np.eye(2), abs=1e-12)
+    R1 = en.rotation_matrix(np.random.default_rng(0).normal(size=(20, 3)), np.r_[np.zeros(10), np.ones(10)], subset_size=1)
+    assert np.abs(R1) == approx(np.eye(3))
+
+
+def test_ensembles_rotation_forest_fit():
+    m = en.rotation_forest_fit([[0, 0], [1, 1], [2, 2], [3, 3]], [0, 0, 1, 1], n_trees=1, subset_size=2)
+    assert m["trees"][0]["n"].tolist() == [4, 2, 2] and len(m["rotations"]) == 1
+
+
+def test_ensembles_rotation_forest_predict_proba():
+    m = en.rotation_forest_fit([[0, 0], [1, 1], [2, 2], [3, 3]], [0, 0, 1, 1], n_trees=1, subset_size=2)
+    assert en.rotation_forest_predict_proba(m, [[0, 0], [1, 1], [2, 2], [3, 3]]) == approx([0, 0, 1, 1])
+    assert en.rotation_forest_predict_proba(m, [[0.5, 0.5], [2.5, 2.5]]) == approx([0, 1])
+
+
 # ── evaluation ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_evaluation_confusion():
     assert ev.confusion([0, 0, 1, 1], [0, 1, 1, 0]) == (1, 1, 1, 1)
@@ -1755,6 +1809,16 @@ def test_evaluation_auc_midrank():
     rng = np.random.default_rng(0)
     y, s = rng.integers(0, 2, 500), rng.integers(0, 20, 500)                    # heavy ties
     assert ev.auc_midrank(y, s) == approx(ev.auc_rank(y, s))
+
+
+def test_evaluation_auc_at_risk():
+    assert ev.auc_at_risk([1, 0, 1, 0], [0.9, 0.1, 0.4, 0.5]) == approx(0.75) == ev.auc_midrank([1, 0, 1, 0], [0.9, 0.1, 0.4, 0.5])
+    assert ev.auc_at_risk([0.8, 0.2], [2, 1]) == approx(0.64 / 0.68) and ev.auc_at_risk([0.8, 0.2], [1, 1]) == approx(0.5)
+    rng = np.random.default_rng(0)
+    p, s = rng.uniform(size=40), rng.integers(0, 5, 40)                         # brute force over i ≠ j, ties half
+    w = np.outer(p, 1 - p); np.fill_diagonal(w, 0)
+    k = (s[:, None] > s[None, :]) + 0.5 * (s[:, None] == s[None, :])
+    assert ev.auc_at_risk(p, s) == approx((w * k).sum() / w.sum())
 
 
 def test_evaluation_mcc():

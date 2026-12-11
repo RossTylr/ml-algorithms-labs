@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 61 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 62 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -635,3 +635,15 @@ Picture three consultants on a ward round, each giving a patient a *risk*, their
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `06_ensembles/09_stacking/01_stacking_blending_voting.ipynb`</sub>
+
+### Isolation Forest & Rotation Forest
+
+Picture a stack of admission records and a game of twenty questions played at random. Pick one recorded *item* at random (age; *severity*, a 1-to-10 rating of how ill the patient was on admission; *comorbidities*, the number of other long-term conditions; prior admissions; or *stay*, the days spent in hospital) and a cut-off anywhere between its smallest and largest value in the stack, and split the stack in two. Keep splitting each pile with new random questions until every record sits alone or a set number of questions (8 here, for piles of 256) has been asked. A record whose stay reads 1,550.4 "days" is soon cut off by a question about stay; an ordinary record sits in a crowd and needs many questions. The number of questions it took (plus, for a record still sharing its pile, the typical number a pile that size would need) is the record's *path length*. One such set of random questions is a *tree*. An *isolation forest* grows many trees (100 here), each on a small random handful of the past records (256 here), and averages each record's path length over them. Its *anomaly score* turns that average into a number between 0 and 1: 0.5 for a record that needed the typical number of questions for a handful of 256 records (called c(256), about 10.24), nearer 1 for one cut off quickly. It learns from past records, faulty ones included, but is never told which ones are faulty; it only learns what is easy to single out. A record scoring above a chosen cut is *held* for a person to check. *Contamination* is the share of past records the analyst tells the forest to expect to be faulty; it only decides where that cut falls. The code here is checked against *scikit-learn*, a widely used free software library for machine learning.
+
+A *random forest* predicts a patient's chance of an outcome, here a stay of 7 days or more, from a committee of *decision trees*: flowcharts of yes/no questions about one item each ("severity above 6.1?"). Each tree learns its questions from a *resample* of the past patients (drawn at random, some twice, some not at all), is offered only 3 of the 8 items at each question, and stops splitting where a final group, a *leaf*, would hold fewer than a set number of past patients (1, 5, 20 or 50 here); the forest's answer is the average over trees of the share of long stays in the patient's leaf. A question about one item draws a boundary straight along that item, so where the true dividing line slopes across several items (here, the older the patient, the less severity it takes to make a long stay likely), a tree can only follow it as a staircase. A *rotation forest* changes what each tree sees. It first *standardises* the items (subtracts each item's average and divides by its spread, so that age in years and a yes/no for emergency admission count alike), shuffles them into small groups (3 here), and within each group builds new items that are weighted sums of the old ones, pointing in the directions in which a random three quarters of the past patients (at random, of the long stays only, the short stays only, or both) vary most: *principal components*. Every tree sees all the past patients and every item, but through its own *rotation* (its own set of weighted sums), so one question can be about "age and severity together". Its answer is again the trees' average.
+
+How they are judged. *Sensitivity* is the share of faulty records held (or of long stays flagged); *specificity* the share of clean records let through (or of short stays not flagged). *AUC* is the chance that a randomly chosen faulty record, or long stay, gets a higher score than a randomly chosen clean record, or short stay: 0.5 is guessing, 1 is perfect. The patients are synthetic, made by a program (the *generator*) that fixes each one's true chance of a long stay; *AUC at the generator's risk* scores a model against those true chances instead of against the one stay each patient happened to draw. A *microsecond* is a millionth of a second.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `06_ensembles/10_other_ensembles/01_isolation_forest_rotation_forest.ipynb`</sub>

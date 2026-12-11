@@ -5,7 +5,9 @@ regression trees with shrinkage, a held-out loss path and early stopping) and XG
 with learnt directions for blank items and monotone constraints) from scratch (module 06), and LightGBM's histogram
 split search (items cut into ordered bins once; each question found by scanning per-bin gradient sums), with
 scikit-learn's HistGradientBoosting binning rule and its search for where blank items go; and stacking and blending
-(out-of-fold risks from several models, combined by a logistic regression on their log-odds).
+(out-of-fold risks from several models, combined by a logistic regression on their log-odds); isolation forests
+(random cuts on small samples; anomaly score from the mean path length) and rotation forests (every tree grown on all
+patients after its own block-wise principal-component rotation of the items).
 Stumps here are one-split trees: (feature, threshold, left value, right value). Regression trees and weighted trees use
 the flat layout of classification.tree_fit, so classification.tree_apply walks them."""
 from __future__ import annotations
@@ -24,7 +26,9 @@ __all__ = ["bootstrap_sample", "regression_tree_fit", "regression_tree_predict",
            "weighted_tree_fit", "adaboost_fit", "adaboost_score", "gradient_boosting_fit",
            "gradient_boosting_predict", "gradient_boosting_path", "xgb_tree_fit", "xgb_tree_apply", "xgb_fit", "xgb_predict",
            "histogram_bins", "histogram_split", "histogram_bins_sklearn", "histogram_split_blanks", "out_of_fold",
-           "stacking_fit", "blending_fit", "stacking_predict"]
+           "stacking_fit", "blending_fit", "stacking_predict", "isolation_c", "isolation_tree_fit",
+           "isolation_forest_fit", "isolation_path_length", "isolation_score", "rotation_matrix", "rotation_forest_fit",
+           "rotation_forest_predict_proba"]
 
 
 def _X(X) -> np.ndarray:
@@ -1548,3 +1552,223 @@ def stacking_predict(model: dict, X) -> dict:
     P = np.array([model["predict"][n](model["models"][n], X) for n in model["names"]])
     z = model["beta"][0] + _logit(P, model["eps"]).T @ model["beta"][1:]
     return {"members": P, "risk": 1 / (1 + np.exp(-z))}
+
+
+def isolation_c(n):
+    """c(n): how many random cuts it takes, on average, to single out one patient among n — isolation forest's yardstick.
+
+    🗣️ Plain: keep cutting a group of n patients at random until one stands alone; c(n) is about how many cuts that
+    takes for a typical member of the group. A patient singled out in far fewer cuts than c(n) is unusual.
+    💻 Developer: 0 for n ≤ 1, 1 for n = 2, else 2(ln(n − 1) + γ) − 2(n − 1)/n with γ = 0.5772156649 (Euler's
+    constant); vectorised over n, as scikit-learn's _average_path_length. O(1) per n.
+    🔬 Technical: c(n) = 2H(n − 1) − 2(n − 1)/n with the harmonic number H(i) ≈ ln i + γ (Liu, Ting and Zhou 2008,
+    eq. 1). With H exact, c(n) = 2H(n) − 2: the mean depth of an unsuccessful search in a random binary search tree of
+    n − 1 keys, whose n empty slots stand for the n records (c(2) = 1: one key, two slots at depth 1); it grows as 2 ln n.
+
+    Hand-derived: c(1) = 0; c(2) = 1; c(3) = 2(ln 2 + γ) − 4/3 = 1.2074; c(4) = 2(ln 3 + γ) − 3/2 = 1.8517;
+    c(256) = 2(ln 255 + γ) − 510/256 = 10.2448.
+    """
+    n = np.asarray(n, float)
+    big = 2 * (np.log(np.maximum(n - 1, 1)) + np.euler_gamma) - 2 * (n - 1) / np.maximum(n, 1)
+    out = np.where(n <= 1, 0.0, np.where(n <= 2, 1.0, big))
+    return float(out) if out.ndim == 0 else out
+
+
+def isolation_tree_fit(X, max_depth: int | None = None, seed: int = 42) -> dict:
+    """One isolation tree: cut a random item at a random point, again and again, until every patient stands alone.
+
+    🗣️ Plain: pick one recorded item at random (say length of stay) and a cut anywhere between the group's smallest and
+    largest value; the patients fall into two smaller groups. Do the same inside each group, and keep going until each
+    patient is alone or the tree reaches its depth limit. Nothing is learnt about any outcome: the cuts are random.
+    💻 Developer: depth-first with a stack. At a node with 2 or more patients and depth below max_depth (default
+    ⌈log₂ n⌉, as scikit-learn), draw one item uniformly from the items that vary in the node and a cut uniformly in
+    [min, max) of that item; x ≤ cut goes left. Returns the flat layout of classification.tree_fit (feature −1 at a
+    leaf, threshold, left, right, n, depth), so classification.tree_apply walks it. O(n log n) expected; memory O(n).
+    🔬 Technical: iTree (Liu, Ting and Zhou 2008, Algorithm 2): a proper binary tree on a sample of ψ points, the
+    attribute q and split p ~ U(min q, max q) drawn independently of the data's labels; growth stops at |X| ≤ 1, when
+    no attribute varies, or at the height limit l = ⌈log₂ ψ⌉, the mean height of a random binary tree.
+
+    Hand-derived: X = [[1], [2]]: the only item varies, the root's cut lies in [1, 2), so patient 1 goes left and 2
+    right: feature [0, −1, −1], n [2, 1, 1], depth [0, 1, 1] (limit ⌈log₂ 2⌉ = 1). X = [[5, 1], [5, 3]]: only item 1
+    varies, so the root cuts item 1. X = [[3], [3], [3]]: nothing varies, so the root is a leaf with n 3.
+    """
+    X = _X(X)
+    n = len(X)
+    L = int(math.ceil(math.log2(max(n, 2)))) if max_depth is None else int(max_depth)
+    rng = np.random.default_rng(seed)
+    cols = {k: [] for k in ("feature", "threshold", "left", "right", "n", "depth")}
+    stack = [(np.arange(n), 0, -1, "left")]
+    while stack:
+        idx, dep, parent, side = stack.pop()
+        node = len(cols["n"])
+        if parent >= 0:
+            cols[side][parent] = node
+        for k, v in zip(cols, (-1, float("nan"), -1, -1, len(idx), dep)):
+            cols[k].append(v)
+        if dep >= L or len(idx) < 2:
+            continue
+        Xn = X[idx]
+        lo, hi = Xn.min(0), Xn.max(0)
+        vary = np.flatnonzero(hi > lo)
+        if not len(vary):
+            continue
+        j = int(rng.choice(vary))
+        t = float(rng.uniform(lo[j], hi[j]))
+        cols["feature"][node], cols["threshold"][node] = j, t
+        m = Xn[:, j] <= t
+        stack += [(idx[~m], dep + 1, node, "right"), (idx[m], dep + 1, node, "left")]
+    return {k: np.asarray(v, float if k == "threshold" else np.int64) for k, v in cols.items()}
+
+
+def isolation_forest_fit(X, n_trees: int = 100, sample_size: int = 256, max_depth: int | None = None,
+                         seed: int = 42) -> dict:
+    """An isolation forest: many isolation trees, each grown on a small random sample of the patients.
+
+    🗣️ Plain: draw a small sample of past patients (256 by default), grow one isolation tree on it, and repeat, say
+    100 times. Each tree is a different set of random cuts; the forest remembers how quickly each part of the data
+    could be cut off.
+    💻 Developer: ψ = min(sample_size, n); tree b is isolation_tree_fit on ψ patients drawn without replacement
+    (default_rng(seed)), with its own seed from default_rng([seed, 1]) and depth limit ⌈log₂ ψ⌉ unless max_depth is
+    given. Returns {"trees", "idx", "psi", "max_depth", "c": isolation_c(ψ)}. O(t·ψ log ψ) time, O(t·ψ) memory,
+    whatever n is.
+    🔬 Technical: iForest (Liu, Ting and Zhou 2008, Algorithm 1): t iTrees on sub-samples of size ψ drawn without
+    replacement. Small ψ is deliberate: it thins out clustered anomalies (masking) and normal points near them
+    (swamping), and the expected path length converges as t grows.
+
+    Hand-derived: X = [[0], [1], …, [7]], sample_size 4, 3 trees: idx has shape (3, 4) with 4 different patients in
+    each row; every root holds n 4; the depth limit is ⌈log₂ 4⌉ = 2; c = c(4) = 1.8517.
+    """
+    X = _X(X)
+    n = len(X)
+    psi = min(int(sample_size), n)
+    rng = np.random.default_rng(seed)
+    idx = np.array([rng.choice(n, psi, replace=False) for _ in range(n_trees)])
+    seeds = np.random.default_rng([seed, 1]).integers(0, 2 ** 31 - 1, n_trees)
+    L = int(math.ceil(math.log2(max(psi, 2)))) if max_depth is None else int(max_depth)
+    trees = [isolation_tree_fit(X[i], L, int(s)) for i, s in zip(idx, seeds)]
+    return {"trees": trees, "idx": idx, "psi": psi, "max_depth": L, "c": isolation_c(psi)}
+
+
+def isolation_path_length(model: dict, X, n_trees: int | None = None) -> np.ndarray:
+    """Each tree's path length for each patient: how many cuts it took to reach the patient's final group.
+
+    🗣️ Plain: drop a patient's record down each tree, answering the random cuts, and count the cuts until the record
+    lands in a final group. If that group still held several past patients (the tree stopped at its depth limit),
+    add the c(n) cuts it would have taken to separate them.
+    💻 Developer: for each of the first n_trees trees, leaf = classification.tree_apply(tree, X); h = depth[leaf] +
+    isolation_c(n[leaf]). Returns a (B, m) array. O(B·m·depth).
+    🔬 Technical: h(x) = e + c(T.size), e the number of edges from the root to the external node x ends in and T.size
+    the training points there (Liu, Ting and Zhou 2008, Algorithm 3); E[h(x)] is the mean over trees.
+
+    Hand-derived: trees grown on [[1], [2]] give x = 0, 1.5 and 3 path length 1 (a one-patient leaf at depth 1);
+    trees grown on [[0], [1], [10]] with max_depth 0 give every x 0 + c(3) = 1.2074.
+    """
+    X = _X(X)
+    out = []
+    for t in model["trees"][:n_trees]:
+        leaf = tree_apply(t, X)
+        out.append(t["depth"][leaf] + isolation_c(t["n"][leaf]))
+    return np.array(out, float)
+
+
+def isolation_score(model: dict, X, n_trees: int | None = None) -> np.ndarray:
+    """The isolation forest's anomaly score: near 1 for patients cut off in few cuts, near or below 0.5 for the rest.
+
+    🗣️ Plain: average a patient's path length over the trees and compare it with c(ψ), the cuts a typical member of
+    a sample needs. A record singled out in very few cuts scores close to 1; one that needs about the typical number
+    scores 0.5; one buried deep in the crowd scores below 0.5.
+    💻 Developer: 2 ** (−isolation_path_length(model, X, n_trees).mean(0) / model["c"]). O(B·m·depth).
+    🔬 Technical: s(x, ψ) = 2^(−E[h(x)]/c(ψ)) (Liu, Ting and Zhou 2008, eq. 2): s → 1 as E[h] → 0, s = 0.5 when
+    E[h] = c(ψ), s → 0 as E[h] → ψ − 1; a monotone transform of E[h], so it ranks patients exactly as E[h] does.
+
+    Hand-derived: the forest grown on [[1], [2]] (ψ 2, c(2) = 1) gives every x E[h] = 1, so s = 2^(−1) = 0.5; with
+    max_depth 0 on [[0], [1], [10]], E[h] = c(3) = c(ψ), so s = 0.5 again.
+    """
+    return 2.0 ** (-isolation_path_length(model, X, n_trees).mean(0) / model["c"])
+
+
+def rotation_matrix(X, y, subset_size: int = 3, keep: float = 0.75, seed: int = 42) -> np.ndarray:
+    """One rotation forest rotation: the items split into random groups, each group turned to its own principal axes.
+
+    🗣️ Plain: shuffle the recorded items and deal them into small groups (3 by default). For each group, take a
+    random three quarters of the patients (from one or both outcome groups, chosen at random) and find the directions
+    in which that group's items spread most: principal components, new items that are weighted sums of the old. The
+    new items replace the old ones; nothing is thrown away.
+    💻 Developer: perm = rng.permutation(d); groups = perm in chunks of subset_size. For each group: classes kept, each
+    with chance ½, redrawn until at least one; rows = those patients; draw round(keep·len(rows)) of them with
+    replacement; V = eigenvectors of their covariance (numpy.linalg.eigh), largest variance first; R[g, g] = V.
+    Returns R (d × d), with X @ R the rotated items. O(d·n + d·s²) for groups of s; memory O(d²).
+    🔬 Technical: Rodríguez, Kuncheva and Alonso (2006), Algorithm 1: R = Π·blockdiag(A₁, …, A_K)·Πᵀ, A_k the PCA
+    loadings of a bootstrap of 75% of the patients of a random non-empty subset of classes on items F_k; every block
+    is orthogonal, so RᵀR = I and the rotation keeps all the variance and every distance between patients.
+
+    Hand-derived: X = [[0, 0], [1, 1], …, [7, 7]] (two items on one line), y all 0, subset_size 2: the sample's main
+    axis is (1, 1)/√2, so every entry of R is ±1/√2 and RᵀR = I. With subset_size 1 every group is one item and R is
+    diagonal with entries ±1.
+    """
+    X, y = _X(X), np.asarray(y)
+    n, d = X.shape
+    rng = np.random.default_rng(seed)
+    perm, classes, R = rng.permutation(d), np.unique(y), np.zeros((d, d))
+    for g in (perm[k:k + subset_size] for k in range(0, d, subset_size)):
+        pick = classes[rng.random(len(classes)) < 0.5]
+        while not len(pick):
+            pick = classes[rng.random(len(classes)) < 0.5]
+        rows = np.flatnonzero(np.isin(y, pick))
+        draw = rows[rng.integers(0, len(rows), max(2, int(round(keep * len(rows)))))]
+        C = np.atleast_2d(np.cov(X[np.ix_(draw, g)], rowvar=False))
+        R[np.ix_(g, g)] = np.linalg.eigh(C)[1][:, ::-1]
+    return R
+
+
+def rotation_forest_fit(X, y, n_trees: int = 100, subset_size: int = 3, keep: float = 0.75, min_leaf: int = 1,
+                        max_depth: int | None = None, scale: bool = True, seed: int = 42) -> dict:
+    """A rotation forest: every tree sees all the patients, but through its own rotation of the items.
+
+    🗣️ Plain: a random forest makes its trees differ by giving each a different resample of patients and only a few
+    items per question; every question still cuts one item at a time. A rotation forest gives every tree all the past
+    patients and all the items, but first turns the items into weighted sums (rotation_matrix), different for each
+    tree. A single question about a weighted sum, such as "age and severity together above a line", can then follow a
+    boundary that cuts across items, which one-item questions can only follow as a staircase.
+    💻 Developer: if scale, items are standardised (training mean and SD; a choice made here). For tree b:
+    R_b = rotation_matrix(Z, y, subset_size, keep), then forest_tree_fit(Z @ R_b, y, max_features=None, min_leaf,
+    max_depth): a CART tree with every item on offer at every node, on every patient, no resample. Returns
+    {"trees", "rotations", "mean", "sd"}. O(B·(d·n + d² n + tree)) time; memory O(B·(nodes + d²)).
+    🔬 Technical: Rodríguez, Kuncheva and Alonso (2006): D_b trained on (X R_b, Y), R_b block-diagonal PCA loadings
+    (rotation_matrix); diversity comes from the random partition of items, the class subsets and the bootstraps, and
+    accuracy from keeping every principal component and every patient. The published base learner is a C4.5 tree; a
+    Gini CART tree is used here.
+
+    Hand-derived: X = [[0, 0], [1, 1], [2, 2], [3, 3]], y = [0, 0, 1, 1], one tree, subset_size 2: the standardised
+    items are equal, the rotation carries them into one item (the other is a constant or a multiple of it), and the
+    tree splits once into two pure leaves: n [4, 2, 2].
+    """
+    X, y = _X(X), np.asarray(y).astype(np.int64)
+    d = X.shape[1]
+    sd = X.std(0)
+    mu, sd = (X.mean(0), np.where(sd > 0, sd, 1.0)) if scale else (np.zeros(d), np.ones(d))
+    Z = (X - mu) / sd
+    seeds = np.random.default_rng(seed).integers(0, 2 ** 31 - 1, (n_trees, 2))
+    Rs = [rotation_matrix(Z, y, subset_size, keep, int(a)) for a, _ in seeds]
+    trees = [forest_tree_fit(Z @ R, y, None, min_leaf, max_depth, seed=int(b)) for R, (_, b) in zip(Rs, seeds)]
+    return {"trees": trees, "rotations": Rs, "mean": mu, "sd": sd}
+
+
+def rotation_forest_predict_proba(model: dict, X, n_trees: int | None = None) -> np.ndarray:
+    """The rotation forest's risk for each patient: the trees' shares with the outcome in the patient's leaf, averaged.
+
+    🗣️ Plain: put the new patient's items through each tree's own rotation, ask that tree, and average the answers.
+    💻 Developer: Z = (X − mean)/sd; for each of the first n_trees trees, leaf = classification.tree_apply(tree,
+    Z @ R_b); risk = mean over trees of n1[leaf]/n[leaf]. O(B·m·(d² + depth)).
+    🔬 Technical: p̂(x) = (1/B) Σ_b n₁(t_b(x R_b))/n(t_b(x R_b)), the average of the trees' class proportions
+    (Rodríguez, Kuncheva and Alonso 2006 average the classifiers' confidences); not calibrated in general.
+
+    Hand-derived: the rotation_forest_fit example gives its own patients [0, 0, 1, 1], x = [0.5, 0.5] 0 and
+    x = [2.5, 2.5] 1.
+    """
+    Z = (_X(X) - model["mean"]) / model["sd"]
+    out = []
+    for t, R in list(zip(model["trees"], model["rotations"]))[:n_trees]:
+        leaf = tree_apply(t, Z @ R)
+        out.append(t["n1"][leaf] / t["n"][leaf])
+    return np.mean(out, 0)

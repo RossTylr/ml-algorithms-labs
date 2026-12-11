@@ -1,5 +1,5 @@
-"""shared.methods.evaluation — diagnostic accuracy, ROC, agreement, calibration and cross-validation from scratch
-(module 29). Labels are 0/1 with 1 = condition present."""
+"""shared.methods.evaluation — diagnostic accuracy, ROC, agreement, calibration, cross-validation, and clustering and
+ranking metrics, from scratch (module 29). Labels are 0/1 with 1 = condition present; group labels may be any values."""
 from __future__ import annotations
 
 import math
@@ -8,7 +8,8 @@ import numpy as np
 
 __all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "auc_midrank", "auc_at_risk", "mcc",
            "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision", "calibration_bins",
-           "regression_metrics", "lognormal_best_point"]
+           "regression_metrics", "lognormal_best_point", "silhouette_values", "adjusted_rand_index",
+           "normalised_mutual_information", "ndcg", "ranked_average_precision", "mean_average_precision"]
 
 
 def confusion(y_true, y_pred) -> tuple[int, int, int, int]:
@@ -357,3 +358,184 @@ def lognormal_best_point(mu, sigma: float, loss: str, tau: float = 0.5):
         shift = sigma * norm.ppf(tau)
     out = np.exp(mu + shift)
     return float(out) if out.ndim == 0 else out
+
+
+# ── clustering and ranking metrics (29.03.01) ───────────────────────────────────────────────────────────────────────
+def silhouette_values(X, labels, chunk: int = 1024) -> np.ndarray:
+    """The silhouette of every patient: how much nearer they sit to their own group than to the nearest other group.
+
+    🗣️ Plain: for one patient, take the average distance to the others in their own group (a) and the average
+    distance to the patients of the nearest other group (b). The silhouette is b − a divided by the larger of the two:
+    near 1 deep inside their own group, near 0 on the border between two groups, below 0 nearer another group than
+    their own. Averaged over all patients it scores a whole grouping without any true labels, an *internal* score.
+    💻 Developer: labels → one-hot H (n, K); for each block of rows, Euclidean distances to all n patients
+    (block, n) @ H gives each patient's summed distance to every group; a = own sum / (own size − 1), b = least
+    other sum / that group's size; s = (b − a)/max(a, b), and 0 for a patient alone in a group. O(n²p) time,
+    O(chunk·n) memory, so 10,000 patients take seconds. The same values as sklearn.metrics.silhouette_samples; the
+    silhouette score is their mean.
+    🔬 Technical: a(i) = (|C_i| − 1)⁻¹ Σ_{j∈C_i} d(i, j), b(i) = min_{C≠C_i} |C|⁻¹ Σ_{j∈C} d(i, j),
+    s(i) = (b(i) − a(i))/max(a(i), b(i)) ∈ [−1, 1], s(i) := 0 when |C_i| = 1 (Rousseeuw 1987). Needs K ≥ 2. It reads
+    only X, the metric and the labels, so it rewards compact, well-separated groups in that metric, whatever the
+    true groups are; rescaling a column changes it.
+
+    Hand-derived: X = [[0], [1], [10], [11]], labels [0, 0, 1, 1]: a = 1 for each; b = 10.5 for 0 and 11, 9.5 for 1
+    and 10 → s = [1 − 1/10.5, 1 − 1/9.5, 1 − 1/9.5, 1 − 1/10.5] = [0.9047619, 0.8947368, 0.8947368, 0.9047619].
+    """
+    X = np.asarray(X, float).reshape(len(labels), -1)
+    X = X - X.mean(0)                                               # centring keeps the distance expansion accurate
+    _, lab = np.unique(np.asarray(labels), return_inverse=True)
+    K = lab.max() + 1
+    if K < 2:
+        raise ValueError("the silhouette needs at least two groups")
+    H, sq, s = np.eye(K)[lab], (X ** 2).sum(1), np.zeros(len(X))
+    size = H.sum(0)
+    for lo in range(0, len(X), chunk):
+        i = np.arange(lo, min(lo + chunk, len(X)))
+        r = np.arange(len(i))
+        D = np.sqrt(np.maximum(sq[i, None] + sq[None, :] - 2 * X[i] @ X.T, 0))
+        D[r, i] = 0.0
+        S, own = D @ H, lab[i]                                      # (block, K) summed distance to each group
+        a = S[r, own] / np.maximum(size[own] - 1, 1)
+        S[r, own] = np.inf
+        b = (S / size).min(1)
+        m = np.maximum(a, b)
+        s[i] = np.where((size[own] > 1) & (m > 0), (b - a) / np.where(m > 0, m, 1), 0.0)
+    return s
+
+
+def _contingency(a, b) -> np.ndarray:
+    """Counts of patients in each (group of a, group of b) pair."""
+    _, ia = np.unique(np.asarray(a), return_inverse=True)
+    _, ib = np.unique(np.asarray(b), return_inverse=True)
+    T = np.zeros((ia.max() + 1, ib.max() + 1))
+    np.add.at(T, (ia, ib), 1)
+    return T
+
+
+def adjusted_rand_index(a, b) -> float:
+    """Adjusted Rand index: agreement between two groupings of the same patients, pair by pair, corrected for chance.
+
+    🗣️ Plain: take every pair of patients. The two groupings agree on a pair when both put the pair together or both
+    keep it apart. The adjusted index takes the number of pairs both put together, subtracts what a random grouping
+    with the same group sizes would give, and rescales: 1 means identical groupings, about 0 no better than chance,
+    below 0 worse. Comparing a grouping with the true groups, it is an *external* score: it needs the truth.
+    💻 Developer: contingency table n_ij; c2(x) = x(x − 1)/2; E = Σc2(rows)·Σc2(columns)/c2(n);
+    ARI = (Σc2(n_ij) − E)/(½(Σc2(rows) + Σc2(columns)) − E), and 1.0 when the denominator is 0 (both one group, or
+    both all singletons). O(n + K_a·K_b) time and memory. The same value as sklearn.metrics.adjusted_rand_score.
+    🔬 Technical: ARI = (index − E[index])/(max index − E[index]) with E under the permutation model (margins fixed,
+    generalised hypergeometric) (Hubert & Arabie 1985). Symmetric, invariant to relabelling, at most 1, expectation
+    exactly 0 for a random grouping with fixed margins; it weighs pairs, so big groups dominate it.
+
+    Hand-derived: a = [0, 0, 0, 1, 1, 1], b = [0, 0, 1, 1, 2, 2]: n_ij = [[2, 1, 0], [0, 1, 2]] → Σc2(n_ij) = 2; rows
+    [3, 3] → 6; columns [2, 2, 2] → 3; c2(6) = 15, E = 6·3/15 = 1.2, max = 4.5 → ARI = 0.8/3.3 = 0.24242424.
+    """
+    T = _contingency(a, b)
+    c2 = lambda x: (x * (x - 1) / 2).sum()
+    rows, cols, n = c2(T.sum(1)), c2(T.sum(0)), T.sum()
+    expected = rows * cols / (n * (n - 1) / 2)
+    top = 0.5 * (rows + cols) - expected
+    return 1.0 if top == 0 else float((c2(T) - expected) / top)
+
+
+def normalised_mutual_information(a, b) -> float:
+    """Normalised mutual information: how much knowing one grouping tells you about the other, as a share, 0 to 1.
+
+    🗣️ Plain: if you know which group a patient is in under one grouping, how much of the doubt about their group
+    under the other is removed? 1 means all of it (each grouping fixes the other), 0 none (unrelated). Comparing a
+    grouping with the true groups, it is an *external* score. It is not corrected for chance: two unrelated
+    groupings with many small groups still score above 0.
+    💻 Developer: joint = contingency / n; I = probability.mutual_information(joint); H(a), H(b) =
+    probability.entropy of its margins; NMI = I/((H(a) + H(b))/2), and 1.0 when both entropies are 0. O(n + K_a·K_b).
+    The same value as sklearn.metrics.normalized_mutual_info_score (arithmetic mean, its default).
+    🔬 Technical: NMI = 2I(A; B)/(H(A) + H(B)) ∈ [0, 1], the arithmetic-mean normalisation (equal to the V-measure
+    with β = 1; Strehl & Ghosh 2002 used the geometric mean). The plug-in I is biased upwards: for independent
+    labels E[Î] ≈ (K_a − 1)(K_b − 1)/(2n) nats, so NMI rises with the number of groups at no real agreement; the
+    adjusted mutual information subtracts E[I] under the permutation model (Vinh, Epps & Bailey 2010).
+
+    Hand-derived: a = [0, 0, 1, 1], b = [0, 0, 0, 1]: H(a) = 1 bit; H(b) = H(¾, ¼) = 0.8112781; H(a | b) =
+    ¾·H(⅔, ⅓) = ¾·0.9182958 = 0.6887219 → I = 0.3112781; NMI = 0.3112781/0.9056391 = 0.3437110.
+    """
+    from .probability import entropy, mutual_information
+    J = _contingency(a, b)
+    J = J / J.sum()
+    ha, hb = entropy(J.sum(1)), entropy(J.sum(0))
+    return 1.0 if ha + hb == 0 else float(mutual_information(J) / ((ha + hb) / 2))
+
+
+def ndcg(relevance, score, k: int | None = None, gain: str = "exponential") -> float:
+    """Normalised discounted cumulative gain of a ranked list, at depth k: 1 when no reordering could do better.
+
+    🗣️ Plain: a worklist is read from the top. Each patient on it is worth a *gain* set by their grade of need, and
+    a patient further down is worth less, because they are reached later: the gain at place r is divided by
+    log₂(r + 1), so place 1 counts in full, place 3 half and place 7 a third. Adding these over the first k places
+    gives the discounted cumulative gain (DCG); dividing by the DCG of the best possible order of the same patients
+    gives NDCG, so 1 is the best order. The gain is the grade itself (linear) or 2^grade − 1 (exponential), which
+    makes the top grades count far more than the rest.
+    💻 Developer: order = argsort(−score, stable); g = G(relevance[order][:k]), G(x) = x ('linear') or 2^x − 1
+    ('exponential'); DCG = Σ g/log₂(2, …, k + 1); IDCG the same on relevance sorted descending; NDCG = DCG/IDCG, NaN
+    when IDCG = 0. O(n log n) time, O(n) memory. Tied scores keep the order given, so a list with ties has no single
+    NDCG: shuffle the input to see its spread. With gain='linear' and no ties it equals sklearn.metrics.ndcg_score.
+    🔬 Technical: DCG@k = Σ_{r=1}^{k} G(rel_{π(r)})/log₂(r + 1), NDCG@k = DCG@k/IDCG@k (Järvelin & Kekäläinen 2002);
+    G(x) = 2^x − 1 (Burges et al. 2005) or x. Invariant to strictly increasing transforms of the score; depends on G,
+    on k and on the tie order. A random order scores well above 0: E[DCG@k] = ḡ Σ_{r≤k} 1/log₂(r + 1), ḡ the mean
+    gain over the list, so its floor rises with the share of patients who carry gain.
+
+    Hand-derived: relevance [2, 0, 1], score [3, 2, 1]: linear DCG = 2/1 + 0/1.5849625 + 1/2 = 2.5, IDCG (order
+    2, 1, 0) = 2 + 1/1.5849625 = 2.6309298 → 0.9502344; exponential gains [3, 0, 1]: 3.5/3.6309298 = 0.9639404; k = 1:
+    1.
+    """
+    rel, s = np.asarray(relevance, float), np.asarray(score, float)
+    G = {"linear": lambda x: x, "exponential": lambda x: 2.0 ** x - 1}.get(gain)
+    if G is None:
+        raise ValueError(f"gain must be linear or exponential, not {gain!r}")
+    k = len(rel) if k is None else min(k, len(rel))
+    disc = 1 / np.log2(np.arange(2, k + 2))
+    dcg = (G(rel[np.argsort(-s, kind="stable")][:k]) * disc).sum()
+    ideal = (G(np.sort(rel)[::-1][:k]) * disc).sum()
+    return float(dcg / ideal) if ideal > 0 else float("nan")
+
+
+def ranked_average_precision(relevant, score, k: int | None = None) -> float:
+    """Average precision of one ranked list: the share of patients who are relevant, read at each relevant patient's
+    place, averaged over the relevant patients the first k places could hold.
+
+    🗣️ Plain: walk down the worklist from the top. Each time you reach a patient who should be on it (relevant), note
+    the share of the patients so far who were relevant (the *precision* at that place). Add these up and divide by
+    the number of relevant patients (or by k, if the list is cut at k places and k is fewer). 1 means every relevant
+    patient came before every other; every grade of need above the cut counts the same.
+    💻 Developer: order = argsort(−score, stable); hit = relevant[order][:k]; precision_r = cumsum(hit)/r;
+    AP = Σ precision_r·hit_r / min(R, k), R the number relevant in the whole list; NaN when R = 0. O(n log n). Tied
+    scores keep the order given. With no ties and k = None it equals average_precision and
+    sklearn.metrics.average_precision_score.
+    🔬 Technical: AP@k = min(R, k)⁻¹ Σ_{r=1}^{k} P@r · 1[π(r) relevant], P@r = r⁻¹ Σ_{j≤r} 1[π(j) relevant]; a
+    binary-gain score whose weight on place r is set by the hits above it, not by a fixed discount. Its random-order
+    expectation is about the share relevant, R/n, for k = n. Mean average precision (MAP) is its mean over lists.
+
+    Hand-derived: relevant [1, 0, 1, 0, 1], score [5, 4, 3, 2, 1]: hits at places 1, 3, 5 with precision 1, 2/3,
+    3/5 → AP = (1 + 0.6666667 + 0.6)/3 = 0.7555556; k = 3: (1 + 0.6666667)/3 = 0.5555556.
+    """
+    y, s = np.asarray(relevant, float), np.asarray(score, float)
+    R = y.sum()
+    k = len(y) if k is None else min(k, len(y))
+    if R == 0:
+        return float("nan")
+    hit = y[np.argsort(-s, kind="stable")][:k]
+    return float((np.cumsum(hit) / np.arange(1, k + 1) * hit).sum() / min(R, k))
+
+
+def mean_average_precision(relevant, score, groups, k: int | None = None) -> float:
+    """Mean average precision (MAP): ranked_average_precision on each list (one per group, e.g. one per practice),
+    averaged over the lists that hold at least one relevant patient.
+
+    🗣️ Plain: score each practice's worklist by its average precision, then average over practices, so a small
+    practice counts as much as a large one.
+    💻 Developer: for g in unique(groups): ranked_average_precision(relevant[g], score[g], k); nanmean. O(n log n).
+    🔬 Technical: MAP@k = |Q|⁻¹ Σ_{q∈Q} AP@k(q), Q the lists with R_q > 0. A list with no relevant patient has no AP
+    and is left out, which changes |Q|.
+
+    Hand-derived: list A = relevant [1, 0, 1, 0, 1], score [5, 4, 3, 2, 1] → 0.7555556; list B = relevant [0, 1],
+    score [2, 1] → 0.5; list C has no relevant patient and is left out → MAP = (0.7555556 + 0.5)/2 = 0.6277778.
+    """
+    y, s, g = np.asarray(relevant, float), np.asarray(score, float), np.asarray(groups)
+    aps = [ranked_average_precision(y[g == q], s[g == q], k) for q in np.unique(g)]
+    return float(np.nanmean(aps))

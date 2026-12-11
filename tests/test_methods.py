@@ -1868,6 +1868,66 @@ def test_evaluation_lognormal_best_point():
     assert c[np.argmin([np.mean(np.abs(y - k) / y) for k in c])] == approx(0.36787944, abs=0.01)
 
 
+
+# ── evaluation: clustering and ranking (29.03.01) ───────────────────────────────────────────────────────────────────
+def test_evaluation_silhouette_values():
+    from sklearn.metrics import silhouette_samples
+    assert ev.silhouette_values([[0], [1], [10], [11]], [0, 0, 1, 1]) == approx([0.9047619, 0.8947368, 0.8947368, 0.9047619])
+    rng = np.random.default_rng(0)
+    X, lab = rng.normal(size=(700, 4)) + 50, rng.integers(0, 4, 700)     # far from the origin, several blocks
+    assert ev.silhouette_values(X, lab, chunk=256) == approx(silhouette_samples(X, lab), abs=1e-9)
+    assert ev.silhouette_values([[0], [1], [5]], ["a", "a", "b"])[2] == 0    # alone in its group
+    with pytest.raises(ValueError):
+        ev.silhouette_values([[0], [1]], [0, 0])
+
+
+def test_evaluation_adjusted_rand_index():
+    from sklearn.metrics import adjusted_rand_score
+    assert ev.adjusted_rand_index([0, 0, 0, 1, 1, 1], [0, 0, 1, 1, 2, 2]) == approx(0.24242424)
+    assert ev.adjusted_rand_index([0, 0, 1, 1], ["b", "b", "a", "a"]) == 1.0 and ev.adjusted_rand_index([0, 0], [1, 1]) == 1.0
+    rng = np.random.default_rng(1)
+    a, b = rng.integers(0, 5, 3000), rng.integers(0, 9, 3000)
+    assert ev.adjusted_rand_index(a, b) == approx(adjusted_rand_score(a, b)) and abs(ev.adjusted_rand_index(a, b)) < 0.01
+
+
+def test_evaluation_normalised_mutual_information():
+    from sklearn.metrics import normalized_mutual_info_score
+    assert ev.normalised_mutual_information([0, 0, 1, 1], [0, 0, 0, 1]) == approx(0.3437110)
+    assert ev.normalised_mutual_information([0, 0, 1, 1], [1, 1, 0, 0]) == approx(1) and ev.normalised_mutual_information([0, 0], [1, 1]) == 1.0
+    rng = np.random.default_rng(2)
+    a, b = rng.integers(0, 5, 3000), rng.integers(0, 60, 3000)          # unrelated, many groups: above 0
+    assert ev.normalised_mutual_information(a, b) == approx(normalized_mutual_info_score(a, b)) and ev.normalised_mutual_information(a, b) > 0.01
+
+
+def test_evaluation_ndcg():
+    from sklearn.metrics import ndcg_score
+    assert ev.ndcg([2, 0, 1], [3, 2, 1], gain="linear") == approx(0.9502344)
+    assert ev.ndcg([2, 0, 1], [3, 2, 1]) == approx(0.9639404) and ev.ndcg([2, 0, 1], [3, 2, 1], k=1) == 1
+    assert math.isnan(ev.ndcg([0, 0], [1, 2]))
+    rng = np.random.default_rng(3)
+    rel, s = rng.integers(0, 5, 300), rng.normal(size=300)
+    for k in (None, 10):
+        assert ev.ndcg(rel, s, k, "linear") == approx(ndcg_score([rel], [s], k=k))
+        assert ev.ndcg(rel, s, k) == approx(ndcg_score([2.0 ** rel - 1], [s], k=k))
+    assert ev.ndcg([0, 2], [1, 1], k=1) == 0 and ev.ndcg([2, 0], [1, 1], k=1) == 1    # a tie keeps the order given
+    with pytest.raises(ValueError):
+        ev.ndcg([1], [1], gain="square")
+
+
+def test_evaluation_ranked_average_precision():
+    from sklearn.metrics import average_precision_score
+    assert ev.ranked_average_precision([1, 0, 1, 0, 1], [5, 4, 3, 2, 1]) == approx(0.7555556)
+    assert ev.ranked_average_precision([1, 0, 1, 0, 1], [5, 4, 3, 2, 1], k=3) == approx(0.5555556)
+    assert math.isnan(ev.ranked_average_precision([0, 0], [1, 2]))
+    rng = np.random.default_rng(4)
+    y, s = rng.random(500) < 0.2, rng.normal(size=500)
+    assert ev.ranked_average_precision(y, s + y) == approx(average_precision_score(y, s + y)) == approx(ev.average_precision(y, s + y))
+
+
+def test_evaluation_mean_average_precision():
+    y, s, g = [1, 0, 1, 0, 1, 0, 1, 0, 0], [5, 4, 3, 2, 1, 2, 1, 2, 1], list("AAAAABBCC")
+    assert ev.mean_average_precision(y, s, g) == approx(0.6277778)
+
 # ── numerics ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_numerics_machine_epsilon():
     assert nu.machine_epsilon(np.float16) == 2 ** -10 == 0.0009765625

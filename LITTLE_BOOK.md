@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 64 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 65 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -665,3 +665,15 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *25 stays (1%) re-recorded at 90 days: MSE ×{at(*
 
 <sub>P2 · decide · `29_evaluation/02_regression_metrics/01_mse_rmse_mae_mape_r².ipynb`</sub>
+
+### Silhouette, ARI, NMI, NDCG & MAP
+
+Think of two pieces of work a practice nurse might be asked to mark.
+
+The first is a seating plan. Someone has sorted the patients in a waiting room into groups by how alike their records are, and nobody knows their diagnoses. The **silhouette** marks the plan without diagnoses. For each patient it compares the average *distance* (how different two patients' records are) to the others in their own group with the average distance to the patients of the nearest other group. A patient deep inside their group scores near 1, one on the border between two groups near 0, one nearer another group than their own below 0; the plan's score is the average over patients. It is an *internal* score: it can tell whether the groups are tight and far apart, not whether they are real. The **adjusted Rand index (ARI)** and **normalised mutual information (NMI)** mark the plan against the true diagnoses, so they are *external* scores, and they need a truth a real practice rarely has. ARI looks at every pair of patients and asks whether the plan and the truth agree on keeping the two together or apart, then takes off the agreement a random plan with the same group sizes would get: 1 is the same grouping, 0 no better than luck. NMI asks how much knowing a patient's group tells you about their true group, from 0 (nothing) to 1 (everything), with nothing taken off for luck.
+
+The second is a worklist, the patients in the order a nurse will call them, top first. Each patient on it is worth a *gain* set by their grade of need, here 0 (healthy) to 4 (frail), and a place lower down counts for less, as the nurse may not get that far. Add up the reduced gains of the first k places (k is how far down the nurse gets, say 20), divide by the best total any order of the same patients could reach, and you have **NDCG** (normalised discounted cumulative gain): 1 for the best order. With *linear* gain a frail patient is worth 4 and a complex one 3; with *exponential* gain they are worth 15 and 7, so a frail patient left low on the list costs far more. **Average precision (AP)** only asks yes or no (complex or frail, or not): walk down the first k places, and at each patient who should be on the list note the share of the places so far that hold such patients. Add those shares and divide by the number of patients who should be on the list, or by k if that is smaller: a patient in need who misses the first k places adds nothing. **MAP** (mean average precision) is AP averaged over several lists, here one per practice. NDCG and AP both need one fixed order: when two patients share a score, the list still has to put one of them first.
+
+> 📈 *The silhouette peaked at k = {PICK[*
+
+<sub>P1 · predict · `29_evaluation/03_clustering_ranking/01_silhouette_ari_nmi_ndcg_map.ipynb`</sub>

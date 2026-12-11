@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 62 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 63 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -647,3 +647,13 @@ How they are judged. *Sensitivity* is the share of faulty records held (or of lo
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `06_ensembles/10_other_ensembles/01_isolation_forest_rotation_forest.ipynb`</sub>
+
+## 29 — Evaluation & Metrics
+
+### Diagnostic Accuracy — Sensitivity, Specificity, PPV, NPV, ROC, MCC & κ
+
+Picture a sentry at a gate where very few vehicles carry anything dangerous. A sentry who waves every vehicle through is right about almost all of them, and stops nothing. A screening test can fail the same way. Here the test is a blood test: a patient is called *positive* when a substance in the blood, the biomarker bm_01, reads above a *cut-off* of 1.0, and *negative* otherwise. The patients are not real. A *generator*, a computer program, makes them up by fixed rules, so the truth about each one is known and every score below can be checked against it. The *development patients* are the 2,000 the test is first assessed on; *unseen patients* are new ones drawn afterwards. *Prevalence* is the share of those screened who have the disease. Every result falls in one of four boxes, the *2×2 table*: ill and positive (*true positive*), ill and negative (*false negative*, a miss), well and positive (*false positive*, a false alarm), well and negative (*true negative*). From that table: *sensitivity* is the share of the ill whom the test calls positive; *specificity* is the share of the well whom it calls negative; *PPV* (positive predictive value) is the share of positives who are ill, which is what a patient holding a positive result wants to know; *NPV* (negative predictive value) is the share of negatives who are well; *accuracy* is the share of all patients called right. When almost everyone is well, accuracy is almost all specificity, and *flagging nobody*, calling every patient negative, scores the share who are well. Moving the cut-off trades sensitivity against specificity. The *ROC curve* (receiver operating characteristic, a name from radar) plots sensitivity against the share of the well flagged, at every cut-off. The *ROC area* (often written AUC, area under the curve) is the chance that a randomly picked ill patient reads higher than a randomly picked well one: 0.5 is guessing, 1 is perfect. *MCC* (Matthews correlation coefficient) scores all four boxes at once, from 1 (every call right) through 0 (no better than chance; flagging nobody gets 0) to −1 (every call wrong). Cohen's *κ* (kappa) asks how far two *raters*, two people or two tests calling the same patients, agree beyond the agreement chance alone would give them from how often each says positive: 1 is full agreement, 0 is chance. On this generator, sensitivity, specificity and the ROC area belong to the test: they do not move when only the prevalence changes. PPV, NPV, accuracy, MCC and κ belong to the test and the population together, and they do move. Whenever fewer than half the positives are ill, flagging nobody is more accurate than the test.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `29_evaluation/01_classification_metrics/01_diagnostic_accuracy_sensitivity_specificity_ppv_npv_roc_mcc_κ.ipynb`</sub>

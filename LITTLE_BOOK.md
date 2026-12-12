@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 66 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 67 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -687,3 +687,17 @@ There are two traps. If the team tries seven models and keeps the one with the l
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `29_evaluation/04_validation/01_cross_validation_nested_cv_model_comparison.ipynb`</sub>
+
+### Calibration — Reliability, Platt, Isotonic
+
+A forecaster who says "a 7-in-10 chance of rain" can be checked: collect the days she said it and count how often it rained. If it rained on about 7 in 10 of them, her chances can be taken at their word: they are *calibrated*. A risk model is checked the same way. A *risk* is a patient's chance of having the disease, from 0 (certainly not) to 1 (certainly). The model turns a patient's blood markers into a *score*, its *log-odds* (the risk rewritten as log(risk ÷ (1 − risk)), which stretches risks near 0 and 1 apart), and the S-shaped *sigmoid* curve turns the score back into a risk.
+
+The check is a *reliability diagram*: sort the patients by the risk they were given, cut the list into ten equal groups (*tenths*), and plot each tenth's average risk against the share of it that had the disease. Calibrated risks lie on the diagonal, where average risk equals share. Four numbers sum it up. *Calibration in the large*: the average risk given against the share with the disease. The *calibration intercept*: that comparison on the log-odds scale; 0 is right, below 0 the risks ran too high. The *calibration slope*: 1 is right; below 1 the high risks were too high and the low ones too low, so the model was too sure of itself. *ECE* (expected calibration error): the average gap, over the tenths, between the risk given and the share with the disease. Even risks that are exactly right show a small ECE, because each share is counted from a limited number of patients.
+
+A model can put patients in the right order and still give the wrong chances, for instance when it was developed where the disease was commoner. It can then be *recalibrated*: its risks *re-mapped*, each replaced by a corrected one with the patients kept in the same order, using patients from the new clinic whose diagnosis was confirmed. *Platt scaling* fits an S-shaped curve with two settings: one slides every risk up or down, the other spreads the risks apart or squeezes them together. Platt first softens each outcome a little (a patient with the disease counts as slightly less than 1, one without as slightly more than 0), so that a small sample cannot push the curve to "certain". *Isotonic regression* ("isotonic": only ever rising) fits a staircase: line the patients up by score; wherever a group has a higher share with the disease than the group just above it, merge the two and give both their combined share; repeat until the shares only rise. Each step's height is the share of its patients who had the disease. The staircase assumes only that risk never falls as the score rises, but its bottom step can be exactly 0 and its top step exactly 1. Neither re-mapping knows anything the model did not read: two patients with the same score get the same new risk, whatever else differs between them.
+
+*AUC*: the chance that a patient with the disease was given a higher risk than one without; 0.5 is guessing, 1 is perfect order. *Brier score*: the average squared gap between the risk given and what happened (1 for disease, 0 for none); lower is better. The *generator* is the program that made these patients. It knows each one's *true risk*, which no real clinic can know, so every re-mapping here is checked against the truth.
+
+> 📈 *Recalibrated on 1,000 clinic patients, *
+
+<sub>P1 · predict · `29_evaluation/05_calibration_bias/01_calibration_reliability_platt_isotonic.ipynb`</sub>

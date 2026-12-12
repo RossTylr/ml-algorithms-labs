@@ -11,7 +11,7 @@ __all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points",
            "regression_metrics", "lognormal_best_point", "silhouette_values", "adjusted_rand_index",
            "normalised_mutual_information", "ndcg", "ranked_average_precision", "mean_average_precision",
            "stratified_kfold_indices", "group_kfold_indices", "temporal_kfold_indices", "cv_select", "nested_cv",
-           "paired_cv_t", "five_by_two_t"]
+           "paired_cv_t", "five_by_two_t", "calibration_measures", "platt_fit", "platt_predict"]
 
 
 def confusion(y_true, y_pred) -> tuple[int, int, int, int]:
@@ -720,3 +720,98 @@ def five_by_two_t(d, level: float = 0.95) -> dict:
     t = m / se if se > 0 else math.copysign(math.inf, m) if m else 0.0
     return {"mean": m, "se": se, "t": t, "df": 5, "p": float(2 * tdist.sf(abs(t), 5)), "lo": m - q * se,
             "hi": m + q * se}
+
+
+# ── calibration: TRIPOD summaries and Platt scaling (29.05.01) ─────────────────────────────────────────────────────
+def calibration_measures(y_true, p) -> dict:
+    """Calibration in the large, the calibration intercept and the calibration slope: the summary numbers a validation
+    reports beside its calibration plot (TRIPOD).
+
+    🗣️ Plain: three checks on whether a model's risks can be taken at their word. *Calibration in the large* sets the
+    average risk the model gave beside the share of patients who had the condition: 100 patients given an average of
+    0.21, of whom 15 had it, were over-promised. The *calibration intercept* is the same check on the log-odds scale:
+    0 when the two agree, below 0 when the risks ran too high. The *calibration slope* asks whether the risks were
+    spread too far apart or not far enough: 1 is right; below 1, the high risks were too high and the low ones too low
+    (the model was too sure of itself); above 1, the reverse.
+    💻 Developer: η = logit(p); mean risk p̄, observed ȳ, O/E = ȳ/p̄; the intercept a solves Σ(y − σ(a + η)) = 0 by
+    one-dimensional Newton steps (η an offset, slope held at 1); the slope b and its own intercept c come from
+    statistics.logistic_newton(η, y). Returns {"mean_risk", "observed", "oe", "citl", "slope", "slope_intercept",
+    "slope_se"}; "citl", "slope", "slope_intercept" and "slope_se" are NaN when any p is exactly 0 or 1, where the
+    logit is undefined. O(n) per Newton step; a handful of steps.
+    🔬 Technical: calibration intercept a in logit P(Y = 1 | p) = a + η (calibration-in-the-large on the log-odds
+    scale); calibration slope b in logit P(Y = 1 | p) = c + bη (Cox 1958), both by maximum likelihood. A calibrated
+    risk, P(Y = 1 | p) = p, has a = 0, b = 1, c = 0; the converse fails: (a, b) = (0, 1) is "weak" calibration, a
+    calibration curve on the diagonal is "moderate", and calibration within every covariate pattern is "strong"
+    (Van Calster et al. 2016). Measured on the patients a logistic re-mapping (hard targets) was fitted to, c = 0 and b = 1
+    by construction; only patients the re-mapping did not see can test it.
+
+    Hand-derived: η = [0, 0, 0, 0, 1, 1, 1, 1] (p = 0.5 four times, σ(1) = 0.73105858 four times), y = [0, 0, 0, 1, 0,
+    1, 1, 1]: mean risk 0.61552929, observed 0.5, O/E 0.81230903; σ(a) + σ(a + 1) = 1 gives citl a = −½ by symmetry;
+    slope 2 ln 3 = 2.19722458 with intercept −ln 3 = −1.09861229 (statistics.logistic_newton's own example).
+    """
+    from .classification import sigmoid
+    from .statistics import logistic_newton
+    y, p = np.asarray(y_true, float), np.asarray(p, float)
+    out = {"mean_risk": float(p.mean()), "observed": float(y.mean()), "oe": float(y.mean() / p.mean())}
+    if np.any((p <= 0) | (p >= 1)):
+        return {**out, "citl": math.nan, "slope": math.nan, "slope_intercept": math.nan, "slope_se": math.nan}
+    eta, a = np.log(p / (1 - p)), 0.0
+    for _ in range(100):
+        q = sigmoid(a + eta)
+        step = (y - q).sum() / (q * (1 - q)).sum()
+        a += step
+        if abs(step) < 1e-12:
+            break
+    fit = logistic_newton(eta, y)
+    return {**out, "citl": float(a), "slope": float(fit["beta"][1]), "slope_intercept": float(fit["beta"][0]),
+            "slope_se": float(fit["se"][1])}
+
+
+def platt_fit(score, y, soft_targets: bool = True) -> dict:
+    """Platt scaling: a two-number S-shaped re-mapping from a model's score to a risk, fitted to patients whose outcome
+    is known.
+
+    🗣️ Plain: a model can put patients in the right order and still give the wrong chances. Platt scaling keeps the
+    order and redraws the link from score to risk as an S-shaped curve with two settings: one slides every risk up or
+    down, the other spreads the risks apart or squeezes them together. Both are set so that the curve best matches who
+    in fact had the condition among patients set aside for the purpose. Platt softened each outcome a little first: with
+    N₁ patients who had it and N₀ who did not, a 1 counts as (N₁ + 1)/(N₁ + 2) and a 0 as 1/(N₀ + 2). That keeps a
+    small or lucky sample from pushing the curve to "certain".
+    💻 Developer: t = y, or the soft targets above; (a, b) = statistics.logistic_newton(score, t)["beta"]; returns
+    {"a", "b", "targets" (t₀, t₁), "converged", "loglik"}; read new patients with platt_predict. Newton's method, O(n)
+    per step, a handful of steps; memory O(n). The same curve as sklearn.calibration._sigmoid_calibration, which
+    writes it P = 1/(1 + exp(A·f + B)), so A = −b and B = −a, up to that optimiser's tolerance.
+    🔬 Technical: P̂(Y = 1 | s) = σ(a + bs) with (a, b) = argmax Σᵢ tᵢ log σ(a + bsᵢ) + (1 − tᵢ) log(1 − σ(a + bsᵢ))
+    (Platt 1999). With s the logit of the model's risk and hard targets this is logistic recalibration (Cox 1958): b is
+    the calibration slope, and a fitted b < 1 shrinks the log-odds towards their centre. The log-likelihood is concave;
+    with every target in (0, 1) it tends to −∞ in every direction that moves some aᵢᵀ(a, b), so the maximiser is finite
+    even when the score separates the outcomes, and unique unless every score is equal. The score equations give
+    Σ σ̂ᵢ = Σ tᵢ: on its own patients the mean re-mapped risk equals the mean target.
+
+    Hand-derived: score = [0, 0, 0, 0, 1, 1, 1, 1], y = [0, 0, 0, 1, 0, 1, 1, 1]. Hard targets: a = −ln 3 =
+    −1.09861229, b = 2 ln 3 = 2.19722458. Soft: N₁ = N₀ = 4, t₁ = 5/6, t₀ = 1/6; the mean target is 1/3 at score 0
+    and 2/3 at score 1, and two scores leave the fit saturated, so σ(a) = 1/3 and σ(a + b) = 2/3: a = −ln 2 =
+    −0.69314718, b = 2 ln 2 = 1.38629436. Separated outcomes, score = [0, 1], y = [0, 1]: hard targets have no finite
+    fit; soft targets 1/3 and 2/3 give the same a = −ln 2, b = 2 ln 2.
+    """
+    from .statistics import logistic_newton
+    s, y = np.asarray(score, float).ravel(), np.asarray(y, float).ravel()
+    n1, n0 = float(y.sum()), float(len(y) - y.sum())
+    t0, t1 = (1 / (n0 + 2), (n1 + 1) / (n1 + 2)) if soft_targets else (0.0, 1.0)
+    fit = logistic_newton(s, np.where(y > 0, t1, t0))
+    return {"a": float(fit["beta"][0]), "b": float(fit["beta"][1]), "targets": (t0, t1), "converged": fit["converged"],
+            "loglik": fit["loglik"]}
+
+
+def platt_predict(model: dict, score) -> np.ndarray:
+    """Read a fitted Platt curve at new scores.
+
+    🗣️ Plain: put a new patient's score through the S-shaped curve to get their re-mapped risk. The order of patients
+    never changes; only the numbers attached to them do.
+    💻 Developer: sigmoid(model["a"] + model["b"]·score); O(m) for m scores.
+    🔬 Technical: σ(a + bs), strictly increasing in s when b > 0, so the AUC of the re-mapped risk equals the score's.
+
+    Hand-derived: a = −ln 2, b = 2 ln 2: score 1 → σ(ln 2) = 2/3; score ½ → σ(0) = ½; score 0 → 1/3.
+    """
+    from .classification import sigmoid
+    return np.atleast_1d(sigmoid(model["a"] + model["b"] * np.asarray(score, float)))

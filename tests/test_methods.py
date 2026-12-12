@@ -1990,6 +1990,36 @@ def test_evaluation_five_by_two_t():
     assert r["mean"] == 1 and r["se"] == approx(1.5491933) and r["t"] == approx(0.6454972) and r["df"] == 5
     assert r["lo"] < 1 < r["hi"] and 0.5 < r["p"] < 0.6
 
+
+def test_evaluation_calibration_measures():
+    p = np.r_[[0.5] * 4, [1 / (1 + math.exp(-1))] * 4]
+    m = ev.calibration_measures([0, 0, 0, 1, 0, 1, 1, 1], p)
+    assert m["mean_risk"] == approx(0.61552929) and m["observed"] == 0.5 and m["oe"] == approx(0.81230903)
+    assert m["citl"] == approx(-0.5) and m["slope"] == approx(2 * LN3) and m["slope_intercept"] == approx(-LN3)
+    assert math.isnan(ev.calibration_measures([0, 1], [0.0, 0.7])["slope"])          # a risk of exactly 0: no logit
+    rng = np.random.default_rng(0); eta = rng.normal(0, 1.5, 4000)                     # calibrated risks: a ≈ 0, b ≈ 1
+    c = ev.calibration_measures(rng.random(4000) < 1 / (1 + np.exp(-eta)), 1 / (1 + np.exp(-eta)))
+    assert abs(c["citl"]) < 0.1 and abs(c["slope"] - 1) < 0.1
+
+
+def test_evaluation_platt_fit():
+    s, y = [0, 0, 0, 0, 1, 1, 1, 1], [0, 0, 0, 1, 0, 1, 1, 1]
+    h = ev.platt_fit(s, y, soft_targets=False)
+    assert h["a"] == approx(-LN3) and h["b"] == approx(2 * LN3) and h["targets"] == (0.0, 1.0)
+    f = ev.platt_fit(s, y)
+    assert f["targets"] == approx((1 / 6, 5 / 6)) and f["a"] == approx(-math.log(2)) and f["b"] == approx(2 * math.log(2))
+    sep = ev.platt_fit([0, 1], [0, 1])                                                 # separated: still finite
+    assert sep["converged"] and sep["a"] == approx(-math.log(2)) and sep["b"] == approx(2 * math.log(2))
+    from sklearn.calibration import _sigmoid_calibration                              # as sklearn, A = -b, B = -a
+    rng = np.random.default_rng(1); sc = rng.normal(0, 2, 500); yy = (rng.random(500) < 1 / (1 + np.exp(-0.5 * sc + 1))).astype(int)
+    A, B = _sigmoid_calibration(sc, yy); f = ev.platt_fit(sc, yy)
+    assert f["b"] == approx(-A, rel=1e-4) and f["a"] == approx(-B, rel=1e-4)
+
+
+def test_evaluation_platt_predict():
+    m = {"a": -math.log(2), "b": 2 * math.log(2)}
+    assert ev.platt_predict(m, [1, 0.5, 0]) == approx([2 / 3, 0.5, 1 / 3])
+
 # ── numerics ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_numerics_machine_epsilon():
     assert nu.machine_epsilon(np.float16) == 2 ** -10 == 0.0009765625

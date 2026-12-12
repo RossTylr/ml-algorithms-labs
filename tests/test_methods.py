@@ -3742,3 +3742,111 @@ def test_clustering_within_ss():
     assert cu.within_ss(_X4, [0, 0, 1, 1]) == approx(1.0) and cu.within_ss(_X4, [0, 0, 0, 0]) == approx(101)
     f = cu.lloyd(_X4, [[0], [10]])
     assert cu.within_ss(_X4, f["labels"]) == approx(f["inertia"])
+
+
+# ── hierarchical (07.02.01) ─────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import hierarchical as hc  # noqa: E402
+
+_X4H = [[0], [1], [3], [7]]
+
+
+def _scipy_check(method, n=120, seed=5):
+    from scipy.cluster.hierarchy import linkage
+    X = np.random.default_rng(seed).normal(size=(n, 3))
+    return X, hc.agglomerate(X, method), linkage(X, method)
+
+
+def test_hierarchical_lance_williams():
+    got = [float(hc.lance_williams(3, 2, 1, 1, 1, 1, m)) for m in hc.METHODS]
+    assert got == approx([2, 3, 2.5, math.sqrt(25 / 3)]) and got[3] == approx(2.886751, abs=1e-6)
+
+
+def test_hierarchical_agglomerate():
+    want = {"single": [1, 2, 4], "complete": [1, 3, 7], "average": [1, 2.5, 5.666667], "ward": [1, 2.886751, 6.940221]}
+    for m, h in want.items():
+        assert hc.agglomerate(_X4H, m)[:, 2] == approx(h, abs=1e-6)
+    for m in hc.METHODS:                                                               # the same tree as SciPy's
+        _, Z, Zs = _scipy_check(m)
+        assert np.allclose(Z, Zs)
+    assert hc.agglomerate([[0], [4]], "ward", sizes=[2, 1])[0, 2] == approx(hc.agglomerate([[0], [0], [4]], "ward")[1, 2])
+    with pytest.raises(ValueError):
+        hc.agglomerate(_X4H, "average", sizes=[1, 1, 1, 1])
+
+
+def test_hierarchical_cophenetic_matrix():
+    C = hc.cophenetic_matrix(hc.agglomerate(_X4H, "single"))
+    assert C[0, 1] == 1 and C[0, 2] == C[1, 2] == 2 and (C[3, :3] == 4).all() and (C == C.T).all()
+    from scipy.cluster.hierarchy import cophenet
+    from scipy.spatial.distance import squareform
+    for m in hc.METHODS:
+        _, Z, Zs = _scipy_check(m)
+        assert squareform(hc.cophenetic_matrix(Z), checks=False) == approx(cophenet(Zs))
+
+
+def test_hierarchical_cophenetic_correlation():
+    assert hc.cophenetic_correlation(_X4H, hc.agglomerate(_X4H, "single")) == approx(0.898519, abs=1e-6)
+    from scipy.cluster.hierarchy import cophenet
+    from scipy.spatial.distance import pdist
+    X, Z, Zs = _scipy_check("average")
+    assert hc.cophenetic_correlation(X, Z) == approx(cophenet(Zs, pdist(X))[0])
+
+
+def test_hierarchical_cut_k():
+    Z = hc.agglomerate(_X4H, "single")
+    assert hc.cut_k(Z, 2).tolist() == [0, 0, 0, 1] and hc.cut_k(Z, 3).tolist() == [0, 0, 1, 2]
+    from scipy.cluster.hierarchy import fcluster
+    _, Z, Zs = _scipy_check("ward")
+    assert cu.adjusted_rand_index(hc.cut_k(Z, 6), fcluster(Zs, 6, "maxclust")) == approx(1)
+
+
+def test_hierarchical_cut_height():
+    Z = hc.agglomerate(_X4H, "single")
+    assert hc.cut_height(Z, 1.5).tolist() == [0, 0, 1, 2] and hc.cut_height(Z, 3).tolist() == [0, 0, 0, 1]
+
+
+def test_hierarchical_jump_cut():
+    k, h, jumps = hc.jump_cut(hc.agglomerate(_X4H, "single"), 3)
+    assert (k, h) == (2, 3.0) and jumps.tolist() == [2, 1]
+
+
+def test_hierarchical_inconsistency():
+    R = hc.inconsistency(hc.agglomerate(_X4H, "single"), 2)
+    assert R[2] == approx([3, 1.414214, 2, 0.707107], abs=1e-6) and R[0] == approx([1, 0, 1, 0])
+    from scipy.cluster.hierarchy import inconsistent
+    _, Z, Zs = _scipy_check("complete")
+    assert np.allclose(hc.inconsistency(Z, 3), inconsistent(Zs, 3), atol=1e-7)
+
+
+def test_hierarchical_cut_inconsistent():
+    Z = hc.agglomerate(_X4H, "single")
+    assert hc.cut_inconsistent(Z, 0.8).tolist() == [0, 0, 0, 0] and hc.cut_inconsistent(Z, 0.5).tolist() == [0, 0, 1, 2]
+    from scipy.cluster.hierarchy import fcluster
+    _, Z, Zs = _scipy_check("average")
+    assert cu.adjusted_rand_index(hc.cut_inconsistent(Z, 1.0), fcluster(Zs, 1.0, "inconsistent")) == approx(1)
+
+
+def test_hierarchical_assign_linkage():
+    for m in hc.METHODS:
+        assert hc.assign_linkage([[6]], [[0], [1], [10]], [0, 0, 1], m).tolist() == [1]
+    got = [int(hc.assign_linkage([[5.2]], [[0], [1], [10]], [0, 0, 1], m)[0]) for m in hc.METHODS]
+    assert got == [0, 1, 0, 1]   # 4.2 < 4.8; 5.2 > 4.8; 4.7 < 4.8; ⅔·4.7² = 14.73 > ½·4.8² = 11.52
+
+
+def test_hierarchical_cf_summary():
+    N, LS, SS, c, r = hc.cf_summary([[0], [0.2]])
+    assert (N, float(LS[0]), SS, float(c[0]), r) == approx((2, 0.2, 0.04, 0.1, 0.1))
+
+
+def test_hierarchical_birch():
+    m = hc.birch([[0], [0.2], [5], [5.2]], 0.5, n_clusters=2)
+    assert m["n_sub"] == 2 and m["N"].tolist() == [2, 2] and m["centroids"].ravel() == approx([0.1, 5.1])
+    assert m["radius"] == approx([0.1, 0.1]) and m["sub"].tolist() == [0, 0, 1, 1] and m["labels"].tolist() == [0, 0, 1, 1]
+    from sklearn.cluster import Birch  # same subclusters as scikit-learn
+    X = np.random.default_rng(6).normal(size=(3000, 2)) * 3
+    for T in (0.5, 1.5):
+        assert hc.birch(X, T)["n_sub"] == len(Birch(threshold=T, n_clusters=None).fit(X).subcluster_centers_)
+
+
+def test_hierarchical_birch_predict():
+    m = hc.birch([[0], [0.2], [5], [5.2]], 0.5, n_clusters=2)
+    assert hc.birch_predict(m, [[1], [4]]).tolist() == [0, 1]

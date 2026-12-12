@@ -96,3 +96,8 @@
 - Sat 12 Dec 12:49 — 07.01.01 skeptic round 1 REVISE (F1 🔬 'commonest' end point split by rounding; F2 🗣️ gap undefined; F3 FIGURES legend covers diamonds); pre-revision copied; revision sent to builder a92d7e66670376e9f. Resume: await builder; validate --execute; fresh skeptic round 2.
 - Sat 12 Dec 12:58 — 07.01.01 revision done; gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Resume: await round 2; review cell if REVISE; digest, ledger (attempt 2), built, commit.
 - Sat 12 Dec 13:05 — 07.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committing. Next: next.py --module 07.
+- Sat 12 Dec 13:05 — 07.02.01 builder started. Resume: await builder; validate --execute in background; skeptic.
+- Sat 12 Dec 13:42 — 07.02.01 gates 14/14 pass (--execute); skeptic round 1 launched. Resume: await skeptic; on REVISE copy pre-revision and send F-lines to builder a98f4cfc433be37b3.
+- Sat 12 Dec 13:48 — 07.02.01 skeptic round 1 REVISE (F1 🔬 reducibility condition; F2 🔬 inconsistency ARIs scored on k-cut; F3 RASHOMON one tree of 20); pre-revision copied; revision sent to builder a98f4cfc433be37b3. Resume: await builder; validate --execute; fresh skeptic round 2.
+- Sat 12 Dec 13:53 — 07.02.01 revision done; gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Resume: await round 2; review cell if REVISE; digest, ledger (attempt 2), built, commit.
+- Sat 12 Dec 14:03 — 07.02.01 BUILT attempts=2 skeptic=REVISE standing=1 (teach-back 🗣️ pending, Ross); committing. Next: next.py --module 07.

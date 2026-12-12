@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 68 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 69 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -719,3 +719,11 @@ These patients were made by a computer program, the *generator*, which put each 
 > 📈 *The tightest five groups found (J = {LOW:,.0f}) are not the true segments (J = {J_TRUE:,.0f})*
 
 <sub>P1 · explain · `07_clustering/01_kmeans/01_k_means_family_lloyd_k_selection_variants.ipynb`</sub>
+
+### Hierarchical Clustering — Linkage, Cutting & BIRCH
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `07_clustering/02_hierarchical/01_hierarchical_clustering_linkage_cutting_birch.ipynb`</sub>

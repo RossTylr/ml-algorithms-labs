@@ -106,3 +106,9 @@
 - Sat 12 Dec 14:53 — 07.03.01 skeptic round 1 REVISE (F1 LEVEL 'starting state'; F2 🔬 hindsight best called a ceiling; F3 DOMINGOS untested clinical actions); pre-revision copied; revision sent to builder a038b3361b291fb58. Resume: await builder; validate --execute; fresh skeptic round 2.
 - Sat 12 Dec 14:58 — 07.03.01 revision done (prose only; W2 1,573 words); gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Resume: await round 2; review cell if REVISE; digest, ledger (attempt 2), built, commit.
 - Sat 12 Dec 15:04 — 07.03.01 BUILT attempts=2 skeptic=REVISE standing=3; committing. Next: next.py --module 07.
+- Sat 12 Dec 15:04 — 07.04.01 builder started. Resume: await builder; validate --execute in background; skeptic.
+- Sat 12 Dec 22:31 — RESUME 07.04.01 (user: 'carry on using caffeinate for 5 hours then let computer sleep'). Builder hit the 5-hour usage limit at 15:25 (reset 16:30); session idle until 22:30. .t0 shifted by the gap; builder resumed via SendMessage. caffeinate -i -t 18000 started 22:3x (ends ~03:3x Sun 13 Dec).
+- Sat 12 Dec 22:46 — 07.04.01 gates 14/14 pass (--execute); skeptic round 1 launched. Battery 11% (unplugged). Resume: await skeptic; on REVISE copy pre-revision and send F-lines to builder ad90d918cc8d361aa (or a fresh builder if unreachable).
+- Sat 12 Dec 22:51 — 07.04.01 skeptic round 1 REVISE (F1 LEVEL BIC vs fixed full; F2 🗣️ k undefined; F3 FIGURES duplicate panel); pre-revision copied; revision sent to builder ad90d918cc8d361aa. Resume: await builder; validate --execute; fresh skeptic round 2.
+- Sat 12 Dec 22:59 — 07.04.01 revision done; gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Battery 7%. Resume: await round 2 (if lost, run a fresh round 2); review cell if REVISE; digest, ledger (attempt 2), built, commit.
+- Sat 12 Dec 23:07 — 07.04.01 BUILT attempts=2 skeptic=REVISE standing=2; committing. Next: next.py --module 07.

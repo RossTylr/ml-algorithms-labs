@@ -3949,3 +3949,105 @@ def test_density_mean_shift_predict():
     X5 = [[0], [1], [2], [10], [11]]
     assert dn.mean_shift_predict([[4], [7]], dn.mean_shift(X5, 1.5)).tolist() == [0, 1]
     assert dn.mean_shift_predict([[4], [7]], dn.mean_shift(X5, 1.5, cluster_all=False)).tolist() == [-1, -1]
+
+
+# ── mixtures (07.04.01) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import mixtures as mx  # noqa: E402
+
+_XM = [[0, 0], [2, 2], [10, 0], [10, 4]]
+
+
+def _skewed_blobs():
+    from sklearn.datasets import make_blobs
+    X, _ = make_blobs(400, centers=3, random_state=1)
+    return X @ np.array([[1, 0.5], [0, 1]])
+
+
+def test_mixtures_log_gaussian():
+    assert mx.log_gaussian([[0], [2]], [[0]], [[[1]]]).ravel() == approx([-0.91893853, -2.91893853])
+    assert mx.log_gaussian([[1, 1]], [[0, 0]], [np.diag([1, 4])])[0, 0] == approx(-3.15602425)
+    from scipy.stats import multivariate_normal
+    S = np.array([[2.0, 0.6], [0.6, 1.0]])
+    assert mx.log_gaussian([[0.3, -1.2]], [[1, 1]], [S])[0, 0] == approx(multivariate_normal([1, 1], S).logpdf([0.3, -1.2]))
+
+
+def test_mixtures_e_step():
+    r, ld = mx.e_step([[0], [2]], [0.5, 0.5], [[0], [2]], [[[1]], [[1]]])
+    assert r[0] == approx([0.88079708, 0.11920292]) and r[1] == approx([0.11920292, 0.88079708])
+    assert ld == approx([-1.48515770, -1.48515770])
+    r, ld = mx.e_step([[60]], [0.5, 0.5], [[0], [2]], [[[1]], [[1]]])  # far out: no 0/0
+    assert r[0] == approx([0, 1]) and np.isfinite(ld).all()
+
+
+def test_mixtures_m_step():
+    R = np.eye(2)[[0, 0, 1, 1]]
+    out = {t: mx.m_step(_XM, R, t, reg=0) for t in mx.COV_TYPES}
+    w, mu, S = out["full"]
+    assert w == approx([0.5, 0.5]) and mu == approx(np.array([[1, 1], [10, 2]]))
+    assert S[0] == approx(np.array([[1, 1], [1, 1]])) and S[1] == approx(np.array([[0, 0], [0, 4]]), abs=1e-12)
+    assert out["tied"][2][0] == approx(np.array([[0.5, 0.5], [0.5, 2.5]])) and out["tied"][2][1] == approx(out["tied"][2][0])
+    assert out["diag"][2][0] == approx(np.eye(2)) and out["diag"][2][1] == approx(np.diag([0, 4]), abs=1e-12)
+    assert out["spherical"][2][0] == approx(np.eye(2)) and out["spherical"][2][1] == approx(2 * np.eye(2))
+    assert mx.m_step(_XM, R, "full", reg=0.5)[2][0] == approx(np.array([[1.5, 1], [1, 1.5]]))
+    with pytest.raises(ValueError):
+        mx.m_step(_XM, R, "banded")
+
+
+def test_mixtures_init_params():
+    w, mu, S = mx.init_params(_X4, 2, "kmeans")
+    assert w == approx([0.5, 0.5]) and sorted(mu.ravel()) == approx([0.5, 10.5]) and S.ravel() == approx([0.25 + 1e-6] * 2)
+    w, mu, S = mx.init_params(_X4, 2, "points", seed=3)
+    assert set(mu.ravel()) <= {0, 1, 10, 11} and len(set(mu.ravel())) == 2 and S.ravel() == approx([25.25 + 1e-6] * 2)
+    assert set(mx.init_params(_X4, 2, "k-means++", seed=3)[1].ravel()) <= {0, 1, 10, 11}
+    w, mu, S = mx.init_params(_X4, 2, "random", seed=3)  # nearly even shares put both centres near the middle
+    assert w.sum() == approx(1) and np.abs(mu.ravel() - 5.5).max() < 3
+    assert mx.init_params(_XM, 2, "points", cov_type="spherical")[2][0] == approx((np.trace(np.cov(np.array(_XM, float).T, bias=True)) / 2 + 1e-6) * np.eye(2))
+    with pytest.raises(ValueError):
+        mx.init_params(_X4, 2, "farthest")
+
+
+def test_mixtures_em():
+    f = mx.em(_X4, 2)
+    assert sorted(f["means"].ravel()) == approx([0.5, 10.5]) and f["covs"].ravel() == approx([0.250001] * 2)
+    assert f["history"][-1] == approx(-1.41893853, abs=1e-6) and f["n_iter"] == 1 and f["converged"]
+    from sklearn.mixture import GaussianMixture  # the same fixed point as scikit-learn from the same start
+    X = _skewed_blobs()
+    for t in mx.COV_TYPES:
+        w, mu, S = mx.init_params(X, 3, "points", seed=3, cov_type=t)
+        f = mx.em(X, 3, t, start=(w, mu, S), tol=1e-10)
+        prec = {"full": np.linalg.inv(S), "tied": np.linalg.inv(S[0]), "diag": 1 / np.array([np.diag(s) for s in S]),
+                "spherical": 1 / S[:, 0, 0]}[t]
+        sk = GaussianMixture(3, covariance_type=t, weights_init=w, means_init=mu, precisions_init=prec, tol=1e-10,
+                             max_iter=1000).fit(X)
+        assert np.abs(sk.means_ - f["means"]).max() < 1e-4 and f["loglik"] / len(X) == approx(sk.score(X), abs=1e-8)
+        assert np.all(np.diff(f["history"]) >= -1e-9)  # EM never lowers the log-likelihood
+
+
+def test_mixtures_gmm():
+    g = mx.gmm(_X4, 2, n_init=3)
+    assert g["logliks"] == approx([-5.67575413] * 3, abs=1e-5)
+    X = _skewed_blobs()
+    g = mx.gmm(X, 3, "full", "random", n_init=4, seed=0)
+    assert g["loglik"] == max(g["logliks"]) and len(g["logliks"]) == 4
+
+
+def test_mixtures_n_parameters():
+    assert [mx.n_parameters(3, 2, t) for t in mx.COV_TYPES] == [17, 11, 14, 11]
+
+
+def test_mixtures_bic_aic():
+    r = mx.bic_aic(-100, 100, 1, 1)
+    assert r["bic"] == approx(209.21034037) and r["aic"] == 204 and r["p"] == 2
+    from sklearn.mixture import GaussianMixture
+    X = _skewed_blobs()
+    for t in mx.COV_TYPES:
+        sk = GaussianMixture(3, covariance_type=t, random_state=0).fit(X)
+        ll = sk.score(X) * len(X)
+        assert mx.bic_aic(ll, len(X), 3, 2, t)["bic"] == approx(sk.bic(X)) and mx.bic_aic(ll, len(X), 3, 2, t)["aic"] == approx(sk.aic(X))
+
+
+def test_mixtures_posterior_gap():
+    g, m = mx.posterior_gap([[1, 0], [0, 1]], [[0, 1], [1, 0]])
+    assert g == approx(0) and m.tolist() == [1, 0]
+    g, m = mx.posterior_gap([[0.8, 0.2]], [[0.6, 0.4]])
+    assert g == approx(0.2) and m.tolist() == [0, 1]

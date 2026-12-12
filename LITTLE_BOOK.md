@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 70 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 71 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -735,3 +735,11 @@ Picture each patient as a dot on a chart of two markers. A *phenotype* here is a
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `07_clustering/03_density/01_density_based_clustering_dbscan_optics_hdbscan_mean_shift.ipynb`</sub>
+
+### Gaussian Mixtures — EM & Model Selection
+
+Picture each patient as a dot on a chart of two markers. Patients of one subgroup crowd round a centre and thin out away from it, like people round a bandstand: most close in, fewer further out. A *Gaussian mixture* says each subgroup's dots form a *bell*: a cloud densest at its centre and fading evenly outwards, its outline a circle or an oval. The mixture is a few bells (their number is written *k*), each with a size (how common its subgroup is), laid on one chart. For one patient, each bell is weighed by its size and by how typical the patient's readings are of it; a bell's share of the total is the patient's *membership probability* for that subgroup. Deep inside one bell it is near 1; where two bells overlap it splits between them. The bells are found by *EM*, a loop like a triage nurse sorting in pencil: guess the bells; give every patient membership probabilities from the guess (the *E-step*); redraw each bell's size, centre and spread from all the patients, each counted by their probability for it (the *M-step*); repeat. The *log-likelihood* scores how well the bells explain the readings (higher is better; averaged per patient, it is the *mean log-likelihood*). Each round should raise it or leave it, and EM stops when it barely moves. Where it stops depends on the first guess (the *start*): *random* gives every patient made-up probabilities; *points* centres the bells on patients picked at random; *k-means++* picks them at random but favours patients far from those already picked; *kmeans* starts from a k-means grouping (each patient joined to the nearest of k centres). The *covariance type* sets the outlines allowed: *full*, a tilted oval for each bell; *tied*, one tilted oval shared by all; *diag*, an oval for each bell lined up with the marker axes; *spherical*, a circle for each. A type *fits* when the generator's own outlines are among those it allows. *BIC* and *AIC* choose the number of bells, k, and the type: each adds a charge for every number the mixture estimates (a *parameter*) to minus twice the log-likelihood, and the lowest total wins; AIC charges 2 per number and BIC 6.9 at 1,000 patients, so BIC prefers fewer. To check against the truth: the generator's own bells give each patient a true membership probability, and the *gap* is the average, over patients, of half the summed differences between the mixture's probabilities and those, after pairing each bell with a subgroup (0 identical, 1 no overlap). A patient is *sure* when one subgroup gets at least 0.9; the mixture *states* how often its sure patients should be wrong (the average of 1 minus that probability), and we count how often they are (*found*). The *adjusted Rand index (ARI)* asks, for every pair of patients, whether the mixture's likeliest subgroups and the true ones agree on keeping them together or apart: 1 means exact agreement, about 0 no better than chance.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `07_clustering/04_gmm/01_gaussian_mixtures_em_model_selection.ipynb`</sub>

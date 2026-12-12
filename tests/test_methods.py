@@ -3850,3 +3850,102 @@ def test_hierarchical_birch():
 def test_hierarchical_birch_predict():
     m = hc.birch([[0], [0.2], [5], [5.2]], 0.5, n_clusters=2)
     assert hc.birch_predict(m, [[1], [4]]).tolist() == [0, 1]
+
+
+# ── density (07.03.01) ──────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import density as dn  # noqa: E402
+
+_X4D, _X7D = [[0], [1], [3], [7]], [[0], [1], [2], [10], [11], [12], [30]]
+
+
+def _blobs_noise(seed):
+    rng = np.random.default_rng(seed)
+    parts = [rng.normal(c, s, (150, 2)) for c, s in [((0, 0), 0.5), ((4, 0), 1.0), ((0, 5), 0.8)]]
+    return np.vstack(parts + [rng.uniform(-4, 9, (40, 2))])
+
+
+def test_density_k_distance():
+    assert dn.k_distance(_X4D, 1).tolist() == [1, 1, 2, 4] and dn.k_distance(_X4D, 2).tolist() == [3, 2, 3, 6]
+
+
+def test_density_core_points():
+    core, counts = dn.core_points([[0], [1], [2], [10]], 1, 3)
+    assert counts.tolist() == [2, 3, 2, 1] and core.tolist() == [False, True, False, False]
+
+
+def test_density_dbscan():
+    assert dn.dbscan([[0], [1], [2], [10]], 1, 3)["labels"].tolist() == [0, 0, 0, -1]
+    assert dn.dbscan([[0], [0.5], [1], [5], [5.5], [6], [20]], 0.6, 3)["labels"].tolist() == [0, 0, 0, 1, 1, 1, -1]
+    from sklearn.cluster import DBSCAN  # label for label, border points included
+    for seed in (1, 2):
+        X = _blobs_noise(seed)
+        for eps in (0.3, 0.5, 0.8):
+            assert (dn.dbscan(X, eps, 5)["labels"] == DBSCAN(eps=eps, min_samples=5).fit_predict(X)).all()
+
+
+def test_density_dbscan_predict():
+    f = dn.dbscan([[0], [1], [2], [10]], 1, 3)
+    assert dn.dbscan_predict([[1.5], [2.5], [10]], [[0], [1], [2], [10]], f["labels"], f["core"], 1).tolist() == [0, -1, -1]
+
+
+def test_density_knee():
+    i, v = dn.knee([1, 1, 1, 2, 10])
+    assert (i, v) == (3, 2.0)
+
+
+def test_density_optics():
+    o = dn.optics(_X4D, 2)
+    assert o["order"].tolist() == [0, 1, 2, 3] and o["core_distance"].tolist() == [1, 1, 2, 4]
+    assert o["reachability"].tolist() == [np.inf, 1, 2, 4] and o["predecessor"].tolist() == [-1, 0, 1, 2]
+    from sklearn.cluster import OPTICS  # the same walk and reachability as scikit-learn
+    for seed in (1, 2):
+        X = _blobs_noise(seed)
+        o, sk = dn.optics(X, 5), OPTICS(min_samples=5, max_eps=np.inf).fit(X)
+        assert (o["order"] == sk.ordering_).all() and np.allclose(o["reachability"], sk.reachability_)
+        assert np.allclose(o["core_distance"], sk.core_distances_)
+
+
+def test_density_optics_cut():
+    o = dn.optics(_X4D, 2)
+    cut = lambda e: dn.optics_cut(o["order"], o["reachability"], o["core_distance"], e).tolist()  # noqa: E731
+    assert cut(2.5) == [0, 0, 0, -1] and cut(1.5) == [0, 0, -1, -1] == dn.dbscan(_X4D, 1.5, 2)["labels"].tolist()
+    from sklearn.cluster import OPTICS, cluster_optics_dbscan
+    X = _blobs_noise(3)
+    o, sk = dn.optics(X, 5), OPTICS(min_samples=5, max_eps=np.inf).fit(X)
+    for e in (0.4, 0.7):
+        ref = cluster_optics_dbscan(reachability=sk.reachability_, core_distances=sk.core_distances_, ordering=sk.ordering_, eps=e)
+        assert (dn.optics_cut(o["order"], o["reachability"], o["core_distance"], e) == ref).all()
+
+
+def test_density_hdbscan():
+    h = dn.hdbscan(_X7D, 3, 2)
+    assert h["labels"].tolist() == [0, 0, 0, 1, 1, 1, -1] and h["core_distance"].tolist() == [1, 1, 1, 1, 1, 1, 18]
+    assert sorted(h["stability"].values()) == approx([1 / 18 + 6 * 0.125, 2.625, 2.625]) and h["birth"] == {0: 0.125, 1: 0.125}
+    from sklearn.cluster import HDBSCAN  # exact where mutual-reachability distances cannot tie (min_samples 1)
+    for seed in (1, 2):
+        X = _blobs_noise(seed)
+        for mcs in (5, 25):
+            ref = HDBSCAN(min_cluster_size=mcs, min_samples=1, copy=True).fit_predict(X)
+            assert cu.adjusted_rand_index(dn.hdbscan(X, mcs, 1)["labels"], ref) == approx(1)
+        ref = HDBSCAN(min_cluster_size=10, min_samples=5, copy=True).fit_predict(X)  # ties: equal-height merges may reorder
+        assert cu.adjusted_rand_index(dn.hdbscan(X, 10, 5)["labels"], ref) > 0.98
+
+
+def test_density_hdbscan_predict():
+    h = dn.hdbscan(_X7D, 3, 2)
+    assert dn.hdbscan_predict([[1.5], [19], [20]], _X7D, h).tolist() == [0, 1, -1]
+
+
+def test_density_mean_shift():
+    m = dn.mean_shift([[0], [1], [2], [10], [11]], 1.5)
+    assert m["labels"].tolist() == [0, 0, 0, 1, 1] and m["modes"].ravel().tolist() == [1, 10.5] and m["intensity"].tolist() == [3, 2]
+    from sklearn.cluster import MeanShift  # label for label
+    X = _blobs_noise(1)
+    for bw in (0.8, 1.5):
+        assert (dn.mean_shift(X, bw, cluster_all=False)["labels"] == MeanShift(bandwidth=bw, cluster_all=False).fit_predict(X)).all()
+
+
+def test_density_mean_shift_predict():
+    X5 = [[0], [1], [2], [10], [11]]
+    assert dn.mean_shift_predict([[4], [7]], dn.mean_shift(X5, 1.5)).tolist() == [0, 1]
+    assert dn.mean_shift_predict([[4], [7]], dn.mean_shift(X5, 1.5, cluster_all=False)).tolist() == [-1, -1]

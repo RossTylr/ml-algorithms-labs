@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 69 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 70 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -727,3 +727,11 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `07_clustering/02_hierarchical/01_hierarchical_clustering_linkage_cutting_birch.ipynb`</sub>
+
+### Density-Based Clustering — DBSCAN, OPTICS, HDBSCAN & Mean Shift
+
+Picture each patient as a dot on a chart of two markers. A *phenotype* here is a crowd of dots: patients who sit close together, with emptier ground between one crowd and the next. Density-based clustering finds the crowds the way you might spot groups in a busy waiting room. Pick a reach, the *radius* (written *eps*), and imagine a circle of that radius round each patient. A patient whose circle holds at least a set number of patients, themselves included (*min_pts*), is a *core* patient: they stand in a crowd. Core patients within one radius of each other are in the same group, so a group can bend like a queue round a corner. A patient who is not core but stands within one radius of a core patient joins that group at its edge (a *border* patient). Everyone else is *noise*: the method gives them no group, which here means "no phenotype found". That recipe is *DBSCAN*, and everything rests on the radius. The *k-distance curve* is one way to choose it without knowing the answer: line the patients up by how far each must reach to touch their fourth-nearest neighbour; patients in crowds need a short reach, stragglers a long one, and the bend between the two (the *knee*) is a candidate radius. *OPTICS* avoids choosing: it walks from patient to patient, always stepping next to the one easiest to reach from where it has been, and writes down the length of each step (the *reachability*). Drawn in walking order, crowds show as valleys and the empty ground between them as walls, and any radius can be tried by drawing a horizontal line across. *HDBSCAN* reads the same kind of picture by itself and keeps the groups that hold their patients together longest as the radius shrinks, so a loose crowd and a tight one can both be kept. *Mean shift* works differently: put a circle on each patient, move it to the average position of the patients inside, and repeat until it settles on the most crowded spot nearby (a *peak*); patients whose circles settle on the same peak are one group, and everyone gets a group. To check a grouping against the true phenotypes we use the *adjusted Rand index (ARI)*: for every pair of patients, do the groups and the phenotypes agree on keeping them together or apart? 1 means exact agreement, about 0 no better than chance; patients called noise count as one more group. For the noise call itself, *sensitivity* is the share of patients with no phenotype who were called noise, and *specificity* the share of patients with a phenotype who were not.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `07_clustering/03_density/01_density_based_clustering_dbscan_optics_hdbscan_mean_shift.ipynb`</sub>

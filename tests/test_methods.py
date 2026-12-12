@@ -3636,3 +3636,109 @@ def test_eda_profile():
     assert al.set_index("alert").value["HIGH_CORRELATION"] == approx(6.5 / math.sqrt(3.5 * 17.5)) == approx(0.830540, abs=1e-6)
     _, al2 = eda.profile(pd.DataFrame({"u": [1, 2, 3] * 4, "s": ["F"] * 11 + ["M"]}))
     assert sorted(al2.alert) == ["DUPLICATES", "IMBALANCE", "UNIFORM"]                 # 1 − H/ln 2 = 0.5862 > 0.5
+
+
+# ── clustering (07.01.01) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import clustering as cu  # noqa: E402
+
+_X4 = [[0], [1], [10], [11]]
+
+
+def test_clustering_dsquared_probs():
+    assert cu.dsquared_probs([[0], [1], [10]], [[0]]) == approx([0, 1 / 101, 100 / 101])
+    assert cu.dsquared_probs([[0], [1], [10]], [[0]])[1] == approx(0.009901, abs=1e-6)
+    with pytest.raises(ValueError):
+        cu.dsquared_probs([[0], [0]], [[0]])
+
+
+def test_clustering_random_init():
+    C, idx = cu.random_init([[0], [1], [10]], 3)
+    assert sorted(C.ravel().tolist()) == [0, 1, 10] and len(set(idx.tolist())) == 3
+    assert cu.random_init([[0], [1], [10]], 3)[1].tolist() == idx.tolist()
+
+
+def test_clustering_kmeans_pp_init():
+    for s in range(20):
+        C, _ = cu.kmeans_pp_init([[0], [10]], 2, seed=s)
+        assert sorted(C.ravel().tolist()) == [0, 10]
+    picks = [cu.kmeans_pp_init([[0], [1], [10]], 2, seed=s)[0].ravel() for s in range(300)]   # D² prefers far rows
+    after0 = [p[1] for p in picks if p[0] == 0]
+    assert len(after0) > 50 and np.mean(np.array(after0) == 10) > 0.95
+
+
+def test_clustering_lloyd():
+    f = cu.lloyd(_X4, [[0], [1]])
+    assert f["labels"].tolist() == [0, 0, 1, 1] and f["n_iter"] == 2 and f["converged"]
+    assert f["history"] == approx([181, 21.5556, 1.0], abs=1e-4) and f["inertia"] == approx(1.0)
+    assert f["centres"].ravel() == approx([0.5, 10.5])
+    from sklearn.cluster import KMeans                                                # same start, same answer as sklearn
+    rng = np.random.default_rng(1)
+    X = np.vstack([rng.normal(m, 1, (60, 3)) for m in (0, 4, 8)])
+    C0 = X[[0, 1, 2]]
+    sk = KMeans(3, init=C0, n_init=1, algorithm="lloyd", tol=0, max_iter=300).fit(X)
+    f = cu.lloyd(X, C0)
+    assert f["inertia"] == approx(sk.inertia_, rel=1e-9) and cu.adjusted_rand_index(f["labels"], sk.labels_) == approx(1)
+    assert all(a >= b - 1e-9 for a, b in zip(f["history"], f["history"][1:]))           # J never rises
+
+
+def test_clustering_kmeans():
+    f = cu.kmeans(_X4, 2, n_init=4)
+    assert f["inertias"] == approx([1.0] * 4) and f["inertia"] == approx(1.0)
+    assert sorted(np.bincount(f["labels"]).tolist()) == [2, 2]
+    r = cu.kmeans(_X4, 2, init="random", n_init=3)
+    assert len(r["inertias"]) == 3 and r["inertia"] == min(r["inertias"])
+
+
+def test_clustering_silhouette_samples():
+    s = cu.silhouette_samples(_X4, [0, 0, 1, 1])
+    assert s == approx([0.904762, 0.894737, 0.894737, 0.904762], abs=1e-6) and s.mean() == approx(0.899749, abs=1e-6)
+    from sklearn.metrics import silhouette_samples as sks
+    rng = np.random.default_rng(2)
+    X, lab = rng.normal(size=(250, 4)), rng.integers(0, 3, 250)
+    assert cu.silhouette_samples(X, lab, chunk=64) == approx(sks(X, lab), abs=1e-10)
+    assert cu.silhouette_samples([[0], [5], [6]], [0, 1, 1])[0] == 0                 # a group of one scores 0
+
+
+def test_clustering_calinski_harabasz():
+    assert cu.calinski_harabasz(_X4, [0, 0, 1, 1]) == approx(200)
+    from sklearn.metrics import calinski_harabasz_score
+    rng = np.random.default_rng(3)
+    X, lab = rng.normal(size=(200, 3)), rng.integers(0, 4, 200)
+    assert cu.calinski_harabasz(X, lab) == approx(calinski_harabasz_score(X, lab))
+
+
+def test_clustering_elbow_k():
+    assert cu.elbow_k([1, 2, 3, 4], [100, 20, 10, 5]) == 2
+
+
+def test_clustering_gap_choose():
+    assert cu.gap_choose([1, 2, 3, 4], [0.1, 0.5, 0.45, 0.6], [0.1] * 4) == 2
+    assert cu.gap_choose([1, 2, 3], [0.1, 0.5, 0.9], [0.01] * 3) == 3                 # none qualifies: the largest
+
+
+def test_clustering_gap_statistic():
+    X = [[0, 0], [0, 1], [10, 10], [10, 11]]
+    t, k = cu.gap_statistic(X, [1, 2, 3], B=20, n_init=3)
+    assert t.log_w.tolist() == approx([math.log(201), 0.0, math.log(0.5)]) and t.log_w[1] == approx(5.3033, abs=1e-4)
+    assert k == 2
+
+
+def test_clustering_adjusted_rand_index():
+    assert cu.adjusted_rand_index([0, 0, 1, 1], [0, 1, 0, 1]) == approx(-0.5)
+    assert cu.adjusted_rand_index([0, 0, 1, 1], ["b", "b", "a", "a"]) == approx(1)
+    from sklearn.metrics import adjusted_rand_score
+    rng = np.random.default_rng(4)
+    a, b = rng.integers(0, 4, 500), rng.integers(0, 5, 500)
+    assert cu.adjusted_rand_index(a, b) == approx(adjusted_rand_score(a, b))
+
+
+def test_clustering_split_gain():
+    assert cu.split_gain(_X4, [True, True, False, False]) == approx(100)
+    X = np.asarray(_X4, float)
+    assert ((X - X.mean()) ** 2).sum() - cu.lloyd(X, [[0], [10]])["inertia"] == approx(100)
+
+
+def test_clustering_within_ss():
+    assert cu.within_ss(_X4, [0, 0, 1, 1]) == approx(1.0) and cu.within_ss(_X4, [0, 0, 0, 0]) == approx(101)
+    f = cu.lloyd(_X4, [[0], [10]])
+    assert cu.within_ss(_X4, f["labels"]) == approx(f["inertia"])

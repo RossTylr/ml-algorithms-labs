@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 67 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 68 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -701,3 +701,21 @@ A model can put patients in the right order and still give the wrong chances, fo
 > 📈 *Recalibrated on 1,000 clinic patients, *
 
 <sub>P1 · predict · `29_evaluation/05_calibration_bias/01_calibration_reliability_platt_isotonic.ipynb`</sub>
+
+## 07 — Clustering
+
+### K-Means Family — Lloyd, k Selection & Variants
+
+Picture a practice nurse sorting patient cards into five piles, one per care plan. She lays five cards on the table as the first pile tops. Every other card goes on the pile whose top it most resembles. Then each pile's top is replaced by a made-up "average patient" of that pile, its *centre*. She re-sorts every card against the new centres, re-averages, and repeats until no card moves. That is *Lloyd's algorithm*, the usual way of doing *k-means*; *k* is the number of piles, chosen before she starts.
+
+"Resembles" means *distance*: the straight-line separation between two patients across all the items at once. Items come in different units (years, mmHg, counts), so each is first *standardised*: written as how many *standard deviations* (SDs, the typical spread around the average) it sits from the practice's average. A yes/no item such as smoking becomes two values, one per answer.
+
+To score a sorting, add up, over every patient, the squared distance to their pile's centre. That total is the *inertia*, J: lower means tighter piles. Each step can only lower J or leave it alone, so the sorting always stops. Where it stops depends on the first cards laid down: it can stop at a sorting that no single step improves but that is not the tightest possible. So k-means is run from several starts and the lowest J kept. *k-means++* chooses the starting cards by a raffle in which a card's tickets grow with its squared distance from the nearest card already chosen, so the starts spread out; *random* starts draw k cards blind.
+
+Four rules are used to choose k. The *elbow*: J falls as piles are added; pick the bend where it stops falling steeply. The *silhouette*: for each patient, how much nearer they sit to their own pile than to the next-nearest pile, from −1 to 1 (near 0 is on a border); pick the k with the highest average. The *gap statistic*: work out J again for made-up patients spread evenly over the same ranges, with no piles at all. The *gap* is how many times bigger that J is than the real patients' J, put on a log scale and averaged over several made-up sets. Pick the smallest k beyond which one more pile does not widen the gap by more than its wobble from one made-up set to the next. *Calinski–Harabasz* (CH): how far apart the pile centres sit against how tight the piles are, with an allowance for the number of piles; pick the highest.
+
+These patients were made by a computer program, the *generator*, which put each one in one of five *segments*: healthy, rising risk, chronic stable, complex and frail. k-means never sees the segment; this notebook calls what k-means finds *groups*. The *adjusted Rand index* (ARI) compares groups with segments: for every pair of patients, do both put the pair together, or both keep them apart? It is 1 for perfect agreement and about 0 for groups dealt at random.
+
+> 📈 *The tightest five groups found (J = {LOW:,.0f}) are not the true segments (J = {J_TRUE:,.0f})*
+
+<sub>P1 · explain · `07_clustering/01_kmeans/01_k_means_family_lloyd_k_selection_variants.ipynb`</sub>

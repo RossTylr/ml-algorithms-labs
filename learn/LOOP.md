@@ -91,3 +91,8 @@
 - Sat 12 Dec 11:42 — 29.05.01 skeptic round 1 REVISE (F1 LEVEL '200 clinics'; F2 🔬 'best re-mapping' floor); pre-revision copied; revision sent to builder a19d409a2d58fcd0c. Resume: await builder; validate --execute; fresh skeptic round 2.
 - Sat 12 Dec 11:48 — 29.05.01 revision done; gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Resume: await round 2; review cell if REVISE; digest, ledger (attempt 2), built, commit.
 - Sat 12 Dec 11:56 — 29.05.01 BUILT attempts=2 skeptic=REVISE standing=2; committing. Next: module 07 via next.py --module 07.
+- Sat 12 Dec 11:56 — 07.01.01 builder started (module 07). Resume: await builder; validate --execute in background; skeptic.
+- Sat 12 Dec 12:42 — 07.01.01 gates 14/14 pass (--execute); skeptic round 1 launched. Resume: await skeptic; on REVISE copy pre-revision and send F-lines to builder a92d7e66670376e9f.
+- Sat 12 Dec 12:49 — 07.01.01 skeptic round 1 REVISE (F1 🔬 'commonest' end point split by rounding; F2 🗣️ gap undefined; F3 FIGURES legend covers diamonds); pre-revision copied; revision sent to builder a92d7e66670376e9f. Resume: await builder; validate --execute; fresh skeptic round 2.
+- Sat 12 Dec 12:58 — 07.01.01 revision done; gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Resume: await round 2; review cell if REVISE; digest, ledger (attempt 2), built, commit.
+- Sat 12 Dec 13:05 — 07.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committing. Next: next.py --module 07.

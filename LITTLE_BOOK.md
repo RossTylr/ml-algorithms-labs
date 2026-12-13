@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 76 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 77 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -809,3 +809,21 @@ The patients here come from a computer program, the *generator*, which gives eac
 > 📈 *k = 2 keeps {G1.between.min()[2]:.3f}–{G1.between.max()[2]:.3f} of segment spread, {G1.within.min()[2]:.3f}–{G1.within.max()[2]:.3f} of within*
 
 <sub>P1 · explain · `08_dimensionality_reduction/01_pca/01_principal_component_analysis_variance_reconstruction_variants.ipynb`</sub>
+
+### Truncated SVD, Factor Analysis & ICA
+
+Each *note* here is one templated sentence: an age, two to four symptoms of one *complaint* (cardiac, respiratory, neurological, abdominal, musculoskeletal or minor), a *duration* ("for two days") and a *closing remark* ("no red flags"). A computer reads it as a row of *TF-IDF weights*, one per word: how often the note uses the word, boosted when few notes use it (rare "slurred" says more than "presents", which every note has), then scaled so long and short notes weigh alike. With 72 words, a note is a point in a space with 72 directions.
+
+*Truncated SVD* (singular value decomposition), called *latent semantic analysis* (LSA) when used on words, squeezes the 72 columns into *k* new ones, the *axes*: like describing every patient on a ward by a handful of summary scores instead of the whole chart. Each axis is a recipe of word weights, chosen so that the k axes rebuild the table as closely as any k could; words that turn up together tend to share an axis. It does not subtract the average note first, so axis 1 is roughly "what every note shares". An axis's *singular value* says how much of the table it carries, and k is set where the singular values drop most sharply (after the first).
+
+Any k axes can all be turned together, like the hands of a clock, without losing anything: the flat space they span, every note's position in it, and any risk predicted from all k together stay the same. Only what each single axis means changes. Varimax, below, is one way of choosing the turn. ICA, below, is not just a turn: it first stretches or squeezes the axes, then turns them. Notes then sit closer together or further apart than before, but in the same flat space, and any risk predicted from all k together still stays the same, since the old k numbers can be worked back from the new ones.
+
+*Factor analysis* (FA) assumes k hidden *factors* drive the words: each word mixes the factors in fixed amounts (its *loadings*) plus a private wobble of its own (its *uniqueness*). A word whose wobble is driven to zero, so that the factors explain it completely, is a *Heywood case*; words that always come together can end up that way, as "shortness of breath" did here. *Varimax* turns the factors so that each uses a few words strongly and the rest hardly at all, which is easier to read. FA is a different model from LSA, so its k factors need not span LSA's space.
+
+*Independent component analysis* (ICA) assumes each note is a blend of separate *sources* that vary independently, like two people talking at once into two microphones. It first stretches or squeezes LSA's k axes until the notes spread out equally in every direction (*whitening*), then turns them until each is as unlike a bell curve as it can be, because blending independent sources pulls the result towards a bell curve, so the least bell-shaped directions are the unblended sources. It recovers sources only up to their order and sign.
+
+The patients come from a computer program, the *generator*, which draws each note's complaint, duration and closing remark independently: the three *template parts*. An axis's *spread* is how much notes differ along it; an axis is *mostly one part* when, of the spread that the three parts explain together, one part explains 0.9 or more. A *correlation* runs from −1 to 1 and says how closely two things rise and fall together; |correlation| is its size, sign ignored. *Urgent* is the condition to flag: the generator sets its chance from the complaint alone, times 1.3 above age 70. *Logistic regression* turns the k numbers into each patient's *risk*, a predicted chance of urgent; a patient is *flagged* at a risk of 0.5 or more. *Sensitivity* is the share of urgent patients flagged, *specificity* the share of the others not flagged, and the *AUC* the chance that a random urgent patient gets a higher risk than a random non-urgent one (0.5 a coin toss, 1 perfect). The yardstick is the *red-flag rule*: flag any note naming chest pain, pain radiating to the arm, weakness on one side, slurred speech, confusion or shortness of breath. A *draw* is one freshly generated set of 5,000 notes: every method is fitted on the first 3,000 (*past* patients) and judged on the other 2,000 (*later* patients).
+
+> 📈 *Draw 42, {name}: {one(E)} of {K[SEED]} mostly one part*
+
+<sub>P1 · predict · `08_dimensionality_reduction/02_linear_other/01_truncated_svd_factor_analysis_ica.ipynb`</sub>

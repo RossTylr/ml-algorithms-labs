@@ -4471,3 +4471,87 @@ def test_decomposition_subspace_overlap():
     assert dc.subspace_overlap([[1, 0]], [[0, 1]]) == approx(0.0, abs=1e-12)
     c, s = math.cos(0.3), math.sin(0.3)
     assert dc.subspace_overlap([[1, 0, 0], [0, 1, 0]], [[c, s, 0], [-s, c, 0]]) == approx(1.0)
+
+
+# ── decomposition: other linear methods (08.02.01) ──────────────────────────────────────────────────────────────────
+def test_decomposition_idf_weights():
+    assert dc.idf_weights([[2, 1], [0, 1]]) == approx([math.log(1.5) + 1, 1.0])
+
+
+def test_decomposition_tfidf():
+    W = dc.tfidf([[2, 1], [0, 1], [0, 0]], dc.idf_weights([[2, 1], [0, 1]]))
+    assert W[0] == approx([0.942156, 0.335176], abs=1e-6) and W[1] == approx([0, 1]) and W[2] == approx([0, 0])
+    from sklearn.feature_extraction.text import TfidfTransformer   # scikit-learn's defaults: smooth idf, l2 rows
+    C = np.random.default_rng(10).poisson(0.5, size=(50, 8))
+    assert dc.tfidf(C, dc.idf_weights(C)) == approx(TfidfTransformer().fit_transform(C).toarray(), abs=1e-12)
+
+
+def test_decomposition_truncated_svd():
+    m = dc.truncated_svd([[1, 1], [1, 1], [1, -1]], 2)
+    assert m["singular_values"] == approx([2, math.sqrt(2)]) and m["share"] == approx([2 / 3, 1 / 3])
+    assert m["components"][0] == approx(np.array([1, 1]) / math.sqrt(2))
+    from sklearn.decomposition import TruncatedSVD
+    X = np.random.default_rng(11).random((100, 12))
+    t, sk = dc.truncated_svd(X, 4), TruncatedSVD(4, algorithm="arpack").fit(X)
+    assert t["singular_values"] == approx(sk.singular_values_)
+    assert np.abs(np.sum(t["components"] * sk.components_, axis=1)) == approx(np.ones(4))
+
+
+def test_decomposition_factor_analysis():
+    S = [[1, 0.72, 0.63], [0.72, 1, 0.56], [0.63, 0.56, 1]]
+    m = dc.factor_analysis(_with_corr(S), 1, tol=1e-14, max_iter=100000)
+    assert m["loadings"].ravel() == approx([0.9, 0.8, 0.7], abs=1e-4) and m["uniquenesses"] == approx([0.19, 0.36, 0.51], abs=1e-4)
+    from sklearn.decomposition import FactorAnalysis                  # the same likelihood and model covariance
+    g = np.random.default_rng(12)
+    X = g.normal(size=(2000, 3)) @ g.normal(size=(10, 3)).T + g.normal(size=(2000, 10)) * g.uniform(0.3, 1, 10)
+    m, sk = dc.factor_analysis(X, 3), FactorAnalysis(3, tol=1e-8, max_iter=10000).fit(X)
+    assert m["loglik"] == approx(sk.score(X), abs=1e-4)
+    Sig = m["loadings"] @ m["loadings"].T + np.diag(m["uniquenesses"])
+    assert Sig == approx(sk.get_covariance(), abs=1e-3)
+    Xd = np.column_stack([X, X[:, 0]])                                 # an exact copy of a column: a Heywood case
+    assert dc.factor_analysis(Xd, 3)["uniquenesses"][[0, 10]] == approx([1e-12, 1e-12], abs=1e-9)
+
+
+def test_decomposition_fa_scores():
+    m = {"mean": np.zeros(3), "loadings": np.array([[0.9], [0.8], [0.7]]), "uniquenesses": np.array([0.19, 0.36, 0.51])}
+    assert dc.fa_scores(m, [[1, 0, 0]])[0, 0] == approx((0.9 / 0.19) / (1 + 0.81 / 0.19 + 0.64 / 0.36 + 0.49 / 0.51))
+    assert dc.fa_scores(m, [[1, 0, 0]])[0, 0] == approx(0.5920, abs=1e-4)
+    g = np.random.default_rng(13)                                      # rotated loadings: scores turn by the same R
+    X = g.normal(size=(500, 2)) @ g.normal(size=(6, 2)).T + g.normal(size=(500, 6))
+    f = dc.factor_analysis(X, 2)
+    c, s = math.cos(0.4), math.sin(0.4)
+    R = np.array([[c, -s], [s, c]])
+    assert dc.fa_scores(f, X, f["loadings"] @ R) == approx(dc.fa_scores(f, X) @ R)
+
+
+def test_decomposition_varimax():
+    c, s = math.cos(math.pi / 6), math.sin(math.pi / 6)
+    L = np.array([[c, s], [-s, c], [0.5 * c, 0.5 * s]])                # simple structure turned by 30°
+    Lr, R = dc.varimax(L)
+    assert np.abs(Lr) == approx(np.array([[1, 0], [0, 1], [0.5, 0]]), abs=1e-5)
+    assert R @ R.T == approx(np.eye(2)) and Lr @ Lr.T == approx(L @ L.T)
+    from sklearn.decomposition._factor_analysis import _ortho_rotation
+    L = np.random.default_rng(14).normal(size=(10, 3))
+    assert dc.varimax(L)[0] == approx(_ortho_rotation(L, tol=1e-10, max_iter=1000).T, abs=1e-8)
+
+
+def test_decomposition_fastica():
+    c, s = math.cos(math.pi / 6), math.sin(math.pi / 6)
+    S = np.array([[1, 1], [1, -1], [-1, 1], [-1, -1]], float)
+    X = S @ np.array([[c, -s], [s, c]]).T                              # two ±1 coin flips turned by 30°
+    f = dc.fastica(X, 2)
+    assert f["converged"] and np.abs(dc.ica_sources(f, X)) == approx(np.ones((4, 2)), abs=1e-6)
+    g = np.random.default_rng(15)
+    S = np.column_stack([g.uniform(-1, 1, 3000), g.laplace(size=3000), g.exponential(size=3000)])
+    X = S @ g.normal(size=(3, 5))
+    f = dc.fastica(X, 3)
+    Y = dc.ica_sources(f, X)
+    assert np.abs(np.corrcoef(Y.T, S.T)[:3, 3:]).max(1) == approx(np.ones(3), abs=1e-3)
+    assert Y.mean(0) == approx(np.zeros(3), abs=1e-9) and Y.var(0) == approx(np.ones(3))
+    from sklearn.decomposition import FastICA
+    Z = FastICA(3, whiten="unit-variance", random_state=0, tol=1e-6, max_iter=2000).fit_transform(X)
+    assert np.abs(np.corrcoef(Y.T, Z.T)[:3, 3:]).max(1) == approx(np.ones(3), abs=1e-6)
+
+
+def test_decomposition_ica_sources():
+    assert dc.ica_sources({"mean": np.array([1, 1]), "components": np.array([[1, 0], [0, 2]])}, [[3, 2]]) == approx(np.array([[2, 2]]))

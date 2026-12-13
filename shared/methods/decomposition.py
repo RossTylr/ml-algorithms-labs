@@ -2,7 +2,9 @@
 family, 01): the axes of greatest spread, each patient's coordinates on them and the record rebuilt from a few; the split
 of a covariance into a between-group and a within-group part, and the share of either that a set of axes keeps;
 eigenvalues of column-shuffled copies (parallel analysis); sparse principal components by soft-thresholding; and how
-far two sets of axes agree.
+far two sets of axes agree. Added for 08.02.01 (other linear methods): term weights for notes (TF-IDF), truncated SVD
+(latent semantic analysis), maximum-likelihood factor analysis by EM with its scores, the varimax rotation, and
+symmetric FastICA with its sources.
 
 Conventions. X is patients × features. Covariances divide by n, so on columns standardised with the population SD the
 covariance is the correlation matrix and its eigenvalues sum to the number of features. A set of axes V is k × p, one
@@ -15,7 +17,8 @@ import numpy as np
 from .linalg import eigh_jacobi
 
 __all__ = ["pca_fit", "pca_scores", "reconstruct", "between_within", "captured_share", "parallel_analysis", "sparse_pca",
-           "subspace_overlap"]
+           "subspace_overlap", "idf_weights", "tfidf", "truncated_svd", "factor_analysis", "fa_scores", "varimax", "fastica",
+           "ica_sources"]
 
 
 def _X(X) -> np.ndarray:
@@ -230,3 +233,217 @@ def subspace_overlap(V1, V2) -> float:
     Q1 = np.linalg.qr(np.atleast_2d(np.asarray(V1, float)).T)[0]
     Q2 = np.linalg.qr(np.atleast_2d(np.asarray(V2, float)).T)[0]
     return float(np.sum((Q1.T @ Q2) ** 2) / Q1.shape[1])
+
+
+# ── other linear methods (08.02.01): TF-IDF, truncated SVD, factor analysis, varimax, ICA ──────────────────────────────
+def idf_weights(counts) -> np.ndarray:
+    """Inverse document frequency: how rare each word is across the notes, as a weight that grows with rarity.
+
+    🗣️ Plain: a word that turns up in every note ("presents") tells you nothing about which note is which; a word in
+    one note in a hundred ("slurred") tells you a lot. Each word gets a weight that is 1 for a word in every note and
+    larger the fewer notes use it.
+    💻 Developer: df = number of notes (rows) with a count > 0 per word (column); idf = ln((1 + n)/(1 + df)) + 1, the
+    smoothed form scikit-learn uses by default. O(n·V); returns (V,).
+    🔬 Technical: idfⱼ = ln((1 + n)/(1 + dfⱼ)) + 1 (Spärck Jones 1972, with add-one smoothing so an unseen word is
+    finite); monotone decreasing in dfⱼ, equal to 1 when dfⱼ = n.
+
+    Hand-derived: counts [[2, 1], [0, 1]]: df = [1, 2], n = 2; idf = [ln(3/2) + 1, ln(3/3) + 1] = [1.405465, 1].
+    """
+    C = _X(counts)
+    df = (C > 0).sum(0)
+    return np.log((1 + len(C)) / (1 + df)) + 1.0
+
+
+def tfidf(counts, idf) -> np.ndarray:
+    """Each note's word counts times the words' rarity weights, scaled so every note has length 1 (TF-IDF).
+
+    🗣️ Plain: a note's profile counts each word, boosts rare words and shrinks common ones, then scales the whole
+    profile so a long note and a short note weigh alike.
+    💻 Developer: W = counts · idf (each column times its weight); each row divided by its Euclidean length (a row of
+    zeros stays zero). O(n·V). idf comes from idf_weights on the notes the model is fitted on, and is reused unchanged
+    for any later notes.
+    🔬 Technical: w_ij = c_ij·idfⱼ / ‖c_i ⊙ idf‖₂ (Salton and Buckley 1988); rows lie on the unit sphere, so the inner
+    product of two rows is their cosine similarity.
+
+    Hand-derived: counts [[2, 1], [0, 1]] with idf [1.405465, 1]: row 1 = [2.810930, 1]/2.983508 = [0.942156, 0.335176];
+    row 2 = [0, 1].
+    """
+    W = _X(counts) * np.asarray(idf, float)
+    nrm = np.linalg.norm(W, axis=1, keepdims=True)
+    return W / np.where(nrm > 0, nrm, 1.0)
+
+
+def truncated_svd(X, k: int) -> dict:
+    """Truncated singular value decomposition: the k directions that rebuild the table best, with no centring first.
+
+    🗣️ Plain: a table with one row per note and one column per word is squeezed into k new columns, each a weighted
+    mix of words that tend to appear together. Unlike PCA it does not first subtract the average note, so the first
+    new column is usually "what every note has in common". Applied to word tables this is latent semantic analysis.
+    💻 Developer: U, s, Vt = svd(X) (thin); keep the first k rows of Vt as 'components' (k × V), each flipped so its
+    largest-magnitude entry is positive; scores = X @ components.T. Returns {'components', 'singular_values' (k,),
+    'share' (k,) = s² / ‖X‖²_F}. O(n·V·min(n, V)) for the thin SVD; memory O(n·V) (dense).
+    🔬 Technical: X = UΣVᵀ; X_k = U_kΣ_kV_kᵀ minimises ‖X − Y‖_F over rank-k Y (Eckart–Young), with error
+    Σⱼ>ₖ σⱼ². Without centring, v₁ tracks the mean row when one direction is shared by all rows (Deerwester et al.
+    1990). Equal singular values leave their directions defined only up to rotation within their span.
+
+    Hand-derived: X = [[1, 1], [1, 1], [1, −1]]: XᵀX = [[3, 1], [1, 3]], eigenvalues 4 and 2, so σ = [2, 1.414214],
+    first direction [1, 1]/√2, share [4/6, 2/6] = [0.666667, 0.333333].
+    """
+    X = _X(X)
+    _, s, Vt = np.linalg.svd(X, full_matrices=False)
+    return {"components": _flip(Vt[:k]), "singular_values": s[:k], "share": s[:k] ** 2 / (X ** 2).sum()}
+
+
+def factor_analysis(X, k: int, max_iter: int = 5000, tol: float = 1e-10, min_psi: float = 1e-12) -> dict:
+    """Factor analysis by maximum likelihood: k hidden factors that explain why measurements move together.
+
+    🗣️ Plain: each word's weight in a note is treated as a few hidden *factors* (say, "a cardiac story") mixed in fixed
+    proportions, the *loadings*, plus a private wobble of its own, the *uniqueness*. Only the part words share is
+    put down to factors; a word that moves with nothing else is left to its uniqueness. Words that always appear
+    together, such as the parts of one fixed phrase, are explained perfectly by one factor.
+    💻 Developer: Ψ = 1 (every uniqueness); repeat: scale each centred column by 1/√(nψⱼ); thin SVD; with the top-k
+    squared singular values s², Λ = Ψ^½ V_k diag(√max(s² − 1, 0)); Ψ ← max(var(X) − rowsums(Λ²), min_psi); until the
+    average log-likelihood rises by less than tol. Returns {'mean', 'loadings' (V × k), 'uniquenesses' (V,),
+    'loglik' (per patient), 'n_iter'}. O(n·V·min(n, V)) per step for the SVD; memory O(n·V). The same iteration as
+    scikit-learn's FactorAnalysis(svd_method='lapack').
+    🔬 Technical: x = μ + Λz + ε, z ~ N(0, I_k), ε ~ N(0, Ψ) with Ψ diagonal, so x ~ N(μ, ΛΛᵀ + Ψ). For fixed Ψ the
+    likelihood is maximised by the top-k eigenvectors of Ψ^(−½)SΨ^(−½) with eigenvalues s², giving Λ above; Ψ is then
+    re-fitted to the diagonal of S − ΛΛᵀ (Barber 2012, ch. 21). ΛR fits exactly as well as Λ for any orthogonal R
+    (rotational indeterminacy), so the loadings are fixed only up to rotation. A uniqueness driven to its floor is a
+    Heywood case: that word is explained entirely by the factors, as happens to words whose columns are exact copies.
+
+    Hand-derived: correlations 0.72, 0.63, 0.56 between three standardised items are exactly one factor with loadings
+    l₁² = 0.72·0.63/0.56 = 0.81 → (0.9, 0.8, 0.7) and uniquenesses 1 − l² = (0.19, 0.36, 0.51).
+    """
+    X = _X(X)
+    mean = X.mean(0)
+    Xc = X - mean
+    n, p = Xc.shape
+    var, psi, ll, it = Xc.var(0), np.ones(p), -np.inf, 0
+    for it in range(1, max_iter + 1):
+        sq = np.sqrt(psi)
+        _, s, Vt = np.linalg.svd(Xc / (sq * np.sqrt(n)), full_matrices=False)
+        s2 = s ** 2
+        L = (np.sqrt(np.maximum(s2[:k] - 1.0, 0.0))[:, None] * Vt[:k] * sq).T
+        new = -0.5 * (p * np.log(2 * np.pi) + k + np.log(s2[:k]).sum() + s2[k:].sum() + np.log(psi).sum())
+        psi = np.maximum(var - (L ** 2).sum(1), min_psi)
+        done = new - ll < tol
+        ll = new
+        if done:
+            break
+    return {"mean": mean, "loadings": _flip(L.T).T, "uniquenesses": psi, "loglik": float(ll), "n_iter": it}
+
+
+def fa_scores(model: dict, X, loadings=None) -> np.ndarray:
+    """Each patient's estimated factor values: the expected hidden factors given their measurements.
+
+    🗣️ Plain: from a note's word weights, the best guess of how much of each hidden factor it carries, leaning on the
+    words each factor explains well and discounting words with a large private wobble.
+    💻 Developer: M = I + ΛᵀΨ⁻¹Λ; scores = (X − mean) Ψ⁻¹Λ M⁻¹. Pass rotated loadings (e.g. from varimax) to score on
+    the rotated factors. O(n·V·k + k³).
+    🔬 Technical: the posterior mean E[z | x] = (I + ΛᵀΨ⁻¹Λ)⁻¹ΛᵀΨ⁻¹(x − μ) (Thomson's regression scores). For rotated
+    loadings ΛR the scores are Rᵀ times the unrotated ones, an invertible linear map, so a model fitted on all k scores
+    by unpenalised least squares or logistic regression predicts exactly the same.
+
+    Hand-derived: loadings (0.9, 0.8, 0.7), uniquenesses (0.19, 0.36, 0.51), x − μ = (1, 0, 0): ΛᵀΨ⁻¹Λ = 0.81/0.19 +
+    0.64/0.36 + 0.49/0.51 = 7.0017; score = (0.9/0.19)/(1 + 7.0017) = 0.5920.
+    """
+    L = model["loadings"] if loadings is None else np.asarray(loadings, float)
+    PL = L / model["uniquenesses"][:, None]
+    M = np.eye(L.shape[1]) + L.T @ PL
+    return (_X(X) - model["mean"]) @ PL @ np.linalg.inv(M)
+
+
+def varimax(L, max_iter: int = 1000, tol: float = 1e-10) -> tuple[np.ndarray, np.ndarray]:
+    """Varimax rotation: turn a set of factors, without changing what they explain, so each uses few variables.
+
+    🗣️ Plain: factor analysis can turn its factors like the hands of a clock without fitting any worse. Varimax picks
+    the turn at which each factor is made of a few words with big weights and the rest near zero, which is easier to
+    read. The fit, and anything predicted from all the factors together, stays exactly the same.
+    💻 Developer: R = I; repeat Λ* = ΛR; U, s, Vᵀ = svd(Λᵀ(Λ*³ − Λ*·diag(mean of Λ*² per column))); R = UVᵀ; until Σs
+    stops rising (relative change < tol). Returns (ΛR, R). No Kaiser row normalisation (as scikit-learn). O(V·k²) per
+    step.
+    🔬 Technical: maximises Σⱼ [Σᵢ λ*ᵢⱼ⁴/V − (Σᵢ λ*ᵢⱼ²/V)²]·V over orthogonal R (Kaiser 1958), the summed variance of
+    squared loadings per factor; the SVD step is the projected-gradient (Procrustes) update. ΛR(ΛR)ᵀ = ΛΛᵀ, so the
+    model covariance is unchanged.
+
+    Hand-derived: simple structure turned by 30°, Λ = [[cos 30°, sin 30°], [−sin 30°, cos 30°], [0.5 cos 30°,
+    0.5 sin 30°]], turns back: |ΛR| = [[1, 0], [0, 1], [0.5, 0]]. (Λ with every |entry| equal is a stationary point
+    of the criterion, so varimax leaves it where it is.)
+    """
+    L = _X(L)
+    k = L.shape[1]
+    R, prev = np.eye(k), 0.0
+    for _ in range(max_iter):
+        Lr = L @ R
+        u, s, vt = np.linalg.svd(L.T @ (Lr ** 3 - Lr * (Lr ** 2).mean(0)))
+        R = u @ vt
+        if prev and s.sum() < prev * (1 + tol):
+            break
+        prev = s.sum()
+    return L @ R, R
+
+
+def fastica(X, k: int, max_iter: int = 2000, tol: float = 1e-6, seed: int = 42) -> dict:
+    """Independent component analysis (FastICA): unmix k sources that were added together, by making each as far from
+    bell-shaped as possible.
+
+    🗣️ Plain: two people talk at once and two microphones each record a different blend. ICA recovers each voice by
+    first rescaling the blends to equal spread (whitening), so this is not a pure turn, and then turning them until
+    every output is as unlike a bell curve as it can be, because a mixture of independent sources is closer to a bell
+    curve than any one source (the central limit theorem). It finds the sources, but not
+    their order, their size or their sign.
+    💻 Developer: centre; whiten with PCA to k dimensions (K = D^(−½)Eᵀ, so Z = (X − mean)Kᵀ has identity covariance);
+    W ← symmetric-decorrelated random k × k (seeded); repeat W ← E[g(ZWᵀ)ᵀZ] − diag(E[g′(ZWᵀ)])W with g = tanh, then
+    W ← (WWᵀ)^(−½)W, until max |1 − |diag(W_new W_oldᵀ)|| < tol. Each source's sign is set so its skew is positive.
+    Returns {'mean', 'components' (k × V) = WK, 'n_iter', 'converged'}. O(n·k²) per step after an O(n·V²) whitening.
+    🔬 Technical: x = As with independent non-Gaussian sᵢ; maximises Σᵢ (E[G(wᵢᵀz)] − E[G(ν)])² with G = log cosh,
+    ν ~ N(0, 1), over orthonormal W (Hyvärinen 1999, symmetric fixed point, locally cubic convergence). Identifiable
+    only if at most one source is Gaussian, and only up to permutation, sign and scale. Assumes the sources are
+    independent and that there are no more of them than k.
+
+    Hand-derived: two independent ±1 coin flips mixed by a 30° turn (four patients, one per corner) come back as ±1
+    on both sources, in some order and sign.
+    """
+    X = _X(X)
+    mean = X.mean(0)
+    Xc = X - mean
+    vals, vecs = np.linalg.eigh(_cov(Xc))
+    vals, vecs = vals[::-1][:k], vecs[:, ::-1][:, :k]
+    K = (vecs / np.sqrt(vals)).T
+    Z = Xc @ K.T
+
+    def sym(W):
+        d, E = np.linalg.eigh(W @ W.T)
+        return E @ np.diag(1 / np.sqrt(d)) @ E.T @ W
+
+    W = sym(np.random.default_rng(seed).normal(size=(k, k)))
+    converged, it = False, 0
+    for it in range(1, max_iter + 1):
+        G = np.tanh(Z @ W.T)
+        W_new = sym(G.T @ Z / len(Z) - np.diag((1 - G ** 2).mean(0)) @ W)
+        lim = np.max(np.abs(np.abs(np.sum(W_new * W, 1)) - 1))
+        W = W_new
+        if lim < tol:
+            converged = True
+            break
+    comp = W @ K
+    S = Xc @ comp.T
+    comp *= np.where((S ** 3).mean(0) < 0, -1.0, 1.0)[:, None]
+    return {"mean": mean, "components": comp, "n_iter": it, "converged": converged}
+
+
+def ica_sources(model: dict, X) -> np.ndarray:
+    """Each patient's value on each unmixed source.
+
+    🗣️ Plain: apply the unmixing recipe to each patient's record to read off how much of each recovered source it
+    holds.
+    💻 Developer: (X − mean) @ components.T; O(n·V·k). On the patients the model was fitted on, each source has mean 0
+    and variance 1, and the sources are uncorrelated.
+    🔬 Technical: ŝ = WK(x − μ); an invertible linear map of the k whitened coordinates, so a model fitted on all k
+    sources by unpenalised least squares or logistic regression predicts exactly what it would from the k principal
+    component scores.
+
+    Hand-derived: model {'mean': [1, 1], 'components': [[1, 0], [0, 2]]}, x = [3, 2] → [2, 2].
+    """
+    return (_X(X) - model["mean"]) @ np.asarray(model["components"], float).T

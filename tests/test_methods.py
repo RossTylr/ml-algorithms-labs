@@ -4606,3 +4606,125 @@ def test_decomposition_lda_directions():
 def test_decomposition_fisher_ratio():
     X = [[0, 0], [2, 0], [0, 2], [2, 2], [4, 4], [6, 4], [4, 6], [6, 6]]
     assert dc.fisher_ratio(X, [0] * 4 + [1] * 4, [[1, 1], [1, -1], [1, 0], [-2, 0]]) == approx([8, 0, 4, 4], abs=1e-12)
+
+
+# ── manifold ────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import manifold as mf  # noqa: E402
+
+_PAIRS = [[0, 0], [0, 0.1], [10, 0], [10, 0.1]]
+
+
+def _pairs_kept(Y):
+    D = np.linalg.norm(np.asarray(Y)[:, None] - np.asarray(Y)[None], axis=2)
+    return max(D[0, 1], D[2, 3]) < min(D[0, 2], D[0, 3], D[1, 2], D[1, 3])
+
+
+def test_manifold_perplexity_search():
+    perp = math.exp(-(2 * 0.4 * math.log(0.4) + 0.2 * math.log(0.2)))
+    assert perp == approx(2.871746, abs=1e-6)
+    r = mf.perplexity_search([[0, 0, 1]], perp, tol=1e-12)
+    assert r["P"][0] == approx([0.4, 0.4, 0.2]) and r["beta"][0] == approx(math.log(2))
+    assert r["sigma"][0] == approx(0.849322, abs=1e-6) and r["perplexity"][0] == approx(perp)
+    g = np.random.default_rng(0)                                   # every row reaches its perplexity; an inf column gets 0
+    D2 = g.uniform(0, 5, (20, 30)); D2[:, 0] = np.inf
+    r = mf.perplexity_search(D2, 7.0)
+    assert r["P"].sum(1) == approx(np.ones(20)) and np.all(r["P"][:, 0] == 0) and r["perplexity"] == approx(np.full(20, 7.0), rel=1e-4)
+
+
+def test_manifold_tsne_affinities():
+    a = mf.tsne_affinities([0, 1, 3], 1.5)
+    P = a["P"]
+    assert P[0, 1] > P[1, 2] > P[0, 2] and P.sum() == approx(1) and np.allclose(P, P.T)
+    assert a["P_cond"].sum(1) == approx(np.ones(3)) and np.all(np.diag(P) == 0)
+    from scipy.spatial.distance import pdist, squareform
+    from sklearn.manifold._t_sne import _joint_probabilities      # the same P as scikit-learn
+    X = np.random.default_rng(1).normal(size=(60, 5))
+    sk = squareform(_joint_probabilities(squareform(pdist(X, "sqeuclidean")), 10.0, 0))
+    assert np.abs(mf.tsne_affinities(X, 10.0)["P"] - sk).max() < 1e-8
+
+
+def test_manifold_tsne_kl():
+    assert mf.tsne_kl([[0, 0.5], [0.5, 0]], [0, 7]) == approx(0, abs=1e-12)
+    P = (np.ones((3, 3)) - np.eye(3)) / 6
+    assert mf.tsne_kl(P, [0, 1, 2]) == approx((2 * math.log(4 / 5) + math.log(2)) / 3) == approx(0.082287, abs=1e-6)
+    from scipy.spatial.distance import pdist, squareform
+    from sklearn.manifold._t_sne import _joint_probabilities, _kl_divergence
+    X, Y = np.random.default_rng(1).normal(size=(60, 5)), np.random.default_rng(2).normal(size=(60, 2))
+    kl, _ = _kl_divergence(Y.ravel(), _joint_probabilities(squareform(pdist(X, "sqeuclidean")), 10.0, 0), 1, 60, 2)
+    assert mf.tsne_kl(mf.tsne_affinities(X, 10.0)["P"], Y) == approx(kl, rel=1e-6)
+
+
+def test_manifold_tsne_gradient():
+    P = [[0, 0.5], [0.5, 0]]
+    assert mf.tsne_gradient(P, [0, 1]) == approx(np.zeros((2, 1)), abs=1e-12)
+    assert mf.tsne_gradient(P, [0, 1], exaggeration=2).ravel() == approx([-1, 1])
+    from scipy.spatial.distance import pdist, squareform
+    from sklearn.manifold._t_sne import _joint_probabilities, _kl_divergence
+    X, Y = np.random.default_rng(1).normal(size=(60, 5)), np.random.default_rng(2).normal(size=(60, 2))
+    _, g = _kl_divergence(Y.ravel(), _joint_probabilities(squareform(pdist(X, "sqeuclidean")), 10.0, 0), 1, 60, 2)
+    assert np.abs(mf.tsne_gradient(mf.tsne_affinities(X, 10.0)["P"], Y) - g.reshape(60, 2)).max() < 1e-8
+
+
+def test_manifold_tsne():
+    assert mf.tsne([0, 1], perplexity=1.0, n_iter=100)["kl"] == approx(0, abs=1e-9)
+    t = mf.tsne(_PAIRS, perplexity=1.5, n_iter=500, learning_rate=1)
+    assert _pairs_kept(t["Y"]) and t["kl"] < 0.01
+    from sklearn.manifold import TSNE                              # final KL within 5% of scikit-learn's exact t-SNE
+    X = np.random.default_rng(1).normal(size=(300, 10))
+    sk = TSNE(perplexity=30, method="exact", init="pca", random_state=0, learning_rate="auto").fit(X)
+    assert mf.tsne(X, 30)["kl"] == approx(sk.kl_divergence_, rel=0.05)
+
+
+def test_manifold_tsne_place():
+    assert mf.tsne_place([0, 2], [[-1], [1]], [1]).ravel() == approx([0], abs=1e-12)
+    X = np.random.default_rng(3).normal(size=(200, 5)); X[100:] += 6     # two far groups: a new member lands with its own
+    t = mf.tsne(X, 20)
+    Y = mf.tsne_place(X, t["Y"], X[[0, 150]] + 0.01, 20)
+    c0, c1 = t["Y"][:100].mean(0), t["Y"][100:].mean(0)
+    assert np.linalg.norm(Y[0] - c0) < np.linalg.norm(Y[0] - c1) and np.linalg.norm(Y[1] - c1) < np.linalg.norm(Y[1] - c0)
+
+
+def test_manifold_umap_widths():
+    rho, sig = mf.umap_widths([[1, 2, 3]], tol=1e-12)
+    assert rho[0] == 1 and math.exp(-1 / sig[0]) == approx((math.sqrt(5) - 1) / 2) and sig[0] == approx(2.078087, abs=1e-6)
+
+
+def test_manifold_umap_graph():
+    g = mf.umap_graph([0, 1, 3, 6], 3)
+    assert g["rho"][0] == 1 and g["sigma"][0] == approx(3.729899, abs=1e-4)
+    W = g["W"]
+    assert W[0, 1] == approx(1) and np.allclose(W, W.T) and np.all(np.diag(W) == 0) and W.max() <= 1
+    A02 = math.exp(-2 / g["sigma"][0])
+    assert A02 == approx(0.584963, abs=1e-4)
+
+
+def test_manifold_umap_ab():
+    a, b = mf.umap_ab(0.1, 1.0)
+    assert a == approx(1.576943, abs=1e-4) and b == approx(0.895061, abs=1e-4)
+
+
+def test_manifold_umap():
+    u = mf.umap(_PAIRS, n_neighbors=2)
+    assert _pairs_kept(u["Y"]) and u["components"] == 2 and u["init"] == "pca"
+    G = mf.umap_graph(_PAIRS, 2)["W"]
+    assert G[0, 1] == 1 and G[2, 3] == 1 and G[0, 2] == 0
+
+
+def test_manifold_umap_place():
+    assert mf.umap_place([0, 2], [[0], [10]], [1], n_neighbors=2, n_epochs=0).ravel() == approx([5])
+    X = np.random.default_rng(3).normal(size=(200, 5)); X[100:] += 6
+    u = mf.umap(X, 15)
+    Y = mf.umap_place(X, u["Y"], X[[0, 150]] + 0.01, 15)
+    c0, c1 = u["Y"][:100].mean(0), u["Y"][100:].mean(0)
+    assert np.linalg.norm(Y[0] - c0) < np.linalg.norm(Y[0] - c1) and np.linalg.norm(Y[1] - c1) < np.linalg.norm(Y[1] - c0)
+
+
+def test_manifold_neighbour_preservation():
+    assert mf.neighbour_preservation([0, 1, 2, 10], [0, 1, 10, 2], 1).tolist() == [1, 1, 0, 0]
+    X = np.random.default_rng(0).normal(size=(50, 3))
+    assert mf.neighbour_preservation(X, X * 3, 5) == approx(np.ones(50))
+
+
+def test_manifold_group_spread():
+    s = mf.group_spread([[0, 0], [2, 0], [0, 0], [0, 4]], ["a", "a", "b", "b"])
+    assert s == {"a": approx(1), "b": approx(2)}

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 78 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 79 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -835,3 +835,11 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Later patients: one LDA axis scored AUC {R2.later.median():.3f}, the first PCA axis {R2.pc1.median():.3f}; PCA needed k = {kk} axes to match LDA (medians of 5 draws)*
 
 <sub>P1 · predict · `08_dimensionality_reduction/02_linear_other/02_nmf_lda_supervised.ipynb`</sub>
+
+### t-SNE & UMAP
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Draw 42, perplexity {p}: lesion spread\n{g[1] / g[0]:.2f}× clear on the map ({px:.2f}× in the pixels)*
+
+<sub>P1 · predict · `08_dimensionality_reduction/03_manifold/01_t_sne_umap.ipynb`</sub>

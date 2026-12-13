@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 75 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 76 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -791,3 +791,21 @@ To score a grouping against the phenotypes we use the *adjusted Rand index (ARI)
 > 📈 *Median later-patient ARI over 5 draws (cell colour and number): rings and blobs both above 0.9 at {both} of 28 settings; best worst-of-six (spirals aside) {W6.loc[bc, ba]:.2f} at c {bc}, α {ba}*
 
 <sub>P4 · predict · `07_clustering/06_other_clustering/02_cure_clarans.ipynb`</sub>
+
+## 08 — Dimensionality Reduction
+
+### Principal Component Analysis — Variance, Reconstruction & Variants
+
+An *item* is one routine measurement, such as age or blood pressure. Picture the practice's patients as a cloud of points in a room with one direction per item: 15 directions, more than anyone can see at once. PCA turns the cloud the way you would turn a rugby ball in your hands until its longest stretch lies left to right. That longest stretch is the first *principal component*, or *axis*; the second axis is the longest stretch at right angles to the first; and so on, one axis per item. A patient's *score* on an axis is how far along it they sit from the average patient. The 2-D map plots every patient's scores on the first two axes, which together span a flat sheet, the *plane*; *k* is the number of axes kept.
+
+First every item is *standardised*: written as how many *standard deviations* (SD, the typical distance from the average) the patient sits from the average, so that years, mmHg and visit counts weigh alike. *Spread* (the *variance*) is the average squared distance from the average patient; once standardised, each item brings one unit of spread. An axis's *eigenvalue* is the spread along it, so an eigenvalue of 1 is one item's worth. Each axis is a recipe that mixes the items, and an item's *loading* is its weight in that recipe, between −1 and 1.
+
+From their scores alone a patient can be *rebuilt*: the nearest record to theirs that lies flat on the map. The *share kept* is 1 minus the rebuilt records' squared error divided by the patients' total spread. Axes can only save effort where items rise and fall together, measured by their *correlation*: −1 (one up, the other down), 0 (unrelated), 1 (in step). If the 15 items were unrelated, every axis would carry about one item's worth and two axes would keep about 2 in 15. *Parallel analysis* shuffles each item's values among the patients on its own, which keeps each item's spread but breaks every link between items, and asks which axes beat what the shuffled copies give by chance: here, an axis must carry more spread than in 95 of 100 shuffled copies (their *95th percentile*).
+
+*Sparse PCA* is a variant whose axes use only some of the items. An item joins an axis only if it moves with the axis by more than a cut-off, α (alpha), on the correlation scale (exactly so for the first axis; later axes work on what the earlier ones left); the rest get a loading of exactly 0. Raising α is meant to leave fewer items per axis, easier to read, at the cost of less spread kept. But the method's answer depends on where its search starts, and at a new α it can settle on different items, so a larger α need not give fewer items or less spread kept.
+
+The patients here come from a computer program, the *generator*, which gives each one a segment that PCA never sees. Their differences split into *between-segment* spread (segment averages differ: frail patients are older than healthy ones) and *within-segment* spread (patients in one segment still differ); the two add up to the whole. *Segment spread* is short for the between-segment spread, and an item's *between-segment share* is the part of its own spread that comes from segment averages differing. A segment's *centre* on the map is the average position of its past patients. A *draw* is one freshly generated practice of 10,000: PCA is fitted on 2,000 *past* patients and judged on the other 8,000, the *later* patients. Two maps from different draws *overlap* 1 if they show the same plane and near 0 if they share no direction. Item names: eGFR (kidney function), LDL (cholesterol), HbA1c (average blood sugar over months), BMI (weight for height), sbp (systolic blood pressure), GP and ED (emergency department) visits, and IMD, a deprivation score from 1 to 5.
+
+> 📈 *k = 2 keeps {G1.between.min()[2]:.3f}–{G1.between.max()[2]:.3f} of segment spread, {G1.within.min()[2]:.3f}–{G1.within.max()[2]:.3f} of within*
+
+<sub>P1 · explain · `08_dimensionality_reduction/01_pca/01_principal_component_analysis_variance_reconstruction_variants.ipynb`</sub>

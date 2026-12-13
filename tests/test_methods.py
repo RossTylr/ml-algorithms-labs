@@ -4387,3 +4387,87 @@ def test_scalable_clarans():
 
 def test_scalable_medoid_assign():
     assert sc.medoid_assign([[4], [6]], _X5S, [1, 3]).tolist() == [0, 1]
+
+
+# ── decomposition (08.01.01) ────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import decomposition as dc  # noqa: E402
+
+_X6 = [[1, 1], [-1, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]
+
+
+def _with_corr(S, n=400, seed=0):
+    """n rows whose covariance (divisor n) is exactly S: whitened noise times the Cholesky factor."""
+    E = np.random.default_rng(seed).normal(size=(n, len(S)))
+    E -= E.mean(0)
+    E = E @ np.linalg.inv(np.linalg.cholesky(E.T @ E / n)).T
+    return E @ np.linalg.cholesky(np.asarray(S, float)).T
+
+
+def test_decomposition_pca_fit():
+    m = dc.pca_fit(_X6)
+    assert m["mean"] == approx([0, 0], abs=1e-12)
+    assert m["variances"] == approx([4 / 3, 2 / 3]) and m["share"] == approx([2 / 3, 1 / 3])
+    assert m["components"][0] == approx(np.array([1, 1]) / math.sqrt(2))
+    from sklearn.decomposition import PCA                       # the same axes and shares as scikit-learn
+    X = np.random.default_rng(4).normal(size=(300, 5)) @ np.random.default_rng(5).normal(size=(5, 5))
+    m, sk = dc.pca_fit(X), PCA().fit(X)
+    assert m["share"] == approx(sk.explained_variance_ratio_)
+    assert m["variances"] == approx(sk.explained_variance_ * 299 / 300)
+    assert np.abs(np.sum(m["components"] * sk.components_, axis=1)) == approx(np.ones(5))
+
+
+def test_decomposition_pca_scores():
+    m = dc.pca_fit(_X6)
+    assert dc.pca_scores(m, [[1, 1]]) == approx(np.array([[math.sqrt(2), 0]]), abs=1e-12)
+    assert dc.pca_scores(m, [[1, 1]], k=1).shape == (1, 1)
+
+
+def test_decomposition_reconstruct():
+    V = np.array([[1, 1]]) / math.sqrt(2)
+    assert dc.reconstruct([[1, -1], [2, 0]], V, np.zeros(2)) == approx(np.array([[0, 0], [1, 1]]), abs=1e-12)
+    assert dc.reconstruct([[2, 0]], [[2, 2]], np.zeros(2)) == approx(np.array([[1, 1]]))
+    X = np.random.default_rng(6).normal(size=(200, 4)) @ np.diag([3, 2, 1, 0.5])   # Eckart–Young: error = dropped λ
+    m = dc.pca_fit(X)
+    err = ((X - dc.reconstruct(X, m["components"][:2], m["mean"])) ** 2).sum(1).mean()
+    assert err == approx(m["variances"][2:].sum())
+
+
+def test_decomposition_between_within():
+    d = dc.between_within([0, 2, 10, 12], ["a", "a", "b", "b"])
+    assert d["T"][0, 0] == approx(26) and d["W"][0, 0] == approx(1) and d["B"][0, 0] == approx(25)
+    X, g = np.random.default_rng(7).normal(size=(90, 3)), np.repeat([0, 1, 2], 30)
+    d = dc.between_within(X, g)
+    assert d["T"] == approx(d["W"] + d["B"]) and np.linalg.matrix_rank(d["B"]) == 2
+
+
+def test_decomposition_captured_share():
+    S = np.diag([3.0, 1.0])
+    assert dc.captured_share(S, [[1, 0]]) == approx(0.75)
+    assert dc.captured_share(S, np.array([[1, 1]]) / math.sqrt(2)) == approx(0.5)
+    assert dc.captured_share(S, [[2, 0]]) == approx(0.75)
+    m = dc.pca_fit(np.random.default_rng(8).normal(size=(100, 4)))
+    S = np.cov(np.random.default_rng(8).normal(size=(100, 4)).T, bias=True)
+    assert dc.captured_share(S, m["components"][:2]) == approx(m["share"][:2].sum())
+
+
+def test_decomposition_parallel_analysis():
+    assert dc.parallel_analysis([[0, 0], [1, 1]], n_perm=5) == approx(np.tile([2.0, 0.0], (5, 1)), abs=1e-12)
+    E = dc.parallel_analysis(np.random.default_rng(9).normal(size=(50, 4)), n_perm=20)
+    assert E.shape == (20, 4) and E.sum(1) == approx(np.full(20, 4.0)) and (np.diff(E, axis=1) <= 1e-12).all()
+
+
+def test_decomposition_sparse_pca():
+    S = [[1, 0.8, 0.2], [0.8, 1, 0.2], [0.2, 0.2, 1]]
+    f = dc.sparse_pca(_with_corr(S), k=1, alpha=0.5)
+    assert f["components"][0] == approx(np.array([1, 1, 0]) / math.sqrt(2)) and f["n_nonzero"].tolist() == [2]
+    X = _with_corr(S)                                          # α = 0: the principal axes
+    m, f0 = dc.pca_fit(X), dc.sparse_pca(X, k=2, alpha=0.0)
+    assert np.abs(np.sum(m["components"][:2] * f0["components"], axis=1)) == approx(np.ones(2))
+    assert dc.sparse_pca(X, k=2, alpha=0.99)["components"] == approx(np.zeros((2, 3)))   # every corr(zⱼ, t) < 0.99
+
+
+def test_decomposition_subspace_overlap():
+    assert dc.subspace_overlap([[1, 0]], np.array([[1, 1]]) / math.sqrt(2)) == approx(0.5)
+    assert dc.subspace_overlap([[1, 0]], [[0, 1]]) == approx(0.0, abs=1e-12)
+    c, s = math.cos(0.3), math.sin(0.3)
+    assert dc.subspace_overlap([[1, 0, 0], [0, 1, 0]], [[c, s, 0], [-s, c, 0]]) == approx(1.0)

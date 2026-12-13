@@ -4555,3 +4555,54 @@ def test_decomposition_fastica():
 
 def test_decomposition_ica_sources():
     assert dc.ica_sources({"mean": np.array([1, 1]), "components": np.array([[1, 0], [0, 2]])}, [[3, 2]]) == approx(np.array([[2, 2]]))
+
+
+def test_decomposition_nmf():
+    m = dc.nmf([[3, 4], [6, 8]], 1, init=([[1], [1]], [[1, 1]]), max_iter=1)
+    assert m["weights"].ravel() == approx([3.5, 7]) and m["components"].ravel() == approx([6 / 7, 8 / 7])
+    assert m["weights"] @ m["components"] == approx(np.array([[3, 4], [6, 8]])) and m["loss"] == approx(0, abs=1e-12)
+    g = np.random.default_rng(16)
+    X = g.random((60, 10))
+    f = dc.nmf(X, 3, max_iter=200, tol=0)
+    assert f["n_iter"] == 200 and (f["weights"] >= 0).all() and (f["components"] >= 0).all()
+    assert f["loss"] >= (np.linalg.svd(X, compute_uv=False)[3:] ** 2).sum()    # never below the rank-3 SVD (Eckart–Young)
+    from sklearn.decomposition import NMF                              # the same multiplicative rules from the same start
+    gg, a = np.random.default_rng(42), math.sqrt(X.mean() / 3)
+    H0, W0 = a * np.abs(gg.normal(size=(60, 3))), a * np.abs(gg.normal(size=(3, 10)))
+    sk = NMF(3, solver="mu", init="custom", max_iter=200, tol=0)
+    Hs = sk.fit_transform(X, W=H0.copy(), H=W0.copy())
+    assert f["weights"] == approx(Hs) and f["components"] == approx(sk.components_)
+    with pytest.raises(ValueError):
+        dc.nmf([[1, -1]], 1)
+
+
+def test_decomposition_nmf_weights():
+    assert dc.nmf_weights([[3, -2]], [[1, 0], [0, 1]]) == approx(np.array([[3, 0]]))
+    assert dc.nmf_weights([[1, 3]], [[1, 1]]) == approx(np.array([[2]]))
+    g = np.random.default_rng(17)                                      # an exact non-negative mix is recovered
+    W, H = g.random((3, 12)), g.random((5, 3))
+    assert dc.nmf_weights(H @ W, W) == approx(H, abs=1e-9)
+
+
+def test_decomposition_lda_directions():
+    X = [[0, 0], [2, 0], [0, 2], [2, 2], [4, 4], [6, 4], [4, 6], [6, 6]]
+    m = dc.lda_directions(X, [0] * 4 + [1] * 4)
+    assert m["components"][0] == approx(np.array([1, 1]) / math.sqrt(2)) and m["ratios"] == approx([8])
+    g = np.random.default_rng(18)                                      # two groups: the LDA classifier's direction
+    X = g.normal(size=(300, 4)) @ g.normal(size=(4, 4))
+    y = (X @ [1, -1, 0.5, 0] + g.normal(size=300) > 0).astype(int)
+    v, w = dc.lda_directions(X, y)["components"][0], cl.lda_fit(X, y)["w"]
+    assert v == approx(w / np.linalg.norm(w))
+    from sklearn.discriminant_analysis import LinearDiscriminantAnalysis   # three groups: the same two-direction span
+    y3 = np.digitize(X @ [1, -1, 0.5, 0] + g.normal(size=300), [-1, 1])
+    m3 = dc.lda_directions(X, y3)
+    sk = LinearDiscriminantAnalysis(solver="eigen").fit(X, y3)
+    assert m3["components"].shape == (2, 4) and dc.subspace_overlap(m3["components"], sk.scalings_[:, :2].T) == approx(1)
+    assert dc.fisher_ratio(X, y3, m3["components"]) == approx(m3["ratios"])
+    with pytest.raises(ValueError):
+        dc.lda_directions([[0, 0], [1, 1], [2, 2], [3, 3]], [0, 0, 1, 1])
+
+
+def test_decomposition_fisher_ratio():
+    X = [[0, 0], [2, 0], [0, 2], [2, 2], [4, 4], [6, 4], [4, 6], [6, 6]]
+    assert dc.fisher_ratio(X, [0] * 4 + [1] * 4, [[1, 1], [1, -1], [1, 0], [-2, 0]]) == approx([8, 0, 4, 4], abs=1e-12)

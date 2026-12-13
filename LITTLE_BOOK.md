@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 77 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 78 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -827,3 +827,11 @@ The patients come from a computer program, the *generator*, which draws each not
 > 📈 *Draw 42, {name}: {one(E)} of {K[SEED]} mostly one part*
 
 <sub>P1 · predict · `08_dimensionality_reduction/02_linear_other/01_truncated_svd_factor_analysis_ica.ipynb`</sub>
+
+### NMF & LDA (Supervised)
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Later patients: one LDA axis scored AUC {R2.later.median():.3f}, the first PCA axis {R2.pc1.median():.3f}; PCA needed k = {kk} axes to match LDA (medians of 5 draws)*
+
+<sub>P1 · predict · `08_dimensionality_reduction/02_linear_other/02_nmf_lda_supervised.ipynb`</sub>

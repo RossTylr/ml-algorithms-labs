@@ -143,3 +143,8 @@
 - Sun 13 Dec 18:41 — 08.02.01 skeptic round 1 REVISE (F1 🔬 ICA described as a turn; it whitens first); pre-revision copied; revision sent to builder ac8367e7cae909697. Resume: await builder (if lost, send round1.txt F1 to a fresh builder); validate --execute; fresh skeptic round 2.
 - Sun 13 Dec 18:45 — 08.02.01 revision done; gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Resume: if lost, fresh round 2; review cell if REVISE; digest, ledger (attempt 2), built, commit.
 - Sun 13 Dec 18:55 — 08.02.01 BUILT attempts=2 skeptic=REVISE standing=2; committing. Next: next.py --module 08.
+- Sun 13 Dec 18:55 — 08.02.02 builder started. Resume: await builder; validate --execute in background; skeptic.
+- Sun 13 Dec 19:28 — 08.02.02 gates 14/14 pass (--execute); skeptic round 1 launched. Resume: if lost, fresh skeptic round 1; on REVISE copy pre-revision and send F-lines to builder a0105d272d8d3d8af (or a fresh builder if unreachable).
+- Sun 13 Dec 19:34 — 08.02.02 skeptic round 1 REVISE (F1 PREREG two unmarked analyses in Exp 2); pre-revision copied; revision sent to builder a0105d272d8d3d8af. Resume: await builder (if lost, send round1.txt F1 to a fresh builder); validate --execute; fresh skeptic round 2.
+- Sun 13 Dec 19:40 — 08.02.02 revision done; gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Resume: if lost, fresh round 2; review cell if REVISE; digest, ledger (attempt 2), built, commit.
+- Sun 13 Dec 19:49 — 08.02.02 skeptic round 2 REVISE (F1 🔬 factor of 2, F2 FIGURES k=16 threshold); review cell written; BUILT; committing. Resume: if not committed, commit; then next.py --module 08.

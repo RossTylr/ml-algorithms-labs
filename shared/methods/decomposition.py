@@ -4,7 +4,9 @@ of a covariance into a between-group and a within-group part, and the share of e
 eigenvalues of column-shuffled copies (parallel analysis); sparse principal components by soft-thresholding; and how
 far two sets of axes agree. Added for 08.02.01 (other linear methods): term weights for notes (TF-IDF), truncated SVD
 (latent semantic analysis), maximum-likelihood factor analysis by EM with its scores, the varimax rotation, and
-symmetric FastICA with its sources.
+symmetric FastICA with its sources. Added for 08.02.02 (NMF and supervised LDA): non-negative matrix factorisation by
+multiplicative updates, each patient's non-negative weights on fixed parts, Fisher's discriminant directions, and the
+between-to-within ratio along any axis.
 
 Conventions. X is patients × features. Covariances divide by n, so on columns standardised with the population SD the
 covariance is the correlation matrix and its eigenvalues sum to the number of features. A set of axes V is k × p, one
@@ -18,7 +20,7 @@ from .linalg import eigh_jacobi
 
 __all__ = ["pca_fit", "pca_scores", "reconstruct", "between_within", "captured_share", "parallel_analysis", "sparse_pca",
            "subspace_overlap", "idf_weights", "tfidf", "truncated_svd", "factor_analysis", "fa_scores", "varimax", "fastica",
-           "ica_sources"]
+           "ica_sources", "nmf", "nmf_weights", "lda_directions", "fisher_ratio"]
 
 
 def _X(X) -> np.ndarray:
@@ -447,3 +449,126 @@ def ica_sources(model: dict, X) -> np.ndarray:
     Hand-derived: model {'mean': [1, 1], 'components': [[1, 0], [0, 2]]}, x = [3, 2] → [2, 2].
     """
     return (_X(X) - model["mean"]) @ np.asarray(model["components"], float).T
+
+
+# ── NMF and supervised LDA (08.02.02) ──────────────────────────────────────────────────────────────────────────────────
+def nmf(X, k: int, max_iter: int = 5000, tol: float = 1e-5, seed: int = 42, init=None) -> dict:
+    """Non-negative matrix factorisation: every patient's record rebuilt as a sum of k non-negative parts, each added in
+    a non-negative amount.
+
+    🗣️ Plain: a patch of tissue is treated as layers laid on top of each other, like transparencies on a light box.
+    Each *part* is a picture with no negative brightness, and each patient gets a *weight* per part, also never
+    negative, saying how strongly that part is laid down. Nothing can be subtracted, so a part cannot cancel another
+    one out; parts often come out as pieces of the picture, such as a bright spot in one place, though nothing
+    guarantees it, and a different start can give different parts.
+    💻 Developer: X ≈ H W with H (n × k) the weights and W (k × p) the parts, one per row. Start: H, W =
+    √(mean X / k)·|N(0, 1)| (seeded), or init = (H0, W0). Repeat H ← H ⊙ (XWᵀ) ⊘ (HWWᵀ); W ← W ⊙ (HᵀX) ⊘ (HᵀHW)
+    (denominators floored at 1e-12) until the loss ‖X − HW‖²_F falls by less than tol of itself in one step.
+    Returns {'components' W, 'weights' H, 'loss', 'n_iter', 'converged'}. O(n·p·k) per step; memory O(n·p).
+    Matches scikit-learn's NMF(solver='mu') from the same start.
+    🔬 Technical: minimises ‖X − HW‖²_F subject to H, W ≥ 0 elementwise, for X ≥ 0 (Paatero and Tapper 1994; Lee and
+    Seung 1999). The multiplicative rules are gradient steps with elementwise step sizes H/(HWWᵀ) and W/(HᵀHW); each
+    rule never raises the loss (Lee and Seung 2001, by an auxiliary function), so the loss sequence converges, but the
+    limit is not guaranteed to be a global minimum, nor even a stationary point (Lin 2007), and an entry that reaches 0
+    stays 0. The problem is non-convex and the factorisation is not unique: HW = (HD)(D⁻¹W) for any positive diagonal
+    D, and other invertible maps can keep both factors non-negative, so the parts depend on the start. The loss can
+    never be below the rank-k truncated SVD's (Eckart–Young), which drops the sign constraints.
+
+    Hand-derived: X = [[3, 4], [6, 8]], k = 1, start H = [[1], [1]], W = [[1, 1]]: XWᵀ = [7, 14], WWᵀ = 2, so H ← [3.5,
+    7]; HᵀX = [52.5, 70], HᵀH = 61.25, so W ← [6/7, 8/7] = [0.857143, 1.142857], and HW = X exactly after one step.
+    """
+    X = _X(X)
+    if (X < 0).any():
+        raise ValueError("NMF needs a non-negative table")
+    if init is None:
+        g, a = np.random.default_rng(seed), np.sqrt(X.mean() / k)
+        H, W = a * np.abs(g.normal(size=(len(X), k))), a * np.abs(g.normal(size=(k, X.shape[1])))
+    else:
+        H, W = (np.array(m, float, copy=True) for m in init)
+    xx, prev, converged, it = (X ** 2).sum(), np.inf, False, 0
+    for it in range(1, max_iter + 1):
+        H *= (X @ W.T) / np.maximum(H @ (W @ W.T), 1e-12)
+        XH, HH = H.T @ X, H.T @ H
+        W *= XH / np.maximum(HH @ W, 1e-12)
+        loss = max(xx - 2 * (XH * W).sum() + (HH * (W @ W.T)).sum(), 0.0)
+        if loss == 0 or (np.isfinite(prev) and prev - loss <= tol * prev):
+            converged = True
+            break
+        prev = loss
+    return {"components": W, "weights": H, "loss": float(((X - H @ W) ** 2).sum()), "n_iter": it, "converged": converged}
+
+
+def nmf_weights(X, components) -> np.ndarray:
+    """Each patient's non-negative weights on fixed parts: the closest rebuild from the parts with no weight below zero.
+
+    🗣️ Plain: once the parts are fixed, a new patient's patch is matched by laying down each part in the amount that
+    rebuilds the patch most closely, with the rule that no part may be laid down a negative amount.
+    💻 Developer: for each row x, h = argmin_{h ≥ 0} ‖x − Wᵀh‖₂ by Lawson–Hanson non-negative least squares
+    (scipy.optimize.nnls); returns n × k. O(n·p·k²) roughly; memory O(n·k + p·k).
+    🔬 Technical: a convex quadratic programme per patient, with a unique minimiser when W has full row rank. The
+    Karush–Kuhn–Tucker conditions: hⱼ > 0 ⇒ ∂/∂hⱼ = 0 and hⱼ = 0 ⇒ ∂/∂hⱼ ≥ 0. Using this for the fitted patients as well
+    as for new ones puts both on the same footing; nmf's own weights equal it only at an exact stationary point.
+
+    Hand-derived: parts [[1, 0], [0, 1]], x = [3, −2] → [3, 0]; parts [[1, 1]], x = [1, 3] → (1 + 3)/2 = 2.
+    """
+    from scipy.optimize import nnls
+    W = np.atleast_2d(np.asarray(components, float))
+    return np.array([nnls(W.T, x)[0] for x in _X(X)])
+
+
+def lda_directions(X, y) -> dict:
+    """Fisher's linear discriminant directions: the axes along which the groups' averages sit furthest apart relative to
+    the spread inside each group.
+
+    🗣️ Plain: PCA looks for the direction in which patients differ most, whatever the reason. LDA is told who has the
+    condition and looks for the direction that best keeps the two groups apart: far apart on average, with each group
+    as tightly bunched as possible. With two groups there is one such direction; with g groups, at most g − 1.
+    💻 Developer: B, W = between_within(X, y) (both divide by n); Cholesky W = LLᵀ; eigh(L⁻¹BL⁻ᵀ) → λ, u descending;
+    v = L⁻ᵀu, scaled to length 1, sign set so the last group's mean scores above the first's. Returns {'mean',
+    'components' ((g − 1) × p, rows), 'ratios' (g − 1,)}. Raises ValueError if W is singular. O(n·p² + p³); memory
+    O(p²).
+    🔬 Technical: maximises the Rayleigh quotient J(v) = vᵀBv / vᵀWv (Fisher 1936; Rao 1948). Stationary points solve
+    Bv = λWv; rank B ≤ g − 1, so at most g − 1 non-zero λ, each the value of J along its v. For two groups B =
+    π₀π₁(μ₁ − μ₀)(μ₁ − μ₀)ᵀ and v ∝ W⁻¹(μ₁ − μ₀), the direction of the LDA classifier's weights, J = π₀π₁ Δ² with Δ the
+    Mahalanobis distance between the means. J is maximised on the patients used to fit, so on them no direction beats it;
+    on new patients it need not hold.
+
+    Hand-derived: [0, 0], [2, 0], [0, 2], [2, 2] (group 0) and [4, 4], [6, 4], [4, 6], [6, 6] (group 1): W = I,
+    B = [[4, 4], [4, 4]]; direction [1, 1]/√2, ratio 8/1 = 8.
+    """
+    X, y = _X(X), np.asarray(y)
+    S = between_within(X, y)
+    try:
+        L = np.linalg.cholesky(S["W"])
+    except np.linalg.LinAlgError as e:
+        raise ValueError("the within-group covariance is singular: LDA needs more patients than features per spread") from e
+    Li = np.linalg.inv(L)
+    lam, U = np.linalg.eigh(Li @ S["B"] @ Li.T)
+    g = len(np.unique(y)) - 1
+    lam, U = lam[::-1][:g], U[:, ::-1][:, :g]
+    V = (Li.T @ U).T
+    V /= np.linalg.norm(V, axis=1, keepdims=True)
+    lab = np.unique(y)
+    d = X[y == lab[-1]].mean(0) - X[y == lab[0]].mean(0)
+    V *= np.where(V @ d < 0, -1.0, 1.0)[:, None]
+    return {"mean": X.mean(0), "components": V, "ratios": np.clip(lam, 0, None)}
+
+
+def fisher_ratio(X, y, V) -> np.ndarray:
+    """Along each axis, the spread between the groups' averages divided by the spread inside the groups.
+
+    🗣️ Plain: score every patient along a direction. If the groups' average scores are far apart compared with how
+    much scores vary inside each group, the ratio is large and the direction tells the groups apart; near 0 it does
+    not.
+    💻 Developer: B, W = between_within(X, y); for each row v of V, (vᵀBv)/(vᵀWv); returns one ratio per row.
+    O(n·p² + k·p²).
+    🔬 Technical: J(v) = vᵀBv / vᵀWv, Fisher's criterion, invariant to the length and sign of v; B and W with divisor n
+    and weights n_g/n, as in between_within. For two groups J = π₀π₁(m₁ − m₀)²/s²_w on the scores.
+
+    Hand-derived: the lda_directions example: along [1, 1] the ratio is 8; along [1, −1] the groups' means coincide,
+    so 0; along [1, 0], 4/1 = 4.
+    """
+    X, y = _X(X), np.asarray(y)
+    S = between_within(X, y)
+    V = np.atleast_2d(np.asarray(V, float))
+    return np.einsum("kp,pq,kq->k", V, S["B"], V) / np.einsum("kp,pq,kq->k", V, S["W"], V)

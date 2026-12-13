@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 74 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 75 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -777,3 +777,17 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Draw 42 U-matrix: borders between names (white)\nare {R1[*
 
 <sub>P1 · predict · `07_clustering/06_other_clustering/01_self_organising_maps.ipynb`</sub>
+
+### CURE & CLARANS
+
+Picture each patient as a dot on a chart of two *markers* (routine measurements). A *phenotype* here is a group of dots that belong together, made by a computer program (the *generator*) that hides each patient's phenotype from the methods. Some groups are round (*blobs*), some curve like two interlocking crescents (*moons*), one ring sits inside another (*rings*), some are tight and others loose (*variable density*), some are stretched (*anisotropic*), two are interleaved spiral arms (*spirals*), and in one set scattered patients belong to no phenotype (*with noise*). Comparing every patient with every other gets slow quickly: twice the patients means four times the pairs. Both methods here are shortcuts, and both are told the true number of phenotypes.
+
+*CURE* works on a random *sample* of *past patients*, those the method learns from. Think of a parade ground with several crowds on it. To describe each crowd's outline, post a few stewards round its edge: the first where the crowd reaches farthest from its middle, each next one as far as possible from the stewards already posted, up to *c* stewards. Then walk each steward a share *α* (alpha, the *shrink*) of the way towards the crowd's middle. These stewards are the group's *representative points*. Every patient starts as a crowd of one; again and again the two crowds whose nearest stewards stand closest are joined and given new stewards, until the wanted number of groups remains. With α = 0 the stewards stay on the edge, so a group can grow along a curve, but a trail of stray patients can also join two groups. With α = 1 every steward stands on the middle, so groups are compared only by their middles. Part-way through, CURE's *outlier step* sets aside every group still holding only one or two patients once the groups have fallen to a third of the sample, as likely strays (*outliers*). Afterwards each *later patient*, one the method never saw, joins the group of their nearest steward: one distance per steward, however many patients the groups came from.
+
+*CLARANS* chooses *medoids*: real patients, one per group, each standing for their group; every patient joins the nearest medoid. The *cost* adds up how far every patient is from their medoid; lower is tighter. The thorough way, *PAM*, tries every possible *swap* (one medoid out, one other patient in), makes the best one, and repeats until no swap helps; each round tries every swap, so its work grows with the square of the number of patients. CLARANS starts from medoids picked at random and tries swaps picked at random, taking any that lowers the cost. After *maxneighbor* misses in a row it stops, and it repeats all this *numlocal* times from fresh random starts, keeping the cheapest result. Each *swap examined* touches every patient once, so swaps examined count the work. A later patient joins the nearest medoid. Medoid groups are always divided by straight borders halfway between medoids, so a group cannot bend round another group.
+
+To score a grouping against the phenotypes we use the *adjusted Rand index (ARI)*: for every pair of patients, do the groups and the phenotypes agree on keeping them together or apart? 1 means exact agreement, about 0 no better than chance; patients with no phenotype count as one more group. Treating "set aside as an outlier" as a test for "has no phenotype", *sensitivity* is the share of no-phenotype patients set aside and *specificity* the share of patients with a phenotype kept. A *draw* is one freshly generated practice; results give the *median* (middle value) and the lowest and highest over 5 draws.
+
+> 📈 *Median later-patient ARI over 5 draws (cell colour and number): rings and blobs both above 0.9 at {both} of 28 settings; best worst-of-six (spirals aside) {W6.loc[bc, ba]:.2f} at c {bc}, α {ba}*
+
+<sub>P4 · predict · `07_clustering/06_other_clustering/02_cure_clarans.ipynb`</sub>

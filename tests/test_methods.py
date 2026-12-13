@@ -4309,3 +4309,81 @@ def test_som_label_nodes():
 def test_som_map_regions():
     assert som.map_regions([[0], [1], [3], [3.5]], som.adjacency(som.lattice(1, 4, "rect")), 2).tolist() == [0, 0, 1, 1]
     assert som.map_regions([[5], [0], [0.2]], som.adjacency(_L13), 2).tolist() == [0, 1, 1]
+
+
+# ── scalable (07.06.02) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import scalable as sc  # noqa: E402
+
+_X5S = [[0], [1], [3], [10], [12]]
+
+
+def test_scalable_scattered_points():
+    reps, rows = sc.scattered_points([[0], [2], [4], [10]], c=2, alpha=0.5)
+    assert reps.ravel().tolist() == [7, 2] and rows.tolist() == [3, 0]
+    assert sc.scattered_points([[0], [2], [4], [10]], c=9, alpha=1.0)[0].ravel().tolist() == [4, 4, 4, 4]
+
+
+def test_scalable_cure():
+    m = sc.cure(_X5S, 2, c=2, alpha=0.5)
+    assert m["labels"].tolist() == [0, 0, 0, 1, 1] and m["heights"] == approx([1, 2, 2.25])
+    assert sorted(m["reps"].ravel()) == approx([2 / 3, 13 / 6, 10.5, 11.5]) and m["n_outliers"] == 0
+    X9 = [[0], [0.5], [1], [1.5], [10], [10.5], [11], [11.5], [30]]
+    assert sc.cure(X9, 2, c=2, alpha=0.5)["labels"].tolist() == [0] * 8 + [1]
+    t = sc.cure(X9, 2, c=2, alpha=0.5, trim_at=1 / 3)
+    assert t["labels"].tolist() == [0, 0, 0, 0, 1, 1, 1, 1, -1] and t["n_outliers"] == 1
+    from scipy.cluster.hierarchy import fcluster, linkage   # the two ends: single linkage and centroid linkage
+    X = np.random.default_rng(0).normal(size=(200, 2))
+    for alpha, method, c in ((0.0, "single", 500), (1.0, "centroid", 5)):
+        m = sc.cure(X, 4, c=c, alpha=alpha)
+        assert sc_ari(m["labels"], fcluster(linkage(X, method), 4, "maxclust")) == approx(1.0)
+        assert np.sort(m["heights"]) == approx(np.sort(linkage(X, method)[:-3, 2]))
+
+
+def sc_ari(a, b):
+    from sklearn.metrics import adjusted_rand_score
+    return adjusted_rand_score(a, b)
+
+
+def test_scalable_cure_assign():
+    m = sc.cure(_X5S, 2, c=2, alpha=0.5)
+    assert sc.cure_assign(m, [[2.5], [7]]).tolist() == [0, 1]
+
+
+def test_scalable_medoid_cost():
+    cost, labels = sc.medoid_cost(_X5S, [1, 3])
+    assert cost == 5 and labels.tolist() == [0, 0, 0, 1, 1]
+
+
+def test_scalable_swap_cost():
+    assert sc.swap_cost(_X5S, [0, 3], 0, 1) == -1 and sc.swap_cost(_X5S, [0, 3], 1, 4) == 0
+    X = np.random.default_rng(1).normal(size=(40, 2))         # the O(n) formula equals the brute-force difference
+    for m, o in ((0, 7), (2, 30), (1, 11)):
+        M = [3, 15, 22]
+        N = list(M)
+        N[m] = o
+        assert sc.swap_cost(X, M, m, o) == approx(sc.medoid_cost(X, N)[0] - sc.medoid_cost(X, M)[0])
+
+
+def test_scalable_pam():
+    p = sc.pam(_X5S, 2)
+    assert p["build_medoids"].tolist() == [2, 3] and p["build_cost"] == 7
+    assert p["medoids"].tolist() == [1, 3] and p["cost"] == 5 and p["labels"].tolist() == [0, 0, 0, 1, 1]
+    assert p["n_iter"] == 2 and p["n_evals"] == 12
+    from itertools import combinations                         # on a small set, the exhaustive optimum
+    X = np.random.default_rng(2).normal(size=(14, 2))
+    best = min(sc.medoid_cost(X, list(M))[0] for M in combinations(range(14), 3))
+    assert sc.pam(X, 3)["cost"] == approx(best)
+
+
+def test_scalable_clarans():
+    f = sc.clarans(_X5S, 2, numlocal=2, maxneighbor=50)
+    assert f["cost"] == 5 and sorted(np.asarray(_X5S).ravel()[f["medoids"]].tolist()) in ([1, 10], [1, 12])
+    X = np.random.default_rng(3).normal(size=(30, 2))          # many misses allowed: no single swap then helps
+    g = sc.clarans(X, 3, numlocal=1, maxneighbor=2000, start=[0, 1, 2], log=True)
+    M = g["medoids"].tolist()
+    assert all(sc.swap_cost(X, M, m, o) >= -1e-9 for m in range(3) for o in range(30) if o not in M)
+    assert g["n_evals"] == len(g["log"]) and g["n_moves"] == sum(t for *_, t in g["log"])
+
+
+def test_scalable_medoid_assign():
+    assert sc.medoid_assign([[4], [6]], _X5S, [1, 3]).tolist() == [0, 1]

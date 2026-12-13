@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 72 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 73 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -755,3 +755,17 @@ The *unnormalised* Laplacian counts every string at face value and goes with Rat
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `07_clustering/05_graph_based/01_spectral_clustering.ipynb`</sub>
+
+### Affinity Propagation
+
+Picture a practice meeting where every patient may put forward one other patient as "the one most like me", and the patients put forward become the representatives, the *exemplars*, of their groups. An exemplar is a real patient, not a made-up average, so a clinician can open that one record and read it. Affinity propagation chooses the exemplars by letting patients and candidates pass notes back and forth, like an election held by letter.
+
+It needs two things. *Similarity*: how alike two patients are, scored as minus the squared straight-line distance between them across the routine items (age, blood pressure, eGFR, a measure of kidney function, GP visits and so on). Each item is first *standardised*: written as how many *standard deviations* (the typical spread around the average) it sits from the average, so years and mmHg count alike. Identical patients score 0; the further apart, the more negative. And the *preference*: each patient's score for putting themself forward. It is the one dial. A preference near 0 lets many patients stand, so there are many small groups; a very negative one lets few stand, so there are a few large groups. Two common settings are the *median* (middle value) of all the pairwise similarities and their *minimum* (lowest value).
+
+The notes come in two kinds. Each patient sends each candidate a *responsibility*: "this is how much better you suit me than my best other option". Each candidate replies with an *availability*: "this is how much support I have from the other patients"; a reply to another patient can discourage but never adds encouragement beyond neutral. A patient whose note to themself plus reply to themself comes to more than 0 is, for now, an exemplar. The notes go back and forth until the set of exemplars has stayed the same for a fixed number of rounds in a row. If a round limit comes first, the run has *not converged*, and what it returns is wherever it stopped. *Damping*, λ (lambda), keeps a share λ of each old note and takes only the rest from the new one, to stop the notes swinging back and forth. A resting point at one damping is a resting point at any other, but whether the notes reach one, and which, can depend on the damping. Finally every patient joins the exemplar most like them. The score the notes aim to raise is the *net similarity*: each patient's similarity to their exemplar, added up, minus the preference's charge once for every exemplar.
+
+Here, the *segment* (healthy, rising risk, chronic stable, complex, frail) is the hidden label the computer program that made the patients, the *generator*, gave each one; the method never sees it. Each exemplar is *named* by its own segment, as a clinician reading that one record might name it, and a *later* patient, one the method never saw, takes the name of the exemplar most like them. *Accuracy* is the share of later patients named right. For frailty, *sensitivity* is the share of frail later patients named frail, and *specificity* the share of the others not named frail. The *adjusted Rand index* (ARI) asks whether the groups match the segments: for every pair of patients, do both keep the pair together, or both apart? 1 is exact agreement, about 0 no better than chance.
+
+> 📈 *The preference set K: {mm(few.K)} at 4–10× the minimum,\n{mm(mn.K)} at the minimum, {mm(md.K)} at the median*
+
+<sub>P1 · predict · `07_clustering/05_graph_based/02_affinity_propagation.ipynb`</sub>

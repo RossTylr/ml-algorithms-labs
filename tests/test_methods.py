@@ -4153,3 +4153,67 @@ def test_spectral_cut_scores():
 def test_spectral_graph_summary():
     g = sp.graph_summary(sp.knn_graph(_X4S, 1, mutual=True))
     assert g == {"components": 3, "isolated": 2, "largest": 2, "degree_min": 0.0, "degree_median": 0.5}
+
+
+# ── exemplars (07.05.02) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import exemplars as xp  # noqa: E402
+
+_X3P, _X4P = [[0], [1], [3]], [[0], [1], [10], [11]]
+
+
+def test_exemplars_similarity():
+    S = xp.similarity(_X3P)
+    assert S.tolist() == [[0, -1, -9], [-1, 0, -4], [-9, -4, 0]] and (S == S.T).all()
+    assert xp.similarity(_X3P, Y=[[2]]).tolist() == [[-4, -1, -1]]
+
+
+def test_exemplars_preference_value():
+    S = xp.similarity(_X3P)
+    assert xp.preference_value(S) == -4 and xp.preference_value(S, "min") == -9 and xp.preference_value(S, 0.5) == -4
+
+
+def test_exemplars_responsibility():
+    S = xp.similarity(_X3P)
+    np.fill_diagonal(S, -4.0)
+    assert xp.responsibility(S, np.zeros((3, 3))).tolist() == [[-3, 3, -8], [3, -3, -3], [-5, 0, 0]]
+
+
+def test_exemplars_availability():
+    R = np.array([[-3, 3, -8], [3, -3, -3], [-5, 0, 0]], float)
+    assert xp.availability(R).tolist() == [[3, -3, 0], [-3, 3, 0], [0, 0, 0]]
+
+
+def test_exemplars_affinity_propagation():
+    S = xp.similarity(_X4P)
+    p = xp.preference_value(S)
+    f = xp.affinity_propagation(S, p)
+    assert p == -90.5 and f["converged"] and len(f["exemplars"]) == 2
+    assert f["labels"][0] == f["labels"][1] != f["labels"][2] == f["labels"][3] and f["net"] == approx(-183)
+    from sklearn.cluster import AffinityPropagation   # same noise, same messages, same refinement: same labels
+    rng = np.random.default_rng(0)
+    X = np.vstack([rng.normal(c, 0.6, (40, 2)) for c in ((0, 0), (4, 0), (0, 4))])
+    S = xp.similarity(X)
+    for pref, lam in ((xp.preference_value(S), 0.5), (xp.preference_value(S, "min"), 0.9)):
+        f = xp.affinity_propagation(S, pref, damping=lam)
+        sk = AffinityPropagation(affinity="precomputed", preference=pref, damping=lam, random_state=42).fit(S)
+        assert np.array_equal(f["exemplars"], sk.cluster_centers_indices_) and np.array_equal(f["labels"], sk.labels_)
+        assert f["n_iter"] == sk.n_iter_
+
+
+def test_exemplars_assign():
+    assert xp.assign(xp.similarity(_X4P, Y=[[4], [6]]), [0, 2]).tolist() == [0, 1]
+
+
+def test_exemplars_net_similarity():
+    assert xp.net_similarity(xp.similarity(_X4P), [0, 2], [0, 0, 1, 1], -90.5) == -183
+
+
+def test_exemplars_exemplar_gain():
+    S = xp.similarity(_X4P)
+    assert xp.net_similarity(S, [0], [0, 0, 0, 0], -50) == -272
+    g = xp.exemplar_gain(S, [0], -50)
+    assert np.isnan(g[0]) and g[1:].tolist() == [-9, 170, 170]
+    assert xp.exemplar_gain(S, [0], -50, [2, 1]).tolist() == [170, -9]
+    for c in (1, 2):
+        E = [0, c]
+        assert g[c] == approx(xp.net_similarity(S, E, xp.assign(S, E), -50) + 272)

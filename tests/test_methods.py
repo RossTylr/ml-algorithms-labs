@@ -4051,3 +4051,105 @@ def test_mixtures_posterior_gap():
     assert g == approx(0) and m.tolist() == [1, 0]
     g, m = mx.posterior_gap([[0.8, 0.2]], [[0.6, 0.4]])
     assert g == approx(0.2) and m.tolist() == [0, 1]
+
+
+# ── spectral (07.05.01) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import spectral as sp  # noqa: E402
+
+_X4S = [[0], [1], [3], [7]]
+_PATH = np.array([[0, 1, 0, 0], [1, 0, 0.1, 0], [0, 0.1, 0, 1], [0, 0, 1, 0]], float)
+
+
+def _moons(seed=0):
+    from sklearn.datasets import make_moons
+    return make_moons(300, noise=0.05, random_state=seed)
+
+
+def test_spectral_gaussian_affinity():
+    W = sp.gaussian_affinity([[0], [1], [3]], 1.0)
+    assert W[0, 1] == approx(0.606531, abs=1e-6) and W[0, 2] == approx(0.011109, abs=1e-6)
+    assert W[1, 2] == approx(0.135335, abs=1e-6) and np.diag(W).tolist() == [0, 0, 0] and (W == W.T).all()
+    assert sp.gaussian_affinity([[0], [1], [3]], 1.0, Y=[[1]])[0] == approx([0.606531, 1.0, 0.135335], abs=1e-6)
+
+
+def test_spectral_local_scaling_affinity():
+    W = sp.local_scaling_affinity([[0], [1], [3]], k=1)
+    assert W[0, 1] == approx(0.367879, abs=1e-6) and W[0, 2] == approx(0.011109, abs=1e-6)
+    assert W[1, 2] == approx(0.135335, abs=1e-6) and (W == W.T).all()
+    assert sp.local_scaling_affinity([[0], [1], [3]], k=1, Y=[[2.5]])[0] == approx(np.exp([-12.5, -4.5, -0.25]))  # σ_y 0.5
+
+
+def test_spectral_knn_graph():
+    A, M = sp.knn_graph(_X4S, 1), sp.knn_graph(_X4S, 1, mutual=True)
+    assert A.tolist() == [[0, 1, 0, 0], [1, 0, 1, 0], [0, 1, 0, 1], [0, 0, 1, 0]]
+    assert M.tolist() == [[0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]
+    assert sp.knn_graph(_X4S, 1, Y=[[2.4]]).tolist() == [[0, 0, 1, 0]] == sp.knn_graph(_X4S, 1, True, Y=[[2.4]]).tolist()
+    assert sp.knn_graph(_X4S, 1, True, Y=[[5.5]]).tolist() == [[0, 0, 0, 1]]   # 1.5 < row 3's own 4
+
+
+def test_spectral_epsilon_graph():
+    A = sp.epsilon_graph(_X4S, 2)
+    assert A.tolist() == [[0, 1, 0, 0], [1, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 0]]
+    assert sp.epsilon_graph(_X4S, 2, Y=[[6]]).tolist() == [[0, 0, 0, 1]]
+
+
+def test_spectral_mst_epsilon():
+    assert sp.mst_epsilon(_X4S) == 4.0
+    assert sp.graph_summary(sp.epsilon_graph(_X4S, sp.mst_epsilon(_X4S)))["components"] == 1
+    assert sp.graph_summary(sp.epsilon_graph(_X4S, 3.99))["components"] == 2
+
+
+def test_spectral_laplacian():
+    L = sp.laplacian(_PATH, "unnormalised")
+    assert L.tolist() == [[1, -1, 0, 0], [-1, 1.1, -0.1, 0], [0, -0.1, 1.1, -1], [0, 0, -1, 1]]
+    assert np.linalg.eigvalsh(L) == approx([0, 0.095012, 2, 2.104988], abs=1e-6)
+    from scipy.sparse.csgraph import laplacian as sl
+    W = sp.knn_graph(_X4S, 1, mutual=True)            # two isolated rows
+    assert sp.laplacian(W, "symmetric") == approx(sl(W, normed=True))
+    S, R = sp.laplacian(_PATH, "symmetric"), sp.laplacian(_PATH, "random_walk")
+    assert np.sort(np.linalg.eigvals(R).real) == approx(np.linalg.eigvalsh(S), abs=1e-10)
+
+
+def test_spectral_spectral_embedding():
+    E = sp.spectral_embedding(_PATH, 2, "unnormalised")
+    assert E["values"] == approx([0, 0.095012], abs=1e-6)
+    u = E["U"][:, 1] / E["U"][0, 1]
+    assert u == approx([1, 0.904988, -0.904988, -1], abs=1e-6)
+    assert np.linalg.norm(sp.spectral_embedding(_PATH, 2, "symmetric")["U"], axis=1) == approx(np.ones(4))
+    E = sp.spectral_embedding(sp.knn_graph(_X4S, 1, mutual=True), 1)
+    assert E["isolated"].tolist() == [False, False, True, True] and np.isnan(E["U"][2:]).all()
+
+
+def test_spectral_spectral_clustering():
+    for kind in sp.KINDS:
+        lab = sp.spectral_clustering(_PATH, 2, kind)["labels"]
+        assert lab[0] == lab[1] != lab[2] == lab[3]
+    from sklearn.cluster import SpectralClustering   # scikit-learn's embedding is the random-walk one
+    X, y = _moons()
+    W = sp.knn_graph(X, 10)
+    sk = SpectralClustering(2, affinity="precomputed", random_state=0).fit_predict(W)
+    for kind in sp.KINDS:
+        f = sp.spectral_clustering(W, 2, kind)
+        assert cu.adjusted_rand_index(f["labels"], y) == approx(1) and cu.adjusted_rand_index(f["labels"], sk) == approx(1)
+
+
+def test_spectral_spectral_predict():
+    for kind in sp.KINDS:
+        f = sp.spectral_clustering(_PATH, 2, kind)
+        assert (sp.spectral_predict(_PATH, f) == f["labels"]).all()
+        assert sp.spectral_predict([[1, 0, 0, 0], [0, 0, 0, 0]], f).tolist() == [f["labels"][0], -1]
+    X, y = _moons()
+    Xn, yn = _moons(1)
+    f = sp.spectral_clustering(sp.gaussian_affinity(X, 0.1), 2)
+    assert cu.adjusted_rand_index(sp.spectral_predict(sp.gaussian_affinity(X, 0.1, Y=Xn), f), yn) == approx(1)
+
+
+def test_spectral_cut_scores():
+    c = sp.cut_scores(_PATH, [0, 0, 1, 1])
+    assert c["cut"] == approx(0.1) and c["share"] == approx(0.047619, abs=1e-6)
+    assert c["ncut"] == approx(0.095238, abs=1e-6) and c["ratio_cut"] == approx(0.1)
+
+
+def test_spectral_graph_summary():
+    g = sp.graph_summary(sp.knn_graph(_X4S, 1, mutual=True))
+    assert g == {"components": 3, "isolated": 2, "largest": 2, "degree_min": 0.0, "degree_median": 0.5}

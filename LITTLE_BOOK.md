@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 71 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 72 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -743,3 +743,15 @@ Picture each patient as a dot on a chart of two markers. Patients of one subgrou
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `07_clustering/04_gmm/01_gaussian_mixtures_em_model_selection.ipynb`</sub>
+
+### Spectral Clustering
+
+Picture each patient as a dot on a chart of two markers, and a *phenotype* as a set of dots that belong together. Spectral clustering starts by tying a string between patients who resemble each other: the closer two dots, the stronger the string. A string's strength, from 0 to 1, is the two patients' *similarity*; the web of patients and strings is a *graph*; and a patient's strings added together are their *degree*, a measure of how well connected they are. The strings can be tied in several ways. The *fully connected* graph ties every pair, with a strength that fades with distance at a rate set by a width, *σ* (sigma): two patients one σ apart keep about three-fifths of full strength, three σ apart almost none. σ can be set without knowing the answer: the *10th-nearest rule* takes the median (middle value) of each patient's distance to their 10th-closest patient; the *median-pair rule* takes the median distance between any two patients; *local scaling* gives each patient their own σ, their distance to their 7th-closest patient, and a string between two patients uses both their σ values. The *eps-neighbourhood* graph ties full-strength strings only between patients within a fixed radius, *eps*. In the *nearest-neighbour* (kNN) graph each patient names their 10 closest patients (always 10, whatever the number of groups) and a string is tied if either named the other; in the *mutual* kNN graph, only if both did. A sparse graph can fall apart into *pieces* with no string between them, and a patient with no string at all is *isolated*.
+
+The method is told how many groups to make, *k* (here always the true number of phenotypes, 2, 3 or 5; not the kNN graph's 10), and looks for the way to cut the web into k pieces that snaps as little string as possible without being lopsided. One score for this, *Ncut*, divides the string each group loses by the group's own total string; another, *RatioCut*, divides it by the group's number of patients. Trying every possible cut is hopeless, so the method solves an easier problem: give every patient a number so that patients joined by strong strings get nearly the same number. The table that scores how much the numbers jump across strings is the *Laplacian*. Its best numberings (its *eigenvectors*: the first gives everyone the same number, or for the symmetric version a number set by their degree; the next ones change mostly where few strings cross between parts of the web) become each patient's new coordinates, the *embedding*. Patients joined by a chain of strong strings land close together in it even if the chain curved round the chart. *k-means* then groups them there: each patient joins the nearest of k centres, each centre moves to the average of its patients, and the two steps repeat.
+
+The *unnormalised* Laplacian counts every string at face value and goes with RatioCut. The two *normalised* ones, *random-walk* and *symmetric*, first scale by each patient's degree, so that a crowded patient and a lonely one count alike, and go with Ncut; the symmetric one also gives every patient's coordinates the same length before k-means. A *new* patient is placed without refitting: their coordinates are the average of the coordinates of the past patients they are tied to, stronger strings counting more, with a small correction per coordinate (the *Nyström rule*), and they join the nearest centre. A new patient tied to no one is left unplaced. *Past* patients are the half the method is fitted on, *later* patients the half placed afterwards. To check a grouping against the true phenotypes we use the *adjusted Rand index (ARI)*: for every pair of patients, do the grouping and the phenotypes agree on keeping them together or apart? 1 means exact agreement and about 0 no better than chance.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `07_clustering/05_graph_based/01_spectral_clustering.ipynb`</sub>

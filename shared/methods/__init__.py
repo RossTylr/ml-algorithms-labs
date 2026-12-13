@@ -8,7 +8,7 @@ with its docstring and its test, in the same commit.
     from shared.methods import linalg, calculus, optimisation, probability, statistics, regression, classification, ensembles, evaluation
     from shared.methods import numerics, streams, arrays, frames, charts, wrangling, queries, versioning, reproducibility
     from shared.methods import engineering, pipelines, features, scaling, encoding, splitting, imbalance, eda
-    from shared.methods import clustering, hierarchical, density, mixtures, spectral, exemplars
+    from shared.methods import clustering, hierarchical, density, mixtures, spectral, exemplars, som
     linalg.cosine_similarity([1, 0], [1, 1])      # 0.7071…
 """
 from . import (
@@ -38,6 +38,7 @@ from . import (
     regression,
     reproducibility,
     scaling,
+    som,
     spectral,
     splitting,
     statistics,
@@ -46,5 +47,5 @@ from . import (
     wrangling,
 )
 
-__all__ = ["linalg", "calculus", "optimisation", "probability", "statistics", "regression", "classification", "ensembles", "evaluation", "numerics", "streams", "arrays", "frames", "charts", "wrangling", "queries", "versioning", "reproducibility", "engineering", "pipelines", "features", "scaling", "encoding", "splitting", "imbalance", "eda", "clustering", "hierarchical", "density", "mixtures", "spectral", "exemplars"]
+__all__ = ["linalg", "calculus", "optimisation", "probability", "statistics", "regression", "classification", "ensembles", "evaluation", "numerics", "streams", "arrays", "frames", "charts", "wrangling", "queries", "versioning", "reproducibility", "engineering", "pipelines", "features", "scaling", "encoding", "splitting", "imbalance", "eda", "clustering", "hierarchical", "density", "mixtures", "spectral", "exemplars", "som"]
 FAMILIES = tuple(__all__)

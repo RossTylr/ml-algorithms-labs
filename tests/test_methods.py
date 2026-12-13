@@ -4217,3 +4217,95 @@ def test_exemplars_exemplar_gain():
     for c in (1, 2):
         E = [0, c]
         assert g[c] == approx(xp.net_similarity(S, E, xp.assign(S, E), -50) + 272)
+
+
+# ── som (07.06.01) ──────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import som  # noqa: E402
+
+_L13 = som.lattice(1, 3, "rect")
+
+
+def test_som_lattice():
+    assert som.lattice(2, 2, "rect").tolist() == [[0, 0], [1, 0], [0, 1], [1, 1]]
+    assert som.lattice(2, 2, "hex") == approx(np.array([[0, 0], [1, 0], [0.5, 3 ** 0.5 / 2], [1.5, 3 ** 0.5 / 2]]))
+
+
+def test_som_adjacency():
+    assert np.flatnonzero(som.adjacency(som.lattice(3, 3, "rect"))[4]).tolist() == [1, 3, 5, 7]
+    assert som.adjacency(som.lattice(3, 3, "rect"), 2 ** 0.5)[4].sum() == 8
+    A = som.adjacency(som.lattice(3, 3, "hex"))
+    assert np.flatnonzero(A[4]).tolist() == [1, 2, 3, 5, 7, 8] and (A == A.T).all() and not A.diagonal().any()
+
+
+def test_som_neighbourhood():
+    H = som.neighbourhood(_L13, 1.0)
+    assert H.diagonal().tolist() == [1, 1, 1] and H[0, 1] == approx(0.6065, abs=1e-4) and H[0, 2] == approx(0.1353, abs=1e-4)
+
+
+def test_som_best_matching():
+    i, d = som.best_matching([[0.4], [2.6]], [[0], [1], [3]], k=2)
+    assert i.tolist() == [[0, 1], [2, 1]] and d == approx(np.array([[0.4, 0.6], [0.4, 1.6]]))
+
+
+def test_som_online_step():
+    W, c = som.online_step([[0], [1], [3]], [2.6], _L13, 0.5, 1.0)
+    assert c == 2 and W.ravel() == approx([0.176, 1.485, 2.8], abs=1e-3)
+
+
+def test_som_batch_step():
+    W, c = som.batch_step([[0], [1], [3], [4]], [[0], [1], [3]], _L13, 1.0)
+    assert c.tolist() == [0, 1, 2, 2] and W.ravel() == approx([0.828, 1.860, 2.774], abs=1e-3)
+    e = np.exp([-0.5, -2.0])
+    assert W[0, 0] == approx((e[0] + 7 * e[1]) / (1 + e[0] + 2 * e[1]))
+    W0, _ = som.batch_step([[0], [1], [3], [4]], [[0], [1], [3]], _L13, 1e-3)   # σ → 0: one Lloyd step
+    assert W0.ravel() == approx([0, 1, 3.5])
+
+
+def test_som_linear_init():
+    W = som.linear_init([[-1, 0], [1, 0], [0, 0.5], [0, -0.5]], _L13)
+    assert W == approx(np.array([[-0.5 ** 0.5, 0], [0, 0], [0.5 ** 0.5, 0]]))
+
+
+def test_som_random_init():
+    W = som.random_init([[0], [1], [2]], 3, seed=7)
+    assert sorted(W.ravel().tolist()) == [0, 1, 2]
+
+
+def test_som_train():
+    f = som.train([[0], [1], [3], [4]], _L13, epochs=1, init=np.array([[0.0], [1.0], [3.0]]))
+    assert f["W"].ravel() == approx([0.828, 1.860, 2.774], abs=1e-3) and f["sigma"].tolist() == [1.0]
+    rng = np.random.default_rng(0)                                   # two blobs on a 1 × 4 map: the line stays in order
+    X = np.r_[rng.normal(0, 0.3, (50, 2)), rng.normal(5, 0.3, (50, 2))]
+    g = som.train(X, som.lattice(1, 4, "rect"), epochs=10, sigma1=0.5)
+    assert (np.diff(g["W"][:, 0]) > 0).all() and g["sigma"][0] == 0.75 and len(g["qe"]) == 10
+    assert som.topographic_error(X, g["W"], som.adjacency(som.lattice(1, 4, "rect"))) == 0
+
+
+def test_som_u_matrix():
+    assert som.u_matrix([[0], [1], [3]], som.adjacency(_L13)).tolist() == [1, 1.5, 2]
+
+
+def test_som_edges():
+    p, d = som.edges([[0], [1], [3]], som.adjacency(_L13))
+    assert p.tolist() == [[0, 1], [1, 2]] and d.tolist() == [1, 2]
+
+
+def test_som_quantisation_error():
+    assert som.quantisation_error([[0.4], [2.6]], [[0], [1], [3]]) == approx(0.4)
+
+
+def test_som_topographic_error():
+    A = som.adjacency(_L13)
+    assert som.topographic_error([[0.4], [2.6]], [[0], [1], [3]], A) == 0
+    assert som.topographic_error([[0.4], [2.6]], [[0], [3], [1]], A) == 0.5
+
+
+def test_som_label_nodes():
+    r = som.label_nodes([[0], [1], [3]], [[0.1], [0.2], [0.9], [1.2]], [0, 1, 1, 1])
+    assert r["labels"].tolist() == [0, 1, 1] and r["n"].tolist() == [2, 2, 0]
+    assert r["purity"][:2].tolist() == [0.5, 1.0] and np.isnan(r["purity"][2])
+
+
+def test_som_map_regions():
+    assert som.map_regions([[0], [1], [3], [3.5]], som.adjacency(som.lattice(1, 4, "rect")), 2).tolist() == [0, 0, 1, 1]
+    assert som.map_regions([[5], [0], [0.2]], som.adjacency(_L13), 2).tolist() == [0, 1, 1]

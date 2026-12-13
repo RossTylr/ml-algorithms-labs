@@ -123,3 +123,8 @@
 - Sun 13 Dec 11:31 — 07.05.02 skeptic round 1 REVISE (F1 BOX 'differ only in averages'; F2 🗣️ damping slower; F3 DOMINGOS mechanism vs 92/159); pre-revision copied; revision sent to builder ad87f732c4aab2d8d. Resume: await builder (if lost, send round1.txt F-lines to a fresh builder); validate --execute; fresh skeptic round 2.
 - Sun 13 Dec 11:35 — 07.05.02 revision done (prose only); gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Resume: if lost, fresh round 2; review cell if REVISE; digest, ledger (attempt 2), built, commit.
 - Sun 13 Dec 11:42 — 07.05.02 BUILT attempts=2 skeptic=PASS standing=0; committing. Next: next.py --module 07 (07.06.01).
+- Sun 13 Dec 11:43 — 07.06.01 builder started. Resume: await builder; validate --execute in background; skeptic.
+- Sun 13 Dec 12:18 — 07.06.01 gates 14/14 pass (--execute); skeptic round 1 launched. Battery 45%. Resume: if lost, fresh skeptic round 1; on REVISE copy pre-revision and send F-lines to builder a92b8412a221b4973 (or a fresh builder if unreachable).
+- Sun 13 Dec 12:26 — 07.06.01 skeptic round 1 REVISE (F1 🔬 'gap is the neighbour count'; F2 PREREG σ₁ unmarked exploratory); pre-revision copied; revision sent to builder a92b8412a221b4973. Resume: await builder (if lost, send round1.txt F-lines to a fresh builder); validate --execute; fresh skeptic round 2.
+- Sun 13 Dec 12:31 — 07.06.01 revision done; gates 14/14 pass (--execute); skeptic round 2 launched (fresh). Resume: if lost, fresh round 2; review cell if REVISE; digest, ledger (attempt 2), built, commit.
+- Sun 13 Dec 12:38 — 07.06.01 BUILT attempts=2 skeptic=PASS standing=0 (teach-back 🗣️ pending, Ross); committing. Next: 07.06.02.

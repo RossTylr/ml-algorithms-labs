@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 73 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 74 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -769,3 +769,11 @@ Here, the *segment* (healthy, rising risk, chronic stable, complex, frail) is th
 > 📈 *The preference set K: {mm(few.K)} at 4–10× the minimum,\n{mm(mn.K)} at the minimum, {mm(md.K)} at the median*
 
 <sub>P1 · predict · `07_clustering/05_graph_based/02_affinity_propagation.ipynb`</sub>
+
+### Self-Organising Maps
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Draw 42 U-matrix: borders between names (white)\nare {R1[*
+
+<sub>P1 · predict · `07_clustering/06_other_clustering/01_self_organising_maps.ipynb`</sub>

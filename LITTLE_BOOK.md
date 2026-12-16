@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 79 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 80 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -843,3 +843,18 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Draw 42, perplexity {p}: lesion spread\n{g[1] / g[0]:.2f}× clear on the map ({px:.2f}× in the pixels)*
 
 <sub>P1 · predict · `08_dimensionality_reduction/03_manifold/01_t_sne_umap.ipynb`</sub>
+
+### Isomap, LLE, Spectral Embedding & MDS
+
+Picture a long paper strip with every patient sitting at one spot on it. How far along the strip they sit is how far their disease has gone (their *stage*); across the strip runs a second trait that has nothing to do with the disease. Now roll the strip up like a Swiss roll. The three measurements show only where each patient sits in the rolled-up space, so an early patient and an advanced one, a turn of the roll apart, can sit close together. A *map* here is a flat picture with one dot per patient, drawn from the measurements alone, in the hope that it unrolls the strip. There are four ways to draw it.
+
+- **MDS** (multidimensional scaling) is given nothing but a table of distances between patients, and places the dots so that distances on the map match the table as closely as it can. Hand it straight-line distances and it faithfully draws the roll still rolled up, with patients on neighbouring turns drawn close together.
+- **Isomap** first swaps each straight-line distance for a *walking distance*: hop from patient to patient, each hop only to one of the k patients nearest to where you stand, and add up the hops, the way you would measure a coastline by walking it. The walks follow the strip, so MDS on the table of walks unrolls it. One hop across the gap between two turns (a *short-cut*), and every walk that can use it comes out too short.
+- **LLE** (locally linear embedding) writes each patient as a recipe of their nearest neighbours, "mostly like this one, partly like that one", and then draws a flat map on which every patient is, as nearly as it can be, the same recipe of the same neighbours. A setting called the *regulariser* (reg) decides how freely the recipes may be chosen; a larger reg pushes every neighbour's share towards equal.
+- **Laplacian eigenmaps** (also called spectral embedding) link each patient to their nearest neighbours like beads on elastic, and let the beads settle so that linked beads sit close together. The links can all pull equally, or pull more weakly the farther apart the patients are (a *heat kernel*, whose reach is set by σ).
+
+A new patient is placed on a finished map from their distances to the past patients, without redrawing it. A map is read with a straight-line rule (logistic regression) fitted to past patients' positions on it. The *AUC* is the chance that a randomly chosen patient with the condition is given a higher risk than one without (0.5 is a coin toss, 1 is perfect). *Sensitivity* is the share of patients with the condition who are flagged, *specificity* the share without it who are not. A *Shepard diagram* plots, for every pair of patients, their distance on the map against their true distance along the strip. *Stress* measures how far those pairs stray from a single straight line (0 is perfect, 1 is no agreement). Two maps' *alignment* is the share of each patient's 10 nearest neighbours that both maps agree on (1 is all of them).
+
+> 📈 *Draw 42, {nm}: stress {sh[*
+
+<sub>P1 · predict · `08_dimensionality_reduction/03_manifold/03_isomap_lle_spectral_embedding_mds.ipynb`</sub>

@@ -4,19 +4,32 @@ gradient, the optimiser (early exaggeration, momentum, per-coordinate gains), an
 finished map without moving it; UMAP's per-patient distance offsets and widths, its fuzzy neighbour graph, the curve
 behind min_dist, the epoch-sampled optimiser with negative sampling, and its own placement rule for new patients; two
 read-outs of a finished map, the share of each patient's nearest neighbours the map kept and each group's spread.
+Then the spectral and distance-table family: geodesic distances along a neighbour graph, classical (Torgerson) MDS
+and its rule for placing new patients from their distances alone, Isomap (MDS on geodesic distances), locally linear
+embedding (reconstruction weights, the embedding, and placement), Laplacian eigenmaps with binary or heat-kernel
+weights and their Nyström placement; a Shepard read-out (stress after the best single scale, and rank agreement)
+and the mutual-nearest-neighbour alignment between several maps of the same patients (Huh et al. 2024).
 
 Distances are Euclidean on whatever columns are passed (here, a patch's 256 brightness values): nothing here rescales.
 t-SNE holds n × n tables, O(n²) memory (8·n² bytes, 8 MB at 1,000 patients) and O(n²) time per iteration (exact, no
-Barnes–Hut tree). UMAP holds an n × n distance table once, to find the neighbours, then works on the ~n·k edges."""
+Barnes–Hut tree). UMAP holds an n × n distance table once, to find the neighbours, then works on the ~n·k edges.
+Isomap, LLE and the eigenmaps hold dense n × n tables and solve a dense symmetric eigenproblem: O(n²) memory, O(n³)
+time in the worst case (about a second at 1,000 patients)."""
 from __future__ import annotations
 
 import numpy as np
 from scipy.linalg import eigh
 from scipy.optimize import curve_fit
-from scipy.sparse.csgraph import connected_components
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components, shortest_path
+from scipy.stats import rankdata
+
+from . import spectral as _sp
 
 __all__ = ["perplexity_search", "tsne_affinities", "tsne_kl", "tsne_gradient", "tsne", "tsne_place",
-           "umap_widths", "umap_graph", "umap_ab", "umap", "umap_place", "neighbour_preservation", "group_spread"]
+           "umap_widths", "umap_graph", "umap_ab", "umap", "umap_place", "neighbour_preservation", "group_spread",
+           "geodesic_distances", "classical_mds", "mds_place", "isomap", "isomap_place", "lle_weights", "lle",
+           "lle_place", "laplacian_eigenmaps", "eigenmaps_place", "shepard", "alignment_matrix"]
 
 SEED = 42
 EPS = np.finfo(float).eps
@@ -494,3 +507,337 @@ def group_spread(Z, groups) -> dict:
     Z = Z[:, None] if Z.ndim == 1 else Z
     groups = np.asarray(groups)
     return {gr: float(np.sqrt(((Z[groups == gr] - Z[groups == gr].mean(0)) ** 2).sum(1).mean())) for gr in np.unique(groups)}
+
+
+# ── geodesic distances, MDS, Isomap, LLE, Laplacian eigenmaps ─────────────────────────────────────────────────────────
+def _knn(A, Q=None, k: int = 10):
+    """The k nearest rows of A to each row of Q (A itself, self excluded, when Q is None), nearest first, ties broken
+    by row order → (idx, dist), each len(Q) × k."""
+    A = np.asarray(A, float)
+    A = A[:, None] if A.ndim == 1 else A
+    D = np.sqrt(_sq(A if Q is None else (np.asarray(Q, float)[:, None] if np.ndim(Q) == 1 else Q), A))
+    if Q is None:
+        np.fill_diagonal(D, np.inf)
+    idx = np.argsort(D, axis=1, kind="stable")[:, :k]
+    return idx, np.take_along_axis(D, idx, 1)
+
+
+def geodesic_distances(X, k: int) -> dict:
+    """Distances along a neighbour graph → dict(G (n × n shortest-path lengths; inf between pieces), W (n × n edge
+    lengths, 0 where there is no edge), components). Patients i and j share an edge when either is among the other's k
+    nearest; the edge's length is their straight-line distance.
+
+    🗣️ Plain: on a rolled-up sheet, the straight line between two patients can cut across the gap between two turns of
+    the roll. A *geodesic* distance instead walks from patient to patient, each step only to one of the k patients
+    nearest to where you stand, and adds up the steps: like measuring a coastline by walking it rather than flying.
+    If every step stays on the sheet, the walk follows the sheet; one step across the gap (a *short-cut*) and every
+    walk that can use it is cut short.
+    💻 Developer: idx, d = k nearest (self excluded); W[i, idx[i]] = d; W = max(W, Wᵀ); G =
+    scipy.sparse.csgraph.shortest_path(W, method="D", directed=False) (Dijkstra from every patient). O(n²·p) for the
+    distances, O(n·(n·k + n) log n) for the paths; O(n²) memory.
+    🔬 Technical: G is the shortest-path metric of the symmetric k-NN graph with Euclidean edge weights. For points
+    sampled densely enough from a smooth manifold, with k small enough that no edge leaves the manifold, G converges to
+    the manifold's geodesic distance (Bernstein, de Silva, Langford and Tenenbaum 2000); a single edge between two
+    sheets that are far apart along the manifold breaks this for every pair whose shortest path uses it.
+
+    Hand-derived: the L-shaped five points (0, 2), (0, 1), (0, 0), (1, 0), (2, 0) with k = 2: the edges are the four
+    unit steps plus (0, 2)–(0, 0) and (0, 0)–(2, 0), both of length 2; end to end the walk is 4, the straight line
+    2√2 = 2.828427; one piece.
+    """
+    X = np.asarray(X, float)
+    X = X[:, None] if X.ndim == 1 else X
+    n = len(X)
+    idx, d = _knn(X, None, k)
+    W = np.zeros((n, n))
+    W[np.arange(n)[:, None], idx] = d
+    W = np.maximum(W, W.T)
+    g = csr_matrix(W)
+    return {"G": shortest_path(g, method="D", directed=False), "W": W,
+            "components": int(connected_components(g, directed=False)[0])}
+
+
+def classical_mds(D, d: int = 2) -> dict:
+    """Classical (Torgerson) multidimensional scaling of a distance table → dict(Y (n × d coordinates), values (all n
+    eigenvalues of the double-centred table, largest first), V (n × d eigenvectors), mu (each column's mean squared
+    distance, kept for mds_place)).
+
+    🗣️ Plain: MDS is given only a table of distances between patients (no measurements at all) and draws a map whose
+    straight-line distances match the table as closely as it can. If the table came from points on a flat sheet, the
+    map is that sheet, turned or flipped; if it came from straight lines through a curled sheet, the map faithfully
+    draws those misleading straight lines.
+    💻 Developer: B = −½ J D² J with J = I − 11ᵀ/n; values, V = eigh(B) sorted largest first; Y = V[:, :d]·√values[:d].
+    O(n³) time for the full spectrum, O(n²) memory.
+    🔬 Technical: if D is Euclidean, B = XXᵀ for the centred configuration X, so Y recovers X up to rotation and
+    reflection and minimises the strain ‖B − YYᵀ‖_F over rank-d Y (Torgerson 1952; Gower 1966; Eckart–Young). On a
+    non-Euclidean table (geodesic or graph distances) B has negative eigenvalues, which the d-column map drops. With
+    Euclidean input distances, classical MDS equals PCA's scores.
+
+    Hand-derived: three patients at 0, 1 and 3 on a line: the table [[0, 1, 3], [1, 0, 2], [3, 2, 0]] gives the top
+    eigenvalue 42/9 = 4.666667 (the sum of squared centred positions) and the 1-D map ±(−4/3, −1/3, 5/3); the other two
+    eigenvalues are 0.
+    """
+    D2 = np.asarray(D, float) ** 2
+    n = len(D2)
+    J = np.eye(n) - 1.0 / n
+    B = -0.5 * J @ D2 @ J
+    vals, V = eigh((B + B.T) / 2)
+    vals, V = vals[::-1], V[:, ::-1]
+    V = V[:, :d] * np.where(V[np.abs(V[:, :d]).argmax(0), np.arange(d)] < 0, -1.0, 1.0)   # sign: largest entry positive
+    return {"Y": V * np.sqrt(np.maximum(vals[:d], 0.0)), "values": vals, "V": V, "mu": D2.mean(0)}
+
+
+def mds_place(fit: dict, D_new) -> np.ndarray:
+    """New patients placed on a finished classical-MDS map from their distances to the fitted patients alone (m × n
+    table) → their coordinates (m × d). The map does not move.
+
+    🗣️ Plain: a new patient brings only a list of how far they are from each patient already on the map. The rule
+    finds the spot whose distances to the map's patients best match that list, the way a navigator fixes a position
+    from distances to known landmarks.
+    💻 Developer: y = −½ (D_new² − mu) V / √values[:d], row by row. O(m·n·d) time.
+    🔬 Technical: Gower's (1968) add-a-point formula, the landmark-MDS triangulation of de Silva and Tenenbaum (2004):
+    y = −½ Λ^(−1/2) Vᵀ(δ − δ̄), δ the new squared distances, δ̄ the column means of the fitted D². Applied to a fitted
+    patient's own column it returns that patient's coordinates exactly (Vᵀ1 = 0 for every eigenvalue ≠ 0); a new
+    patient is projected onto the map's d axes, so whatever lies off them is lost.
+
+    Hand-derived: patients at 0, 1, 2, 3 and 4 on a line, mapped in 1-D (±(−2, −1, 0, 1, 2), top eigenvalue 10); a
+    new patient at distances 5, 4, 3, 2, 1 lands at ±3, the same sign as the patient at 4.
+    """
+    d = fit["V"].shape[1]
+    return -0.5 * ((np.atleast_2d(np.asarray(D_new, float)) ** 2 - fit["mu"][None, :]) @ fit["V"]) / np.sqrt(fit["values"][:d])[None, :]
+
+
+def isomap(X, k: int, d: int = 2) -> dict:
+    """Isomap → the classical_mds dict of the geodesic table plus G, W and components (geodesic_distances). Raises
+    ValueError when the neighbour graph falls into more than one piece.
+
+    🗣️ Plain: walk the sheet (geodesic distances), then hand MDS the table of walking distances. If the walks stayed
+    on the sheet, MDS lays the sheet out flat, unrolled, with each patient where they belong along it.
+    💻 Developer: g = geodesic_distances(X, k); f = classical_mds(g['G'], d); f.update(g). O(n³) time, O(n²) memory.
+    🔬 Technical: Tenenbaum, de Silva and Langford (2000). On an isometrically flat manifold (the Swiss roll is one)
+    with no short-cut edges, the geodesic table is nearly Euclidean and the map recovers the flat coordinates up to a
+    rigid motion; a short-cut edge makes the table non-Euclidean and can fold the map. The neighbourhood size k trades
+    a disconnected graph (k too small) against short-cuts (k too large).
+
+    Hand-derived: the L-shaped five points of geodesic_distances with k = 2 and d = 1: the walking distances are those
+    of five points 1 apart on a line, so the map is ±(−2, −1, 0, 1, 2) with top eigenvalue 10.
+    """
+    g = geodesic_distances(X, k)
+    if g["components"] > 1:
+        raise ValueError(f"the {k}-nearest-neighbour graph has {g['components']} pieces: raise k")
+    f = classical_mds(g["G"], d)
+    f.update(g)
+    return f
+
+
+def isomap_place(X_ref, fit: dict, X_new, k: int) -> np.ndarray:
+    """New patients placed on a finished Isomap map (m × d): their geodesic distance to each fitted patient is the
+    shortest walk through one of their k nearest fitted patients, then mds_place. The map does not move.
+
+    🗣️ Plain: a new patient steps onto the sheet at their k nearest past patients and walks on from there; the walking
+    distances fix their place on the unrolled map.
+    💻 Developer: idx, d = k nearest fitted rows; G_new[i, j] = min_m (d[i, m] + G[idx[i, m], j]); mds_place(fit,
+    G_new). O(m·k·n) time and memory.
+    🔬 Technical: the out-of-sample extension of Isomap through the landmark-MDS formula (de Silva and Tenenbaum 2004;
+    Bengio et al. 2004). A new patient whose nearest fitted patients sit on the wrong turn of the roll inherits their
+    walks.
+
+    Hand-derived: the L-shaped five points mapped in 1-D with k = 2; a new patient at (3, 0) with k = 1 steps on at
+    (2, 0), walks 5, 4, 3, 2, 1 to the five, and lands at ±3, on the side of (2, 0).
+    """
+    Xr = np.asarray(X_ref, float)
+    Xr = Xr[:, None] if Xr.ndim == 1 else Xr
+    Xn = np.asarray(X_new, float).reshape(-1, Xr.shape[1])
+    idx, dist = _knn(Xr, Xn, k)
+    G_new = (dist[:, :, None] + fit["G"][idx]).min(1)
+    return mds_place(fit, G_new)
+
+
+def lle_weights(X_ref, X_query, k: int, reg: float = 1e-3, loo: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Each query patient's reconstruction weights on their k nearest reference patients → (idx, weights), each
+    m × k; every row of weights sums to 1. loo=True asks it of the reference patients themselves, self excluded.
+
+    🗣️ Plain: describe a patient as a mix of their k nearest neighbours, "60% like this one, 30% like that one, 10%
+    like the third", choosing the shares so that the mix lands as close as possible to the patient. The shares add
+    up to 100% and can be negative. When there are more neighbours than measurements, many mixes land exactly on the
+    patient; the *regulariser* reg picks a tame one, and a large reg pushes every share towards 1/k.
+    💻 Developer: Z = X_ref[idx[i]] − x_i; C = ZZᵀ + reg·tr(ZZᵀ)·I (reg alone if the trace is 0); solve C w = 1;
+    w /= Σw. Batched over queries: O(m·(k²·p + k³)) time, O(m·k²) memory. scikit-learn's barycenter_weights.
+    🔬 Technical: w minimises ‖x_i − Σ_j w_j x_j‖² subject to Σ_j w_j = 1 (Roweis and Saul 2000), plus the ridge
+    term reg·tr(C)·‖w‖²; the constrained minimiser is C⁻¹1 / 1ᵀC⁻¹1. The weights are unchanged by rotating, rescaling
+    or shifting the neighbourhood. C has rank at most p, so for k > p it is singular without the ridge; as reg → ∞, w →
+    1/k.
+
+    Hand-derived: a patient at 1 with neighbours at 0 and 3 (1-D, k = 2): C = [[1, −2], [−2, 4]] is singular; as reg
+    → 0 the weights tend to (2/3, 1/3), which rebuild the patient exactly (0·2/3 + 3·1/3 = 1). A patient at 0 between
+    −1 and 1 gets (½, ½) for every reg > 0.
+    """
+    Xr = np.asarray(X_ref, float)
+    Xr = Xr[:, None] if Xr.ndim == 1 else Xr
+    Xq = np.asarray(X_query, float).reshape(-1, Xr.shape[1])
+    idx, _ = _knn(Xr, None, k) if loo else _knn(Xr, Xq, k)
+    Z = Xr[idx] - Xq[:, None, :]
+    C = Z @ Z.transpose(0, 2, 1)
+    tr = np.trace(C, axis1=1, axis2=2)
+    C = C + np.where(tr > 0, reg * tr, reg)[:, None, None] * np.eye(k)[None]
+    w = np.linalg.solve(C, np.ones((len(Xq), k, 1)))[:, :, 0]
+    return idx, w / w.sum(1, keepdims=True)
+
+
+def lle(X, k: int, d: int = 2, reg: float = 1e-3) -> dict:
+    """Locally linear embedding → dict(Y (n × d), values (the bottom d + 1 eigenvalues of M, the first ≈ 0), W (n × n
+    reconstruction weights), idx).
+
+    🗣️ Plain: first write every patient as a mix of their k nearest neighbours (lle_weights). Then draw a flat map on
+    which every patient is, as nearly as possible, the same mix of the same neighbours. Only those local recipes are
+    kept: distances between patients far apart play no part.
+    💻 Developer: idx, w = lle_weights(X, X, k, reg, loo=True); W[i, idx[i]] = w[i]; M = (I − W)ᵀ(I − W); vals, V =
+    eigh(M, subset_by_index=[0, d]); Y = V[:, 1:]. O(n·k³ + n³) time, O(n²) memory.
+    🔬 Technical: Roweis and Saul (2000): min_Y Σ_i ‖y_i − Σ_j W_ij y_j‖² = tr(YᵀMY) subject to YᵀY = I and Σ_i y_i = 0;
+    the minimiser is the eigenvectors of M for its 2nd to (d + 1)th smallest eigenvalues (the smallest is 0, with
+    the constant vector, because each row of W sums to 1). The constraint YᵀY = I fixes the scale, so map distances are
+    in no unit; nothing stops the map from collapsing onto a curve when the weights are poorly conditioned.
+
+    Hand-derived: five patients at 0, 1, 2, 3, 4 with k = 2, d = 1 and a tiny reg: the ends rebuild themselves from the
+    next two (weights 2 and −1), the middle three from their two sides (½, ½); every patient is rebuilt exactly, so the
+    smallest eigenvalue is 0 and the map is a straight-line function of position (|correlation| 1), order kept.
+    """
+    X = np.asarray(X, float)
+    X = X[:, None] if X.ndim == 1 else X
+    n = len(X)
+    idx, w = lle_weights(X, X, k, reg, loo=True)
+    W = np.zeros((n, n))
+    W[np.arange(n)[:, None], idx] = w
+    IW = np.eye(n) - W
+    vals, V = eigh(IW.T @ IW, subset_by_index=[0, d])
+    Y = V[:, 1:d + 1] * np.where(V[np.abs(V[:, 1:d + 1]).argmax(0), np.arange(1, d + 1)] < 0, -1.0, 1.0)
+    return {"Y": Y, "values": vals, "W": W, "idx": idx}
+
+
+def lle_place(X_ref, Y_ref, X_new, k: int, reg: float = 1e-3) -> np.ndarray:
+    """New patients placed on a finished LLE map (m × d): the same mix of the same k nearest fitted patients' map
+    positions as of their measurements. The map does not move.
+
+    🗣️ Plain: rebuild the new patient from their k nearest past patients (lle_weights), then put them on the map at
+    the same mix of those patients' map positions.
+    💻 Developer: idx, w = lle_weights(X_ref, X_new, k, reg); y = Σ_j w_j Y_ref[idx_j]. O(m·(n·p + k³)) time.
+    🔬 Technical: Saul and Roweis's (2003) out-of-sample rule; it is exact for a fitted patient only when that
+    patient's map position is itself the mix of its neighbours' (zero embedding cost). With weights that sum to 1 but
+    may be negative, a new patient can land outside its neighbours' hull.
+
+    Hand-derived: fitted patients at 0 and 3 mapped to 0 and 10; a new patient at 1 with k = 2 and a tiny reg gets
+    weights (2/3, 1/3) and lands at 10/3 = 3.333333.
+    """
+    idx, w = lle_weights(X_ref, X_new, k, reg)
+    Yr = np.asarray(Y_ref, float)
+    Yr = Yr.reshape(len(Yr), -1)
+    return (w[:, :, None] * Yr[idx]).sum(1)
+
+
+def laplacian_eigenmaps(X, k: int, sigma: float | None = None, d: int = 2) -> dict:
+    """Laplacian eigenmaps (spectral embedding) on the symmetric k-nearest-neighbour graph → dict(Y (n × d), values
+    (the d eigenvalues after the zero one), W, degree, k, sigma). Edge weights are 1 (sigma None) or the heat kernel
+    exp(−d²/(2σ²)).
+
+    🗣️ Plain: link each patient to their k nearest, each link with a strength (all equal, or fading with distance).
+    Then give every patient a number so that strongly linked patients get nearly the same number, without everyone
+    getting the same one. The best such number, then the next best, are the patient's two map coordinates. Like
+    beads on elastic, the map keeps who is next to whom, not how far apart they are.
+    💻 Developer: W from the kNN edges (1, or exp(−d²/2σ²)); E = spectral.spectral_embedding(W, d + 1, 'random_walk');
+    Y = E['U'][:, 1:]. O(n²·p + n³) time, O(n²) memory. Matches scikit-learn's spectral_embedding on the same W.
+    🔬 Technical: Belkin and Niyogi (2003): min Σ_ij w_ij ‖y_i − y_j‖² = 2 tr(YᵀLY) subject to YᵀDY = I, YᵀD1 = 0,
+    solved by the generalised eigenproblem L u = λ D u (L = D − W), dropping the constant solution at λ = 0. On a
+    long thin sheet (here about 89 by 21) the low eigenvectors are cosines along the long side, and the first one
+    that varies across the short side comes much later, so a two-column map can hold the long side twice and the short
+    side not at all.
+
+    Hand-derived: four patients at 0, 1, 3 and 6 with k = 1 and weights 1 form the path 0–1–3–6 (degrees 1, 2, 2, 1);
+    the first non-zero eigenvalue is 0.5 and the coordinate is ∝ (1, 0.5, −0.5, −1): the order is kept, the gaps of 1,
+    2 and 3 become equal steps.
+    """
+    X = np.asarray(X, float)
+    X = X[:, None] if X.ndim == 1 else X
+    n = len(X)
+    idx, dist = _knn(X, None, k)
+    W = np.zeros((n, n))
+    W[np.arange(n)[:, None], idx] = 1.0 if sigma is None else np.exp(-dist ** 2 / (2.0 * sigma ** 2))
+    W = np.maximum(W, W.T)
+    E = _sp.spectral_embedding(W, d + 1, "random_walk")
+    U = E["U"][:, 1:d + 1]
+    U = U * np.where(U[np.abs(U).argmax(0), np.arange(d)] < 0, -1.0, 1.0)
+    return {"Y": U, "values": E["values"][1:d + 1], "W": W, "degree": W.sum(1), "k": k, "sigma": sigma}
+
+
+def eigenmaps_place(X_ref, fit: dict, X_new) -> np.ndarray:
+    """New patients placed on a finished Laplacian-eigenmaps map by the Nyström rule (m × d): their weighted average
+    of their k nearest fitted patients' coordinates, each coordinate divided by (1 − its eigenvalue). The map does not
+    move.
+
+    🗣️ Plain: link the new patient to their k nearest past patients with the same kind of links, then put them at the
+    link-weighted average of those patients' map positions, nudged slightly outwards (the nudge is tiny when the
+    eigenvalue is near 0, as here).
+    💻 Developer: idx, d = k nearest fitted; w = 1 or exp(−d²/2σ²); y = (w @ Y[idx]) / (Σw · (1 − λ)). O(m·n·p).
+    🔬 Technical: the Nyström extension of the random-walk eigenvectors, u_i = Σ_j w_ij u_j / (d_i (1 − λ)) read as an
+    interpolation formula (Bengio et al. 2004); applied to a fitted patient with its own weights it returns its own
+    coordinates. Only the new patient's own k links are used, not the edges that would point back at them.
+
+    Hand-derived: the path 0–1–3–6 of laplacian_eigenmaps (eigenvalue 0.5); a new patient whose one nearest is the
+    patient at 0 lands at 0's coordinate divided by 1 − 0.5, twice as far out.
+    """
+    Xr = np.asarray(X_ref, float)
+    Xr = Xr[:, None] if Xr.ndim == 1 else Xr
+    Xn = np.asarray(X_new, float).reshape(-1, Xr.shape[1])
+    idx, dist = _knn(Xr, Xn, fit["k"])
+    w = np.ones_like(dist) if fit["sigma"] is None else np.exp(-dist ** 2 / (2.0 * fit["sigma"] ** 2))
+    return (w[:, :, None] * fit["Y"][idx]).sum(1) / (w.sum(1)[:, None] * (1.0 - fit["values"][None, :]))
+
+
+def shepard(D_ref, D_map) -> dict:
+    """A Shepard read-out of a map against a reference distance table (both n × n, same patients) → dict(stress
+    (Kruskal's stress-1 after the best single scale factor), scale (that factor), rank (Spearman correlation of the
+    pairwise distances)).
+
+    🗣️ Plain: a *Shepard diagram* plots, for every pair of patients, their distance on the map against their
+    distance in the reference (the truth, or what the method was given). A perfect map puts every pair on one straight
+    line. *Stress* is how far the pairs sit off the best straight line through the origin, as a share: 0 is perfect,
+    1 is no agreement. *Rank* asks only whether closer pairs stay closer (1 is perfect order).
+    💻 Developer: a, b = upper triangles of D_ref, D_map; scale = a·b / b·b; stress = sqrt(Σ(a − scale·b)² / Σa²) =
+    sqrt(1 − (a·b)² / (a·a · b·b)); rank = Pearson correlation of the ranks of a and b. O(n² log n) time, O(n²) memory.
+    🔬 Technical: stress-1 (Kruskal 1964) with the map rescaled by least squares, so maps in different units (LLE and
+    eigenmaps have none) can be compared; it equals the sine of the angle between the two distance vectors. Rank is
+    the non-metric view: it ignores any monotone bending of distance.
+
+    Hand-derived: reference distances (1, 2, 3) and map distances (2, 4, 6): stress 0, scale 0.5, rank 1. Map (1, 3, 2):
+    a·b = 13, a·a = b·b = 14, stress = sqrt(1 − 169/196) = 0.371154, scale 13/14 = 0.928571, rank 0.5.
+    """
+    Dr, Dm = np.asarray(D_ref, float), np.asarray(D_map, float)
+    iu = np.triu_indices(len(Dr), 1)
+    a, b = Dr[iu], Dm[iu]
+    ab, aa, bb = a @ b, a @ a, b @ b
+    return {"stress": float(np.sqrt(max(0.0, 1.0 - ab ** 2 / (aa * bb)))), "scale": float(ab / bb),
+            "rank": float(np.corrcoef(rankdata(a), rankdata(b))[0, 1])}
+
+
+def alignment_matrix(Zs, k: int = 10) -> np.ndarray:
+    """Mutual k-nearest-neighbour alignment between every pair of representations of the same patients (Huh et al.
+    2024) → m × m table, 1 on the diagonal: entry (a, b) is the mean share of each patient's k nearest neighbours under
+    representation a that are also among their k nearest under b.
+
+    🗣️ Plain: give two maps of the same patients. For each patient, list their 10 nearest neighbours on each map and
+    count how many names are on both lists; the alignment is that overlap, as a share, averaged over patients. 1
+    means the two maps agree on everyone's neighbours; two unrelated maps share about k/(n − 1).
+    💻 Developer: idx_a = kNN of each Z (self excluded); A[a, b] = mean_i |idx_a[i] ∩ idx_b[i]| / k. O(m·n²·p) for the
+    neighbour lists, O(m²·n·k²) for the overlaps; O(n²) memory at a time.
+    🔬 Technical: Huh et al.'s m_NN (their Appendix A), the mean neighbourhood intersection normalised by k;
+    symmetric, local (only the k nearest count), not ordinal, and blind to how far apart distant patients are. It
+    equals neighbour_preservation(Z_a, Z_b, k).mean().
+
+    Hand-derived: Z₁ = (0, 1, 2, 10) and Z₂ = (0, 1, 10, 2) with k = 1: nearest under Z₁ are 1, 0, 1, 2 and under Z₂
+    1, 0, 3, 1; two of four agree, so the off-diagonal entry is 0.5.
+    """
+    idx = [_knn(Z, None, k)[0] for Z in Zs]
+    m = len(idx)
+    A = np.eye(m)
+    for a in range(m):
+        for b in range(a + 1, m):
+            A[a, b] = A[b, a] = (idx[a][:, :, None] == idx[b][:, None, :]).any(2).sum(1).mean() / k
+    return A

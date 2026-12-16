@@ -4728,3 +4728,138 @@ def test_manifold_neighbour_preservation():
 def test_manifold_group_spread():
     s = mf.group_spread([[0, 0], [2, 0], [0, 0], [0, 4]], ["a", "a", "b", "b"])
     assert s == {"a": approx(1), "b": approx(2)}
+
+
+_L5 = [[0, 2], [0, 1], [0, 0], [1, 0], [2, 0]]                       # an L of five points, 1 apart along the L
+
+
+def _tab(v):                                                          # three patients' distances (d01, d02, d12) → table
+    T = np.zeros((3, 3))
+    T[0, 1], T[0, 2], T[1, 2] = v
+    return T + T.T
+
+
+def _absr(A, B):                                                      # |correlation| column by column (maps agree up to sign)
+    A, B = np.asarray(A).reshape(len(A), -1), np.asarray(B).reshape(len(B), -1)
+    return np.array([abs(np.corrcoef(A[:, j], B[:, j])[0, 1]) for j in range(A.shape[1])])
+
+
+def test_manifold_geodesic_distances():
+    g = mf.geodesic_distances(_L5, 2)
+    assert g["G"][0, 4] == approx(4) and g["components"] == 1 and (g["W"] > 0).sum() // 2 == 6
+    assert sorted(set(g["W"][g["W"] > 0].round(12))) == [1, 2] and np.allclose(g["G"], g["G"].T)
+    assert math.dist(_L5[0], _L5[4]) == approx(2.828427, abs=1e-6)
+    assert mf.geodesic_distances([[0], [1], [10], [11]], 1)["components"] == 2
+
+
+def test_manifold_classical_mds():
+    f = mf.classical_mds([[0, 1, 3], [1, 0, 2], [3, 2, 0]], 1)
+    assert f["values"][0] == approx(42 / 9) and f["values"][1:] == approx([0, 0], abs=1e-12)
+    assert np.abs(f["Y"].ravel()) == approx([4 / 3, 1 / 3, 5 / 3]) and _absr(f["Y"], [0, 1, 3])[0] == approx(1)
+    from sklearn.manifold import ClassicalMDS                             # the same map as scikit-learn's, up to sign
+    X = np.random.default_rng(0).normal(size=(80, 4))
+    f = mf.classical_mds(np.linalg.norm(X[:, None] - X[None], axis=2), 2)
+    assert np.abs(np.abs(f["Y"]) - np.abs(ClassicalMDS(2).fit_transform(X))).max() < 1e-8
+
+
+def test_manifold_mds_place():
+    p = np.arange(5.0)
+    f = mf.classical_mds(np.abs(p[:, None] - p[None]), 1)
+    assert f["values"][0] == approx(10) and np.abs(f["Y"].ravel()) == approx([2, 1, 0, 1, 2], abs=1e-12)
+    y = mf.mds_place(f, [[5, 4, 3, 2, 1]]).ravel()[0]
+    assert abs(y) == approx(3) and np.sign(y) == np.sign(f["Y"][4, 0])
+    assert mf.mds_place(f, np.abs(p[:, None] - p[None])) == approx(f["Y"])          # a fitted patient lands on itself
+
+
+def test_manifold_isomap():
+    f = mf.isomap(_L5, 2, 1)
+    assert f["values"][0] == approx(10) and np.abs(f["Y"].ravel()) == approx([2, 1, 0, 1, 2], abs=1e-12)
+    with pytest.raises(ValueError):
+        mf.isomap([[0], [1], [10], [11]], 1)
+    from sklearn.datasets import make_swiss_roll                         # the same map as scikit-learn's Isomap
+    from sklearn.manifold import Isomap
+    X = make_swiss_roll(300, noise=0.2, random_state=0)[0]
+    sk = Isomap(n_neighbors=8, n_components=2, path_method="D", eigen_solver="dense").fit(X)
+    assert np.abs(np.abs(mf.isomap(X, 8)["Y"]) - np.abs(sk.embedding_)).max() < 1e-8
+
+
+def test_manifold_isomap_place():
+    f = mf.isomap(_L5, 2, 1)
+    y = mf.isomap_place(_L5, f, [[3, 0]], 1).ravel()[0]
+    assert abs(y) == approx(3) and np.sign(y) == np.sign(f["Y"][4, 0])
+    from sklearn.datasets import make_swiss_roll
+    from sklearn.manifold import Isomap
+    X = make_swiss_roll(300, noise=0.2, random_state=0)[0]
+    sk = Isomap(n_neighbors=8, n_components=2, path_method="D", eigen_solver="dense").fit(X)
+    new = X[:20] + 0.05
+    assert np.abs(np.abs(mf.isomap_place(X, mf.isomap(X, 8), new, 8)) - np.abs(sk.transform(new))).max() < 1e-8
+
+
+def test_manifold_lle_weights():
+    assert mf.lle_weights([[0], [3]], [[1]], 2, reg=1e-12)[1][0] == approx([2 / 3, 1 / 3])
+    for reg in (1e-6, 0.3, 100):
+        assert mf.lle_weights([[-1], [1]], [[0]], 2, reg=reg)[1][0] == approx([0.5, 0.5])
+    X = np.random.default_rng(0).normal(size=(40, 3))                     # rows sum to 1; reg → ∞ gives 1/k
+    idx, w = mf.lle_weights(X, X, 6, reg=1e-3, loo=True)
+    assert w.sum(1) == approx(np.ones(40)) and np.all(idx != np.arange(40)[:, None])
+    assert mf.lle_weights(X, X, 6, reg=1e9, loo=True)[1] == approx(np.full((40, 6), 1 / 6), abs=1e-6)
+
+
+def test_manifold_lle():
+    f = mf.lle(np.arange(5.0), 2, 1, reg=1e-9)
+    assert f["W"][0, 1:3] == approx([2, -1], abs=1e-6) and f["W"][2, [1, 3]] == approx([0.5, 0.5], abs=1e-6)
+    assert f["values"][0] == approx(0, abs=1e-9) and _absr(f["Y"], np.arange(5.0))[0] == approx(1)
+    from sklearn.datasets import make_swiss_roll                         # the same map as scikit-learn's LLE
+    from sklearn.manifold import LocallyLinearEmbedding
+    X = make_swiss_roll(300, noise=0.2, random_state=0)[0]
+    sk = LocallyLinearEmbedding(n_neighbors=10, n_components=2, reg=1e-3, eigen_solver="dense").fit(X)
+    assert np.abs(np.abs(mf.lle(X, 10)["Y"]) - np.abs(sk.embedding_)).max() < 1e-6
+
+
+def test_manifold_lle_place():
+    assert mf.lle_place([0, 3], [[0], [10]], [1], 2, reg=1e-12).ravel() == approx([10 / 3])
+    from sklearn.datasets import make_swiss_roll
+    from sklearn.manifold import LocallyLinearEmbedding
+    X = make_swiss_roll(300, noise=0.2, random_state=0)[0]
+    sk = LocallyLinearEmbedding(n_neighbors=10, n_components=2, reg=1e-3, eigen_solver="dense").fit(X)
+    new = X[:20] + 0.05
+    assert np.abs(np.abs(mf.lle_place(X, mf.lle(X, 10)["Y"], new, 10)) - np.abs(sk.transform(new))).max() < 1e-6
+
+
+def test_manifold_laplacian_eigenmaps():
+    e = mf.laplacian_eigenmaps([0, 1, 3, 6], 1, None, 1)
+    assert e["values"] == approx([0.5]) and e["degree"] == approx([1, 2, 2, 1])
+    assert (e["Y"].ravel() / e["Y"][0, 0]) == approx([1, 0.5, -0.5, -1])
+    from sklearn.datasets import make_swiss_roll                         # scikit-learn's spectral_embedding on the same W
+    from sklearn.manifold import spectral_embedding
+    X = make_swiss_roll(300, noise=0.2, random_state=0)[0]
+    e = mf.laplacian_eigenmaps(X, 10, 1.5)
+    sk = spectral_embedding(e["W"], n_components=2, eigen_solver="lobpcg", random_state=0, drop_first=True)
+    assert _absr(e["Y"], sk) == approx([1, 1], abs=1e-6)
+
+
+def test_manifold_eigenmaps_place():
+    e = mf.laplacian_eigenmaps([0, 1, 3, 6], 1, None, 1)
+    assert mf.eigenmaps_place([0, 1, 3, 6], e, [-1]).ravel() == approx(e["Y"][0] / 0.5)
+    X = np.random.default_rng(3).normal(size=(200, 3)); X[100:] += 8     # two far groups: a new member lands with its own
+    e = mf.laplacian_eigenmaps(X, 8, 2.0)
+    Y = mf.eigenmaps_place(X, e, X[[0, 150]] + 0.01)
+    c0, c1 = e["Y"][:100].mean(0), e["Y"][100:].mean(0)
+    assert np.linalg.norm(Y[0] - c0) < np.linalg.norm(Y[0] - c1) and np.linalg.norm(Y[1] - c1) < np.linalg.norm(Y[1] - c0)
+
+
+def test_manifold_shepard():
+    s = mf.shepard(_tab([1, 2, 3]), _tab([2, 4, 6]))
+    assert s["stress"] == approx(0, abs=1e-9) and s["scale"] == approx(0.5) and s["rank"] == approx(1)
+    s = mf.shepard(_tab([1, 2, 3]), _tab([1, 3, 2]))
+    assert s["stress"] == approx(math.sqrt(1 - 169 / 196)) == approx(0.371154, abs=1e-6)
+    assert s["scale"] == approx(13 / 14) and s["rank"] == approx(0.5)
+
+
+def test_manifold_alignment_matrix():
+    A = mf.alignment_matrix([np.array([0, 1, 2, 10.]), np.array([0, 1, 10, 2.])], 1)
+    assert A == approx(np.array([[1, 0.5], [0.5, 1]]))
+    X = np.random.default_rng(0).normal(size=(60, 3))
+    B = mf.alignment_matrix([X, X * 3 + 1, X[:, ::-1]], 5)
+    assert B == approx(np.ones((3, 3)))                                    # rescaled, shifted, reordered columns: same neighbours
+    assert mf.alignment_matrix([X, X[:, :2]], 5)[0, 1] == approx(mf.neighbour_preservation(X, X[:, :2], 5).mean())

@@ -4925,3 +4925,151 @@ def test_manifold_spread_gain():
     assert mf.spread_gain(S, [[0, 1], [1, 0]]) == approx(1)
     C = np.array([[2.0, 0.5, 0], [0.5, 1, 0], [0, 0, 3]])                     # E over Gaussian R is 1 for any S
     assert np.mean([mf.spread_gain(C, mf.rp_matrix(3, 2, seed=s)) for s in range(4000)]) == approx(1, abs=0.03)
+
+
+# ── autoencoders (08.04.01) ─────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import autoencoders as aen  # noqa: E402
+
+
+def _hand_ae(kind="ae"):
+    """The hand-derived linear model of the docstrings: mean 0, scale 1, encoder [[1], [0]], decoder [[1, 0]]."""
+    m = aen.ae_init([[0.0, 0.0], [2.0, 2.0]], 1, kind=kind)
+    m["mean"], m["scale"] = np.zeros(2), 1.0
+    m["enc"] = [[np.array([[1.0], [0.0]]), np.zeros(1)]]
+    m["dec"] = [[np.array([[1.0, 0.0]]), np.zeros(2)]]
+    return m
+
+
+def _numeric_grad(f, params, h=1e-6):
+    out = []
+    for p in params:
+        g = np.zeros_like(p)
+        for idx in np.ndindex(p.shape):
+            old = p[idx]
+            p[idx] = old + h
+            up = f()
+            p[idx] = old - h
+            g[idx] = (up - f()) / (2 * h)
+            p[idx] = old
+        out.append(g)
+    return out
+
+
+def test_autoencoders_adam_step():
+    theta, state = [np.array([1.0])], {}
+    aen.adam_step(theta, [np.array([2.0])], state, lr=0.1)
+    assert theta[0][0] == approx(0.9, abs=1e-8) and state["t"] == 1
+    aen.adam_step(theta, [np.array([2.0])], state, lr=0.1)
+    assert theta[0][0] == approx(0.8, abs=1e-8)
+    w = [np.array([1.0, 1.0])]                                     # the first step is lr·sign(g), whatever |g|
+    aen.adam_step(w, [np.array([1e-3, -50.0])], {}, lr=0.01)
+    assert w[0] == approx([0.99, 1.01], abs=1e-6)
+
+
+def test_autoencoders_ae_init():
+    m = aen.ae_init([[0, 0], [2, 2]], 1)
+    assert m["mean"].tolist() == [1, 1] and m["scale"] == approx(1)
+    assert m["enc"][0][0].shape == (2, 1) and m["dec"][0][0].shape == (1, 2)
+    assert not m["enc"][0][1].any() and not m["dec"][0][1].any()
+    assert aen.ae_init([[0, 0], [2, 2]], 1, kind="vae")["enc"][0][0].shape == (2, 2)
+    deep = aen.ae_init(np.zeros((3, 5)) + np.arange(5), 2, hidden=4)
+    assert [W.shape for W, _ in deep["enc"] + deep["dec"]] == [(5, 4), (4, 2), (2, 4), (4, 5)]
+
+
+def test_autoencoders_ae_loss_grad():
+    out = aen.ae_loss_grad(_hand_ae(), [[1.0, 2.0]])
+    assert out["loss"] == approx(2) and out["z"].ravel().tolist() == [1] and out["rebuild"].tolist() == [[1, 0]]
+    dWe, dbe, dWd, dbd = out["grads"]
+    assert dWd.tolist() == [[0, -2]] and dbd.tolist() == [0, -2] and not dWe.any() and not dbe.any()
+    rng = np.random.default_rng(0)                                 # back-propagation equals finite differences
+    X = rng.normal(size=(7, 5))
+    m = aen.ae_init(X, 2, hidden=4, seed=1)
+    for layer in m["enc"] + m["dec"]:
+        layer[1][:] = rng.normal(size=layer[1].shape) * 0.1
+    P = [a for layer in m["enc"] + m["dec"] for a in layer]
+    num = _numeric_grad(lambda: aen.ae_loss_grad(m, X, weight_decay=0.01)["loss"], P)
+    for g, n in zip(aen.ae_loss_grad(m, X, weight_decay=0.01)["grads"], num):
+        assert g == approx(n, abs=1e-7)
+
+
+def test_autoencoders_ae_fit():
+    X = np.array([[1, 1], [-1, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]], float)
+    f = aen.ae_fit(X, 1, n_epochs=2000, lr=0.01, batch_size=6)
+    assert f["history"]["train"][-1] == approx(1 / 3, abs=1e-6)
+    d = f["dec"][0][0][0] / np.linalg.norm(f["dec"][0][0][0])
+    assert abs(d @ np.array([1, 1]) / np.sqrt(2)) == approx(1, abs=1e-6)
+    from sklearn.decomposition import PCA                          # on random data: PCA's rebuild error and subspace
+    from shared.methods import decomposition as dc
+    Z = np.random.default_rng(3).normal(size=(300, 6)) @ np.diag([3, 2, 1.5, 0.5, 0.3, 0.1])
+    g = aen.ae_fit(Z, 2, n_epochs=400, lr=0.01, batch_size=50)
+    p = PCA(2).fit(Z)
+    assert g["history"]["train"][-1] == approx(np.mean((p.inverse_transform(p.transform(Z)) - Z) ** 2), rel=1e-3)
+    assert dc.subspace_overlap(g["dec"][0][0], p.components_) == approx(1, abs=1e-4)
+    h = aen.ae_fit(Z[:200], 2, hidden=8, n_epochs=30, X_val=Z[200:], keep_best=True)
+    assert h["history"]["val"][h["history"]["best_epoch"]] == min(h["history"]["val"])
+    assert np.mean((aen.ae_decode(h, aen.ae_encode(h, Z[200:])) - Z[200:]) ** 2) == approx(min(h["history"]["val"]))
+
+
+def test_autoencoders_ae_encode():
+    m = _hand_ae()
+    assert aen.ae_encode(m, [[1, 2], [3, -5]]).ravel().tolist() == [1, 3]
+
+
+def test_autoencoders_ae_decode():
+    m = _hand_ae()
+    assert aen.ae_decode(m, [[1], [-2]]).tolist() == [[1, 0], [-2, 0]]
+
+
+def test_autoencoders_kl_normal():
+    assert aen.kl_normal([0, 1, 0], [0, 0, math.log(4)]) == approx([0, 0.5, 0.806853], abs=1e-6)
+    rng = np.random.default_rng(0)                                 # Monte Carlo: E_q[log q − log p]
+    z = 0.7 + 0.5 * rng.standard_normal(400000)
+    mc = np.mean(-0.5 * ((z - 0.7) / 0.5) ** 2 - math.log(0.5) + 0.5 * z ** 2)
+    assert aen.kl_normal(0.7, math.log(0.25)) == approx(mc, abs=5e-3)
+
+
+def test_autoencoders_vae_loss_grad():
+    m = aen.ae_init([[0.0], [2.0]], 1, kind="vae")
+    m["mean"], m["scale"] = np.zeros(1), 1.0
+    m["enc"], m["dec"] = [[np.array([[1.0, 0.0]]), np.zeros(2)]], [[np.array([[1.0]]), np.zeros(1)]]
+    out = aen.vae_loss_grad(m, [[1.0]], [[1.0]], sigma=1.0)
+    assert out["z"].item() == 2 and out["kl"].item() == approx(0.5)
+    assert out["rebuild"].item() == approx(0.5 + 0.5 * math.log(2 * math.pi)) and out["loss"] == approx(1.918939, abs=1e-6)
+    rng = np.random.default_rng(0)                                 # fixed σ and calibrated σ both match finite differences
+    X, eps = rng.normal(size=(7, 5)), rng.normal(size=(7, 2))
+    v = aen.ae_init(X, 2, hidden=4, kind="vae", seed=2)
+    P = [a for layer in v["enc"] + v["dec"] for a in layer]
+    for sig in (0.7, None):
+        num = _numeric_grad(lambda: aen.vae_loss_grad(v, X, eps, 1.3, sig)["loss"], P)
+        for g, n in zip(aen.vae_loss_grad(v, X, eps, 1.3, sig)["grads"], num):
+            assert g == approx(n, abs=1e-6)
+
+
+def test_autoencoders_vae_fit():
+    rng = np.random.default_rng(0)
+    t = rng.normal(size=500)
+    X = np.c_[t, t] + 0.01 * rng.normal(size=(500, 2))
+    f = aen.vae_fit(X, 2, n_epochs=300, lr=0.01, batch_size=50)
+    kl = np.sort(f["kl_dims"])
+    assert kl[1] > 1 and kl[0] < 0.01                              # one code number carries the patients, one collapses
+    assert f["history"]["train"][-1] < 0.01 * X.var(0).mean() and f["sigma"] > 0
+
+
+def test_autoencoders_vae_posterior():
+    m = aen.ae_init([[0.0], [2.0]], 1, kind="vae")
+    m["mean"], m["scale"] = np.zeros(1), 1.0
+    m["enc"] = [[np.array([[1.0, 0.0]]), np.zeros(2)]]
+    mu, lv = aen.vae_posterior(m, [[1.0], [-3.0]])
+    assert mu.ravel().tolist() == [1, -3] and lv.ravel().tolist() == [0, 0]
+
+
+def test_autoencoders_traverse():
+    assert aen.traverse(_hand_ae(), 0, [-1, 0, 2]).tolist() == [[-1, 0], [0, 0], [2, 0]]
+    m = aen.ae_init(np.random.default_rng(0).normal(size=(5, 3)), 2, hidden=3)
+    T = aen.traverse(m, 1, [0.5], base=[0.2, 9.0])
+    assert T == approx(aen.ae_decode(m, [[0.2, 0.5]]))
+
+
+def test_autoencoders_signal_kept():
+    assert aen.signal_kept([[1, 0], [2, 2]], [[0, 0], [0, 0]], [[0.5, 3], [2, 2]], [[0, 0], [0, 0]]) == approx([0.5, 1])
+    assert np.isnan(aen.signal_kept([[1, 1]], [[1, 1]], [[0, 0]], [[0, 0]])[0])

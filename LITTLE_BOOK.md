@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 81 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 82 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -866,3 +866,17 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Experiment 2, later patients: of {len(rk):,} random matrices ({len(KS)} k × {len(DRAWS) * N_MAT}), {bk} kept more neighbours than PCA in its draw and {bo} more own-segment patients*
 
 <sub>P4 · predict · `08_dimensionality_reduction/03_manifold/04_random_projections.ipynb`</sub>
+
+### Autoencoders & VAEs for Reduction
+
+Picture a handover by radio. One nurse looks at a picture and may read out only a few numbers; a colleague who cannot see it redraws it from those numbers. The first nurse is the *encoder*, the numbers are the *code*, the colleague is the *decoder*, and the limit on how many numbers is the *bottleneck*. They practise on past patients. After each try, every dot (*pixel*) of the redrawn picture is compared with the real one; the gaps are squared and averaged, and that average is the *rebuild error*. Each then changes their habits a little to shrink it. The pair is an *autoencoder*. Nobody tells them which pictures hold a lesion.
+
+If both may only add up weighted numbers, the autoencoder is *linear*. With enough practice it ends up redrawing as PCA does, though its own numbers need not be PCA's: the same information can be shared out among them in many ways. If both may also *bend*, so that a number's effect changes with its size, they may redraw better from the same count of numbers, but they can also learn the practice pictures by heart. So some past patients are kept aside, and the version that redraws those best is the one used.
+
+In a *variational autoencoder* (VAE) the first nurse reads out each number as a smudge, "about this, give or take that": a *cloud* with a centre and a width. Every cloud pays a *price* for differing from one standard cloud, centred on 0 with width 1, and a number that does not earn its price goes unused. That keeps all patients' codes around the same place, so we can hold every number but one still, slide that one, and watch the redrawn picture change. This is a *traversal*. It shows what the decoder does with a number, not what causes anything in a patient.
+
+To see whether a code still shows a lesion, we fit a *rule* on past patients whose answer is known. A *straight* rule adds up weighted code numbers into a lesion score; a *curved* rule also weighs their squares and products.
+
+> 📈 *Rebuild error at 8 numbers: {a8.later:.2f}, PCA {p8.later:.2f}*
+
+<sub>P1 · predict · `08_dimensionality_reduction/04_neural/01_autoencoders_vaes_for_reduction.ipynb`</sub>

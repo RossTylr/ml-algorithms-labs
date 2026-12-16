@@ -9,6 +9,10 @@ and its rule for placing new patients from their distances alone, Isomap (MDS on
 embedding (reconstruction weights, the embedding, and placement), Laplacian eigenmaps with binary or heat-kernel
 weights and their Nyström placement; a Shepard read-out (stress after the best single scale, and rank agreement)
 and the mutual-nearest-neighbour alignment between several maps of the same patients (Huh et al. 2024).
+Added for 08.03.04 (random projections): a Gaussian or sparse random projection matrix and its use, the
+Johnson–Lindenstrauss bound on how many random dimensions n patients need, the exact law of a pair's squared-distance
+ratio under a Gaussian projection and the share of pairs it keeps within 1 ± ε, every pair's squared-distance ratio
+after any map, the overlap of two neighbour lists, and the factor by which a map multiplies a covariance's spread.
 
 Distances are Euclidean on whatever columns are passed (here, a patch's 256 brightness values): nothing here rescales.
 t-SNE holds n × n tables, O(n²) memory (8·n² bytes, 8 MB at 1,000 patients) and O(n²) time per iteration (exact, no
@@ -22,14 +26,17 @@ from scipy.linalg import eigh
 from scipy.optimize import curve_fit
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components, shortest_path
-from scipy.stats import rankdata
+from scipy.spatial.distance import pdist
+from scipy.stats import chi2, rankdata
 
 from . import spectral as _sp
 
 __all__ = ["perplexity_search", "tsne_affinities", "tsne_kl", "tsne_gradient", "tsne", "tsne_place",
            "umap_widths", "umap_graph", "umap_ab", "umap", "umap_place", "neighbour_preservation", "group_spread",
            "geodesic_distances", "classical_mds", "mds_place", "isomap", "isomap_place", "lle_weights", "lle",
-           "lle_place", "laplacian_eigenmaps", "eigenmaps_place", "shepard", "alignment_matrix"]
+           "lle_place", "laplacian_eigenmaps", "eigenmaps_place", "shepard", "alignment_matrix",
+           "rp_matrix", "rp_transform", "jl_min_dim", "rp_ratio_law", "rp_within", "squared_distance_ratios",
+           "neighbour_overlap", "spread_gain"]
 
 SEED = 42
 EPS = np.finfo(float).eps
@@ -841,3 +848,161 @@ def alignment_matrix(Zs, k: int = 10) -> np.ndarray:
         for b in range(a + 1, m):
             A[a, b] = A[b, a] = (idx[a][:, :, None] == idx[b][:, None, :]).any(2).sum(1).mean() / k
     return A
+
+
+# ── random projections (08.03.04) ───────────────────────────────────────────────────────────────────────────────────
+def rp_matrix(p: int, k: int, kind: str = "gaussian", s: float = 3.0, seed: int = SEED) -> np.ndarray:
+    """A random projection matrix, k × p, scaled so that on average it keeps every squared distance: E‖Rx‖² = ‖x‖².
+
+    🗣️ Plain: to squeeze a record of p measurements into k numbers, make each new number a random mix of the old ones:
+    add some measurements and take away others, each with a random weight, the same weights for every patient. Nothing
+    about the patients is used to choose the weights. Averaged over many such mixes, the distance between two patients
+    comes out as it was; any one mix stretches some distances and shrinks others.
+    💻 Developer: kind="gaussian": RandomState(seed).normal(0, 1/√k, (k, p)), entry for entry scikit-learn's
+    GaussianRandomProjection(k, random_state=seed).components_. kind="sparse" (Achlioptas 2003; Li, Hastie and Church
+    2006 for large s): each entry √(s/k)·(+1 with probability 1/(2s), 0 with 1 − 1/s, −1 with 1/(2s)), from one
+    RandomState(seed).uniform draw; s = 3 leaves two thirds of the entries 0, s = √p is "very sparse". O(k·p) time and
+    memory; no patient data needed.
+    🔬 Technical: entries i.i.d. with mean 0 and variance 1/k, so E RᵀR = I_p and E‖Rx‖² = ‖x‖² for every x. Gaussian:
+    k‖Rx‖²/‖x‖² ~ χ²_k exactly for every x ≠ 0 (rotation invariance), so Var(‖Rx‖²/‖x‖²) = 2/k. Sparse, with fourth
+    moment s per scaled entry and q = Σxᵢ⁴/‖x‖⁴: Var = (2 + (s − 3)q)/k, so s = 3 matches the Gaussian's 2/k and s > 3
+    adds variance for x concentrated on a few coordinates.
+
+    Hand-derived: kind="sparse", s = 3, k = 2: every entry is 0 or ±√(3/2) = ±1.224745. kind="gaussian", p = 4, k = 1,
+    seed = 0: RandomState(0).normal(0, 1, 4) = [1.764052, 0.400157, 0.978738, 2.240893].
+    """
+    rng = np.random.RandomState(seed)
+    if kind == "gaussian":
+        return rng.normal(0.0, 1.0 / np.sqrt(k), (k, p))
+    if kind == "sparse":
+        u = rng.uniform(size=(k, p))
+        return np.sqrt(s / k) * ((u < 1 / (2 * s)).astype(float) - (u > 1 - 1 / (2 * s)).astype(float))
+    raise ValueError(f"kind must be 'gaussian' or 'sparse', not {kind!r}")
+
+
+def rp_transform(X, R) -> np.ndarray:
+    """Each patient's k new numbers under a projection matrix R (k × p): Z = X Rᵀ.
+
+    🗣️ Plain: apply the same mix to every patient's record; each patient now has k numbers in place of p.
+    💻 Developer: np.asarray(X) @ R.T; O(n·p·k) time, O(n·k) memory. R from rp_matrix, or any k × p matrix. No
+    centring: a linear map treats the difference between two patients the same wherever the origin sits.
+    🔬 Technical: z = Rx is linear, so zᵢ − zⱼ = R(xᵢ − xⱼ): any statement about R applied to one vector holds for
+    the difference between a pair of patients.
+
+    Hand-derived: X = [[1, 2, 3]], R = [[1, 0, −1], [0, 1, 0]] → [[−2, 2]].
+    """
+    X = np.asarray(X, float)
+    return (X[:, None] if X.ndim == 1 else X) @ np.atleast_2d(np.asarray(R, float)).T
+
+
+def jl_min_dim(n, eps):
+    """The Johnson–Lindenstrauss bound: k = ⌈4 ln n / (ε²/2 − ε³/3)⌉ random dimensions are enough for every pair of n
+    patients to keep its squared distance within a factor 1 ± ε.
+
+    🗣️ Plain: how many numbers per patient a random mix needs before it is safe to promise that no pair among n
+    patients has its squared distance stretched or shrunk by more than a share ε. The answer grows with the number of
+    patients (slowly, with its logarithm), grows steeply as ε shrinks, and does not depend on how many measurements
+    the record holds.
+    💻 Developer: np.ceil(4·log(n) / (ε²/2 − ε³/3)) as int, vectorised over n and ε; ε in (0, 1). scikit-learn's
+    johnson_lindenstrauss_min_dim truncates instead of rounding up, so it is one lower whenever the bound is not whole.
+    🔬 Technical: Dasgupta and Gupta (2003): for k ≥ 4(ε²/2 − ε³/3)⁻¹ ln n and R with i.i.d. N(0, 1/k) entries, each
+    pair breaks (1 − ε)‖u − v‖² ≤ ‖Ru − Rv‖² ≤ (1 + ε)‖u − v‖² with probability at most 2/n², so all n(n − 1)/2
+    pairs hold together with probability at least 1/n. The bound is sufficient, not necessary. ε²/2 − ε³/3 rises to
+    1/6 at ε = 1, so below k = 24 ln n the bound promises no ε under 1.
+
+    Hand-derived: n = 4, ε = 0.5: 4 ln 4 / (1/8 − 1/24) = 48 ln 4 = 66.54 → 67; n = 1000, ε = 0.5: 48 ln 1000 = 331.57 →
+    332.
+    """
+    n, eps = np.asarray(n, float), np.asarray(eps, float)
+    if np.any(eps <= 0) or np.any(eps >= 1) or np.any(n < 1):
+        raise ValueError("jl_min_dim needs 0 < eps < 1 and n ≥ 1")
+    k = np.ceil(4 * np.log(n) / (eps ** 2 / 2 - eps ** 3 / 3)).astype(np.int64)
+    return int(k) if k.ndim == 0 else k
+
+
+def rp_ratio_law(k: int):
+    """The exact law of a pair's squared-distance ratio under a Gaussian random projection to k dimensions:
+    ‖Ru − Rv‖² / ‖u − v‖² ~ χ²_k / k, the same for every pair → a frozen scipy distribution.
+
+    🗣️ Plain: under a Gaussian random mix, how much a pair's squared distance is stretched or shrunk is pure chance,
+    and the odds are the same for every pair of patients, whoever they are: they depend on k alone. This gives those
+    odds: the chance of any stretch, its middle value and its spread.
+    💻 Developer: scipy.stats.chi2(k, scale=1/k): .cdf, .ppf, .pdf; .mean() = 1, .var() = 2/k. O(1).
+    🔬 Technical: for fixed x ≠ 0 and R with i.i.d. N(0, 1/k) entries, Rx ~ N(0, (‖x‖²/k)·I_k), so k‖Rx‖²/‖x‖² ~ χ²_k.
+    This is each pair's law over draws of R; under one R the ratios of different pairs are dependent, so a share of
+    pairs from one R scatters around its expectation.
+
+    Hand-derived: k = 1: P(ratio ≤ 4) = P(|Z| ≤ 2) = 0.954500; k = 2: median 2 ln 2 / 2 = ln 2 = 0.693147.
+    """
+    return chi2(k, scale=1.0 / k)
+
+
+def rp_within(k, eps):
+    """The share of pairs a Gaussian random projection to k dimensions is expected to keep within 1 ± ε of their
+    squared distance: P(1 − ε ≤ χ²_k/k ≤ 1 + ε).
+
+    🗣️ Plain: before drawing any mix, the share of patient pairs whose squared distance will come out no more than a
+    share ε away from the truth, on average over mixes. It depends on k and ε only, not on the patients.
+    💻 Developer: F(k(1 + ε)) − F(k(1 − ε)) with F the χ²_k distribution function; vectorised over k and ε; O(1).
+    🔬 Technical: by linearity of expectation this is the expected share over any fixed set of pairs, however their
+    ratios depend on one another. The Chernoff bound behind Dasgupta and Gupta (2003) gives
+    ≥ 1 − 2·exp(−k(ε²/2 − ε³/3)/2).
+
+    Hand-derived: k = 1, ε = 1: P(χ²₁ ≤ 2) = P(|Z| ≤ √2) = erf(1) = 0.842701.
+    """
+    k, eps = np.asarray(k, float), np.asarray(eps, float)
+    out = chi2.cdf(k * (1 + eps), k) - chi2.cdf(np.maximum(k * (1 - eps), 0.0), k)
+    return float(out) if np.ndim(out) == 0 else out
+
+
+def squared_distance_ratios(X, Z) -> np.ndarray:
+    """Every pair's squared distance after a map divided by before: ‖zᵢ − zⱼ‖² / ‖xᵢ − xⱼ‖² for i < j.
+
+    🗣️ Plain: for each pair of patients, how far apart they are after the squeeze compared with before, on the squared
+    scale: 1 kept exactly, 0.5 halved, 2 doubled.
+    💻 Developer: pdist(Z, 'sqeuclidean') / pdist(X, 'sqeuclidean') in pdist's order (0, 1), (0, 2), …, (n − 2, n − 1);
+    a pair at distance 0 in X gives nan. O(n²·(p + k)) time, O(n²) memory (n(n − 1)/2 values: 499,500 at n = 1,000).
+    🔬 Technical: ρᵢⱼ = ‖f(xᵢ) − f(xⱼ)‖² / ‖xᵢ − xⱼ‖²; f is an ε-embedding of the set exactly when every ρᵢⱼ lies in
+    [1 − ε, 1 + ε]. An orthogonal projection onto any k axes (PCA's included) gives ρᵢⱼ ≤ 1 for every pair.
+
+    Hand-derived: X = [[0, 0], [3, 4], [6, 8]], Z = [[0], [3], [6]]: squared distances 25, 100, 25 become 9, 36, 9;
+    every ratio 0.36.
+    """
+    X, Z = (np.asarray(A, float) for A in (X, Z))
+    X, Z = (A[:, None] if A.ndim == 1 else A for A in (X, Z))
+    a, b = pdist(X, "sqeuclidean"), pdist(Z, "sqeuclidean")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(a > 0, b / np.where(a > 0, a, 1.0), np.nan)
+
+
+def neighbour_overlap(idx_a, idx_b) -> np.ndarray:
+    """Per patient, the share of the neighbours on list a that also appear on list b (lists of equal length m).
+
+    🗣️ Plain: two lookups each named the m past patients most like this new patient; the score is how many names are
+    on both lists, as a share of m. 1: the same patients, in whatever order; 0: none in common.
+    💻 Developer: (idx_a[:, :, None] == idx_b[:, None, :]).any(2).mean(1); O(n·m²) time. Rows are query patients,
+    entries reference indices with no repeats within a row (as classification.knn_neighbours returns them).
+    🔬 Technical: |N_a(x) ∩ N_b(x)| / m, the recall at m of lookup b against lookup a; between a query set and a
+    reference set it is the neighbourhood preservation of Lee and Verleysen (2009).
+
+    Hand-derived: a = [[1, 2], [3, 4]], b = [[2, 5], [6, 7]] → [0.5, 0].
+    """
+    a, b = np.atleast_2d(np.asarray(idx_a)), np.atleast_2d(np.asarray(idx_b))
+    return (a[:, :, None] == b[:, None, :]).any(2).mean(1)
+
+
+def spread_gain(S, R) -> float:
+    """The factor by which a linear map multiplies the total spread of a covariance: tr(R S Rᵀ) / tr(S).
+
+    🗣️ Plain: the patients' spread (or the spread between groups' averages) is stretched or shrunk by a squeeze; this
+    is by how much, as a multiple: 1 kept, 0.5 halved. Comparing the multiple for the spread between groups with the
+    one for the spread inside them says whether the squeeze pushed the groups apart or together.
+    💻 Developer: np.trace(R @ S @ R.T) / np.trace(S); O(k·p²). R is k × p, any matrix.
+    🔬 Technical: tr(RSRᵀ)/tr(S) = E‖R(x − x̄)‖² / E‖x − x̄‖² for x with covariance S; for R with i.i.d. entries of
+    variance 1/k its expectation over R is 1 for every S. With S = B and S = W from decomposition.between_within,
+    gain(B)/gain(W) is the factor by which the map multiplies the groups' separation tr B / tr W.
+
+    Hand-derived: S = diag(3, 1): R = [[1, 0]] → 0.75; R = [[2, 0]] → 3; R = [[0, 1], [1, 0]] → 1.
+    """
+    S, R = np.asarray(S, float), np.atleast_2d(np.asarray(R, float))
+    return float(np.trace(R @ S @ R.T) / np.trace(S))

@@ -4863,3 +4863,65 @@ def test_manifold_alignment_matrix():
     B = mf.alignment_matrix([X, X * 3 + 1, X[:, ::-1]], 5)
     assert B == approx(np.ones((3, 3)))                                    # rescaled, shifted, reordered columns: same neighbours
     assert mf.alignment_matrix([X, X[:, :2]], 5)[0, 1] == approx(mf.neighbour_preservation(X, X[:, :2], 5).mean())
+
+
+def test_manifold_rp_matrix():
+    assert mf.rp_matrix(4, 1, seed=0).ravel() == approx([1.764052, 0.400157, 0.978738, 2.240893], abs=1e-6)
+    from sklearn.random_projection import GaussianRandomProjection          # entry for entry scikit-learn's matrix
+    X = np.random.default_rng(0).normal(size=(10, 15))
+    assert mf.rp_matrix(15, 5, seed=7) == approx(GaussianRandomProjection(5, random_state=7).fit(X).components_)
+    S = mf.rp_matrix(200, 2, "sparse", s=3, seed=1)
+    assert set(np.round(np.unique(S), 6)) <= {0.0, 1.224745, -1.224745}
+    assert np.mean(S == 0) == approx(2 / 3, abs=0.05)                     # two thirds zero at s = 3
+    G = np.mean([R.T @ R for R in (mf.rp_matrix(3, 4, seed=s) for s in range(4000))], 0)
+    assert G == approx(np.eye(3), abs=0.05)                                 # E RᵀR = I
+    with pytest.raises(ValueError):
+        mf.rp_matrix(3, 2, kind="dense")
+
+
+def test_manifold_rp_transform():
+    assert mf.rp_transform([[1, 2, 3]], [[1, 0, -1], [0, 1, 0]]).tolist() == [[-2, 2]]
+
+
+def test_manifold_jl_min_dim():
+    assert mf.jl_min_dim(4, 0.5) == 67 and mf.jl_min_dim(1000, 0.5) == 332
+    assert 48 * math.log(4) == approx(66.54, abs=0.01) and 48 * math.log(1000) == approx(331.57, abs=0.01)
+    from sklearn.random_projection import johnson_lindenstrauss_min_dim      # scikit-learn truncates: one lower here
+    assert johnson_lindenstrauss_min_dim(1000, eps=0.5) + 1 == mf.jl_min_dim(1000, 0.5)
+    assert mf.jl_min_dim([4, 1000], [0.5, 0.5]).tolist() == [67, 332]
+    with pytest.raises(ValueError):
+        mf.jl_min_dim(10, 1.0)
+
+
+def test_manifold_rp_ratio_law():
+    assert mf.rp_ratio_law(1).cdf(4) == approx(0.954500, abs=1e-6)
+    assert mf.rp_ratio_law(2).median() == approx(math.log(2)) == approx(0.693147, abs=1e-6)
+    assert mf.rp_ratio_law(5).mean() == approx(1) and mf.rp_ratio_law(5).var() == approx(2 / 5)
+    x = np.array([3.0, -1.0, 0.5, 2.0])                                     # one pair, 20,000 Gaussian matrices, k = 3
+    r = np.array([np.sum((mf.rp_matrix(4, 3, seed=s) @ x) ** 2) for s in range(20000)]) / (x @ x)
+    assert np.mean(r <= mf.rp_ratio_law(3).median()) == approx(0.5, abs=0.015) and r.var() == approx(2 / 3, rel=0.08)
+
+
+def test_manifold_rp_within():
+    assert mf.rp_within(1, 1) == approx(math.erf(1)) == approx(0.842701, abs=1e-6)
+    w = mf.rp_within([1, 15, 332], 0.5)
+    assert np.all(np.diff(w) > 0) and w[2] > 1 - 2 * math.exp(-332 * (1 / 12) / 2)   # Chernoff floor
+
+
+def test_manifold_squared_distance_ratios():
+    assert mf.squared_distance_ratios([[0, 0], [3, 4], [6, 8]], [[0], [3], [6]]) == approx([0.36, 0.36, 0.36])
+    r = mf.squared_distance_ratios([[0, 0], [0, 0], [1, 0]], [[0], [1], [2]])
+    assert np.isnan(r[0]) and r[1:] == approx([4, 1])
+
+
+def test_manifold_neighbour_overlap():
+    assert mf.neighbour_overlap([[1, 2], [3, 4]], [[2, 5], [6, 7]]).tolist() == [0.5, 0.0]
+    assert mf.neighbour_overlap([[1, 2, 3]], [[3, 1, 2]]).tolist() == [1.0]
+
+
+def test_manifold_spread_gain():
+    S = np.diag([3.0, 1.0])
+    assert mf.spread_gain(S, [[1, 0]]) == approx(0.75) and mf.spread_gain(S, [[2, 0]]) == approx(3)
+    assert mf.spread_gain(S, [[0, 1], [1, 0]]) == approx(1)
+    C = np.array([[2.0, 0.5, 0], [0.5, 1, 0], [0, 0, 3]])                     # E over Gaussian R is 1 for any S
+    assert np.mean([mf.spread_gain(C, mf.rp_matrix(3, 2, seed=s)) for s in range(4000)]) == approx(1, abs=0.03)

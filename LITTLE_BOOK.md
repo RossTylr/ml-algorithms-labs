@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 80 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 81 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -858,3 +858,11 @@ A new patient is placed on a finished map from their distances to the past patie
 > 📈 *Draw 42, {nm}: stress {sh[*
 
 <sub>P1 · predict · `08_dimensionality_reduction/03_manifold/03_isomap_lle_spectral_embedding_mds.ipynb`</sub>
+
+### Random Projections
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Experiment 2, later patients: of {len(rk):,} random matrices ({len(KS)} k × {len(DRAWS) * N_MAT}), {bk} kept more neighbours than PCA in its draw and {bo} more own-segment patients*
+
+<sub>P4 · predict · `08_dimensionality_reduction/03_manifold/04_random_projections.ipynb`</sub>

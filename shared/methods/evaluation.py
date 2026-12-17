@@ -11,7 +11,8 @@ __all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points",
            "regression_metrics", "lognormal_best_point", "silhouette_values", "adjusted_rand_index",
            "normalised_mutual_information", "ndcg", "ranked_average_precision", "mean_average_precision",
            "stratified_kfold_indices", "group_kfold_indices", "temporal_kfold_indices", "cv_select", "nested_cv",
-           "paired_cv_t", "five_by_two_t", "calibration_measures", "platt_fit", "platt_predict"]
+           "paired_cv_t", "five_by_two_t", "calibration_measures", "platt_fit", "platt_predict", "group_audit",
+           "fairness_gaps", "group_cutoffs", "equalised_odds_fit", "equalised_odds_flag"]
 
 
 def confusion(y_true, y_pred) -> tuple[int, int, int, int]:
@@ -815,3 +816,179 @@ def platt_predict(model: dict, score) -> np.ndarray:
     """
     from .classification import sigmoid
     return np.atleast_1d(sigmoid(model["a"] + model["b"] * np.asarray(score, float)))
+
+
+# ── fairness: the audit by group and the rules that equalise it (29.07.01) ─────────────────────────────────────────
+def group_audit(y_true, risk, flag, groups, n_bins: int = 10) -> dict:
+    """One row per group: how many have the condition, what share is flagged, how often the flags are right, and whether
+    the risks can be taken at their word.
+
+    🗣️ Plain: mark the model separately for each group of patients. Of everybody, what share was flagged? Of those with
+    the condition, what share was caught (sensitivity)? Of those without it, what share was left alone (specificity)? Of
+    those flagged, what share had it (positive predictive value)? And was the average risk given close to the share who
+    had it (calibration)?
+    💻 Developer: flag is 0/1, or a chance of being flagged between 0 and 1 (a rule that tosses a coin), and then every
+    count is an expected count. Returns {"group", "n", "with_condition", "flagged", "sensitivity", "specificity", "ppv",
+    "mean_risk", "ece"}, arrays in np.unique(groups) order; NaN where a denominator is 0. n_bins is for the ECE and must
+    not exceed the smallest group. O(n log n).
+    🔬 Technical: for Q ∈ [0, 1] the chance of a flag given the data, P̂(Ŷ = 1 | A = a) = mean Q; P̂(Ŷ = 1 | Y = 1, A = a) =
+    ΣYQ/ΣY; P̂(Ŷ = 0 | Y = 0, A = a) = 1 − Σ(1 − Y)Q/Σ(1 − Y); PPV = ΣYQ/ΣQ; all sums within a. Demographic parity asks the
+    first to be equal across a, equalised odds the second and third, calibration within groups E[Y | R, A] = R.
+
+    Hand-derived: group a: y = [0, 0, 0, 0, 1], risk = [0.04, 0.06, 0.1, 0.3, 0.5]; group b: y = [0, 1, 0, 1, 1], risk =
+    [0.1, 0.5, 0.6, 0.85, 0.95]; flagged at risk 0.2 or more: flagged 0.4 and 0.8, sensitivity 1 and 1, specificity 3/4
+    and 1/2, PPV 1/2 and 3/4, mean risk 0.2 and 0.6 against 0.2 and 0.6 with the condition.
+    """
+    y, r, q, g = np.asarray(y_true, float), np.asarray(risk, float), np.asarray(flag, float), np.asarray(groups)
+    div = lambda a, b: float(a / b) if b > 0 else float("nan")
+    rows = []
+    for a in np.unique(g):
+        Y, R, Q = y[g == a], r[g == a], q[g == a]
+        tp, fp = (Y * Q).sum(), ((1 - Y) * Q).sum()
+        rows.append({"group": a, "n": len(Y), "with_condition": Y.mean(), "flagged": Q.mean(), "sensitivity": div(tp, Y.sum()),
+                     "specificity": 1 - div(fp, (1 - Y).sum()), "ppv": div(tp, tp + fp), "mean_risk": R.mean(),
+                     "ece": calibration_bins(Y, R, n_bins)["ece"]})
+    return {k: np.array([row[k] for row in rows]) for k in rows[0]}
+
+
+def fairness_gaps(audit: dict) -> dict:
+    """The audit in four numbers: the widest difference between any two groups, for each meaning of "fair".
+
+    🗣️ Plain: from the table of groups, take the group flagged most and the group flagged least: the difference is the
+    gap in share flagged. Do the same for sensitivity and for specificity. For calibration, take the group whose average
+    risk was furthest from the share who had the condition. Nought everywhere would satisfy every definition at once.
+    💻 Developer: audit from group_audit; max − min over groups (NaN ignored) for flagged, sensitivity, specificity;
+    max |mean_risk − with_condition| for calibration. O(groups). With many small groups max − min is above 0 by chance
+    alone, and grows with the number of groups.
+    🔬 Technical: demographic parity difference max_a P(Ŷ = 1 | a) − min_a P(Ŷ = 1 | a); equalised odds holds iff the
+    sensitivity and specificity gaps are both 0; the calibration entry is calibration in the large per group, necessary
+    and not sufficient for E[Y | R, A] = R.
+
+    Hand-derived: group_audit's example: flagged 0.4, sensitivity 0, specificity 0.25, calibration 0.
+    """
+    spread = lambda k: float(np.nanmax(audit[k]) - np.nanmin(audit[k]))
+    return {"flagged": spread("flagged"), "sensitivity": spread("sensitivity"), "specificity": spread("specificity"),
+            "calibration": float(np.max(np.abs(audit["mean_risk"] - audit["with_condition"])))}
+
+
+def group_cutoffs(risk, groups, workload: float, among=None) -> dict:
+    """One cut-off per group, so that the same share of every group is flagged, at a fixed total number of tests.
+
+    🗣️ Plain: line up each group by risk and flag the same share from the top of every line (equal shares: demographic
+    parity). Or count only the patients known to have the condition in each line, and flag down to the risk that takes in
+    the same share of them (equal sensitivity). Either way the groups end up with different cut-offs, and the share is
+    set so that the total number of patients flagged is what the clinic can test.
+    💻 Developer: among = None for equal shares, y == 1 for equal sensitivity, y == 0 for equal specificity. Sort each
+    group; cut-off(s) = the round(s·m)-th highest risk among the m reference patients (inf when 0); bisect s until the
+    share of everybody at or above their own cut-off reaches workload. Returns {"cutoffs": {group: cut-off}, "share": s,
+    "flagged": share of everybody flagged}. Flag a new patient when risk ≥ cutoffs[group]. O(n log n).
+    🔬 Technical: cut-offs c_a = F_a⁻¹(1 − s), F_a the distribution of R given A = a (demographic parity) or given A = a,
+    Y = 1 (equal opportunity; Hardt et al. 2016); Σ_a P(A = a)P(R ≥ c_a | a) is non-decreasing in s, so bisection finds the
+    smallest s reaching the workload. With ties or few patients the shares are equal only to about 1/m.
+
+    Hand-derived: group_audit's ten patients, workload 0.6: three flagged in each group, cut-offs 0.1 (a) and 0.6 (b).
+    Among those with the condition, workload 0.6: at s = 1 the cut-offs are 0.5 and 0.5, which flag 1 + 4 = 5 of 10; no
+    s flags more, so share is 1 and flagged 0.5.
+    """
+    r, g = np.asarray(risk, float), np.asarray(groups)
+    keep = np.ones(len(r), bool) if among is None else np.asarray(among).astype(bool)
+    up = {a: np.sort(r[g == a]) for a in np.unique(g)}
+    ref = {a: np.sort(r[(g == a) & keep])[::-1] for a in up}
+
+    def cuts(s):
+        k = {a: int(round(s * len(v))) for a, v in ref.items()}
+        return {a: float(v[k[a] - 1]) if k[a] else math.inf for a, v in ref.items()}
+
+    def load(c):
+        return sum(len(v) - np.searchsorted(v, c[a], "left") for a, v in up.items()) / len(r)
+
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if load(cuts(mid)) < workload - 1e-12 else (lo, mid)
+    c = cuts(hi)
+    return {"cutoffs": c, "share": hi, "flagged": float(load(c))}
+
+
+def _roc_hull(y, r):
+    """Vertices (false-positive rate, sensitivity, cut-off) of the upper hull of one group's ROC curve; O(n log n)."""
+    o = np.argsort(-r, kind="stable")
+    y, r = y[o], r[o]
+    last = np.r_[np.flatnonzero(np.diff(r)), len(r) - 1]
+    t = np.r_[0.0, np.cumsum(y)[last] / y.sum()]
+    f = np.r_[0.0, np.cumsum(~y)[last] / (~y).sum()]
+    c, keep = np.r_[np.inf, r[last]], []
+    for i in range(len(f)):
+        while len(keep) > 1:
+            a, b = keep[-2], keep[-1]
+            if (f[b] - f[a]) * (t[i] - t[a]) < (t[b] - t[a]) * (f[i] - f[a]):
+                break                                            # b stands above the line a–i: it stays
+            keep.pop()
+        keep.append(i)
+    return f[keep], t[keep], c[keep]
+
+
+def equalised_odds_fit(y_true, risk, groups, workload: float) -> dict:
+    """The rule that gives every group the same sensitivity and the same specificity, at a fixed number of tests.
+
+    🗣️ Plain: a group in which the model tells ill from well less surely can reach only so high a sensitivity at a given
+    specificity. Equalised odds asks every group to have both the same, so the other groups must be brought down to the
+    worst one's level. The standard way is to ignore the risk for some of their patients and toss a weighted coin instead.
+    💻 Developer: per group, the upper hull of its ROC curve, t_a(f); for a false-positive rate f the sensitivity all
+    can share is t(f) = min_a t_a(f); bisect f until Σ_a [P(a, Y = 1)·t(f) + P(a, Y = 0)·f] = workload. Returns {"fpr": f,
+    "sensitivity": t, "specificity": 1 − f, "rule": {a: {"high", "low", "mix", "use_risk"}}}; apply with
+    equalised_odds_flag. Every group needs patients with and without the condition; a workload below P(Y = 1)·t(0) is
+    returned as f = 0, which flags slightly more than asked. O(n log n).
+    🔬 Technical: the achievable (FPR, TPR) pairs of a group's randomised cut-off rules at f are the segment from the
+    diagonal (f, f) to its ROC hull (f, t_a(f)) and below (Hardt, Price and Srebro 2016). (f, t) is reached by using the
+    hull rule with chance (t − f)/(t_a(f) − f) and otherwise flagging with chance f, whatever the risk. Within the derived
+    rules at this workload, t(f) is the largest common sensitivity, since both terms rise with f.
+
+    Hand-derived: group_audit's ten patients. Hull of a: (0, 0), (0, 1), (1, 1); of b: (0, 0), (0, 2/3), (1/2, 1), (1, 1).
+    Workload 0.7: 0.4·t + 0.6·f = 0.7 with t = min(1, 2/3 + 2f/3) → f = 1/2, t = 1. Workload 0.6: 0.4(2/3 + 2f/3) + 0.6f =
+    0.6 → f = 5/13, t = 12/13; a uses its risk for (12/13 − 5/13)/(1 − 5/13) = 7/8 of its patients.
+    """
+    y, r, g = np.asarray(y_true).astype(bool), np.asarray(risk, float), np.asarray(groups)
+    hull = {a: _roc_hull(y[g == a], r[g == a]) for a in np.unique(g)}
+
+    def own(a, f):  # the highest sensitivity at f: the top of a vertical stretch, not its foot
+        F, T, _ = hull[a]
+        return float(T[F <= f].max() if np.any(F == f) else np.interp(f, F, T))
+
+    common = lambda f: min(own(a, f) for a in hull)
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        f = (lo + hi) / 2
+        lo, hi = (f, hi) if y.mean() * common(f) + (~y).mean() * f < workload else (lo, f)
+    f, rule = hi, {}
+    t = common(f)
+    for a, (F, T, C) in hull.items():
+        j = int(np.clip(np.searchsorted(F, f, "right"), 1, len(F) - 1))
+        top = own(a, f)
+        rule[a] = {"high": float(C[j - 1]), "low": float(C[j]), "mix": float((f - F[j - 1]) / (F[j] - F[j - 1])) if F[j] > F[j - 1] else 1.0,
+                   "use_risk": float((t - f) / (top - f)) if top > f else 0.0}
+    return {"fpr": f, "sensitivity": t, "specificity": 1 - f, "rule": rule}
+
+
+def equalised_odds_flag(model: dict, risk, groups) -> np.ndarray:
+    """Each patient's chance of being flagged under an equalised-odds rule: 0 or 1 where the risk decides, in between where
+    a coin does.
+
+    🗣️ Plain: look up the patient's group. For most patients the risk decides, with a small toss-up near the cut-off.
+    For the rest a coin decides, whatever their risk.
+    💻 Developer: q = use_risk·[(1 − mix)·(risk ≥ high) + mix·(risk ≥ low)] + (1 − use_risk)·fpr, per group. Feed q to
+    group_audit for expected counts, or draw one uniform per patient and flag when it is below q. O(n).
+    🔬 Technical: a randomised predictor derived from (R, A): Ŷ ⊥ Y | R, A. On the patients it was fitted to, its
+    sensitivity and specificity are equal across groups exactly; on others, up to sampling error.
+
+    Hand-derived: workload 0.7 on group_audit's ten: group a (hull segment (0, 1)–(1, 1), from cut-off 0.5 to 0.04,
+    mix 1/2) gives chances 0.5, 0.5, 0.5, 0.5, 1, so FPR 0.5 and sensitivity 1; group b (from 0.85 to 0.5, mix 1):
+    0, 1, 1, 1, 1.
+    """
+    r, g = np.asarray(risk, float), np.asarray(groups)
+    q = np.empty(len(r))
+    for a, u in model["rule"].items():
+        k = g == a
+        by_risk = (1 - u["mix"]) * (r[k] >= u["high"]) + u["mix"] * (r[k] >= u["low"])
+        q[k] = u["use_risk"] * by_risk + (1 - u["use_risk"]) * model["fpr"]
+    return q

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 93 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 94 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -701,6 +701,24 @@ A model can put patients in the right order and still give the wrong chances, fo
 > 📈 *Recalibrated on 1,000 clinic patients, *
 
 <sub>P1 · predict · `29_evaluation/05_calibration_bias/01_calibration_reliability_platt_isotonic.ipynb`</sub>
+
+### Demographic Parity, Equalised Odds & Calibration Across Groups
+
+Two wards share one falls rule: put a sensor mat beside any patient whose *risk* (chance) of a fall is 1 in 5 or more. On the older ward most patients pass that line; on the younger ward few do. Same rule, so is it fair? That depends on which of three questions you ask.
+
+- *Calibration*: does a risk mean the same on both wards? If a group of patients is told 1 in 5, about 1 in 5 of them should fall, on either ward.
+- *Demographic parity*: does the same share of each ward get a mat?
+- *Equalised odds*: are the rule's mistakes shared equally? Of the patients who do fall, the same share had a mat on each ward (*sensitivity*), and of those who do not fall, the same share were left without one (*specificity*).
+
+When falls are commoner on one ward, these collide. A rule that is any use cannot give both wards the same share of mats and also make its mistakes equally: the ward with more fallers needs more mats. And if the mistakes are equal, a mat tells you less on the ward where falls are rare, because more of its mats are beside patients who will not fall. Only a rule that never gives a needless mat escapes that second clash.
+
+To force equality, you can give each ward its own line. Equal shares: the same share of each ward gets a mat. Equal sensitivity: each line is set to catch the same share of fallers. Equalised odds: falls may be harder to foresee on one ward, so the other ward has to be brought down to its level, and the standard way is to ignore the risk for some patients there and toss a weighted coin.
+
+An *audit* is this marking, group by group. It needs an answer sheet: who really had the condition. If the record misses more patients in one group than another, calibration and sensitivity can look right for an unequal model and wrong for an even one. Two more terms: *AUC* is the chance that a patient with the condition was given a higher risk than one without (0.5 is guessing, 1 is perfect), and the *generator* is the program that made these patients, so here the true answer sheet, and each patient's exact *true risk* given their record, are known.
+
+> 📈 *Calibration: average risk within {ga.calibration:.3f}\nof the share with the condition in every age band*
+
+<sub>P1 · explain · `29_evaluation/07_fairness/01_demographic_parity_equalised_odds_calibration_across_groups.ipynb`</sub>
 
 ## 07 — Clustering
 

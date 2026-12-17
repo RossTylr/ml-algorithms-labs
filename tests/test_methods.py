@@ -5663,3 +5663,65 @@ def test_anomaly_share_jobs():
     jobs, total = an.share_jobs([7, 5, 4, 3, 3])
     assert jobs == [[0, 3], [1, 2, 4]] and total.tolist() == [10, 12]
     assert an.share_jobs([9, 1, 1], 2)[1].tolist() == [9, 2] and an.share_jobs([1, 1], 3)[1].tolist() == [1, 1, 0]
+
+
+# ── fairness (29.07.01) ─────────────────────────────────────────────────────────────────────────────────────────────
+_FAIR = ([0, 0, 0, 0, 1, 0, 1, 0, 1, 1], [0.04, 0.06, 0.1, 0.3, 0.5, 0.1, 0.5, 0.6, 0.85, 0.95], list("aaaaabbbbb"))
+
+
+def test_evaluation_group_audit():
+    y, r, g = _FAIR
+    a = ev.group_audit(y, r, np.array(r) >= 0.2, g, n_bins=1)
+    assert a["group"].tolist() == ["a", "b"] and a["n"].tolist() == [5, 5]
+    for k, v in {"with_condition": [0.2, 0.6], "flagged": [0.4, 0.8], "sensitivity": [1, 1], "specificity": [0.75, 0.5], "ppv": [0.5, 0.75],
+                 "mean_risk": [0.2, 0.6], "ece": [0, 0]}.items():
+        assert a[k] == approx(v)
+    p, s, v = a["with_condition"], a["sensitivity"], a["ppv"]                                           # Chouldechova's identity, group by group
+    assert 1 - a["specificity"] == approx(p / (1 - p) * (1 - v) / v * s)
+    d = ev.diagnostic_metrics(y[5:], np.array(r[5:]) >= 0.2)
+    assert (a["sensitivity"][1], a["specificity"][1], a["ppv"][1]) == approx((d["sensitivity"], d["specificity"], d["ppv"]))
+
+
+def test_evaluation_fairness_gaps():
+    y, r, g = _FAIR
+    f = ev.fairness_gaps(ev.group_audit(y, r, np.array(r) >= 0.2, g, n_bins=1))
+    assert (f["flagged"], f["sensitivity"], f["specificity"], f["calibration"]) == approx((0.4, 0, 0.25, 0))
+
+
+def test_evaluation_group_cutoffs():
+    y, r, g = _FAIR
+    c = ev.group_cutoffs(r, g, 0.6)
+    assert (c["cutoffs"]["a"], c["cutoffs"]["b"], c["flagged"]) == approx((0.1, 0.6, 0.6))
+    c = ev.group_cutoffs(r, g, 0.6, among=np.array(y) == 1)
+    assert (c["cutoffs"]["a"], c["cutoffs"]["b"], c["flagged"]) == approx((0.5, 0.5, 0.5)) and c["share"] == approx(1)
+    rng = np.random.default_rng(0)
+    G, R = rng.integers(0, 3, 6000), rng.random(6000)
+    R, Y = R ** (1 + G), rng.random(6000) < R ** (1 + G)
+    for among in (None, Y):                                                                             # equal shares, equal sensitivity, on budget
+        c = ev.group_cutoffs(R, G, 0.3, among)
+        q = R >= np.array([c["cutoffs"][k] for k in G])
+        s = [q[(G == k) & (np.ones(6000, bool) if among is None else among)].mean() for k in range(3)]
+        assert q.mean() == approx(0.3, abs=2e-3) and max(s) - min(s) < 3e-3
+
+
+def test_evaluation_equalised_odds_fit():
+    y, r, g = _FAIR
+    m = ev.equalised_odds_fit(y, r, g, 0.7)
+    assert (m["fpr"], m["sensitivity"]) == approx((0.5, 1))
+    m = ev.equalised_odds_fit(y, r, g, 0.6)
+    assert (m["fpr"], m["sensitivity"], m["specificity"]) == approx((5 / 13, 12 / 13, 8 / 13))
+    assert (m["rule"]["a"]["use_risk"], m["rule"]["b"]["use_risk"]) == approx((7 / 8, 1))
+
+
+def test_evaluation_equalised_odds_flag():
+    y, r, g = _FAIR
+    q = ev.equalised_odds_flag(ev.equalised_odds_fit(y, r, g, 0.7), r, g)
+    assert q == approx([0.5, 0.5, 0.5, 0.5, 1, 0, 1, 1, 1, 1])
+    rng = np.random.default_rng(1)
+    G = rng.integers(0, 3, 6000)
+    Y = rng.random(6000) < np.array([0.1, 0.4, 0.7])[G]
+    R = rng.normal(Y * np.array([0.8, 1.5, 2.5])[G], 1)
+    q = ev.equalised_odds_flag(ev.equalised_odds_fit(Y, R, G, 0.35), R, G)
+    a = ev.group_audit(Y, R, q, G)
+    assert q.mean() == approx(0.35) and np.ptp(a["sensitivity"]) < 1e-9 and np.ptp(a["specificity"]) < 1e-9     # exactly equal where it was fitted
+    assert q.min() >= 0 and q.max() <= 1

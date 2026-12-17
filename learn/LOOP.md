@@ -237,3 +237,11 @@
 - Thu 17 Dec 13:23 — 10.02.02 builder a7d77946bbc537a1e finished revision (gates pass reported, W2 2,405 words); validate --execute running. Resume: re-run validate --execute; on pass, fresh skeptic round 2.
 - Thu 17 Dec 13:23 — 10.02.02 revised notebook gates 14/14 pass (--execute, file unchanged, W2 2,405 words); skeptic round 2 launched. Resume: if lost, fresh skeptic round 2; on REVISE write round2.txt and run review.py; on PASS no review cell; then record and commit.
 - Thu 17 Dec 13:27 — 10.02.02 BUILT attempts=2 skeptic=REVISE standing=3; committed and pushed with this line. Resume: next stub in module 10 (next.py --module 10).
+- Thu 17 Dec 13:27 — 10.03.01 builder launched (attempt 1, teachback=false). Resume: if lost, check the notebook and shared/methods for partial work, then continue the same builder or a fresh one; then validate --execute.
+- Thu 17 Dec 13:27 — 10.03.01 builder id a7c77b06a47fcfb66.
+- Thu 17 Dec 13:49 — 10.03.01 builder a7c77b06a47fcfb66 finished attempt 1 (gates pass reported, W2 2,260 words); validate --execute running. Experiment 1 quotes rounded wall-clock times. Resume: re-run validate --execute; on pass, fresh skeptic round 1.
+- Thu 17 Dec 13:50 — 10.03.01 gates 14/14 pass (--execute, file unchanged; 686 method tests pass; W2 2,260 words); skeptic round 1 launched. Resume: if lost, fresh skeptic round 1; on REVISE save round1.txt, copy pre-revision.ipynb, send F-lines to builder a7c77b06a47fcfb66.
+- Thu 17 Dec 13:54 — 10.03.01 skeptic round 1 a62a32b25f5df1f13 REVISE (3); round1.txt and pre-revision.ipynb saved; F1–F3 sent to builder a7c77b06a47fcfb66. Resume: if lost, resend to a fresh builder; then validate --execute; fresh skeptic round 2.
+- Thu 17 Dec 13:58 — 10.03.01 builder a7c77b06a47fcfb66 finished revision (gates pass reported, W2 2,521 words); validate --execute running. Resume: re-run validate --execute; on pass, fresh skeptic round 2.
+- Thu 17 Dec 13:59 — 10.03.01 revised notebook gates 14/14 pass (--execute, file unchanged, W2 2,521 words); skeptic round 2 launched. Resume: if lost, fresh skeptic round 2; on REVISE write round2.txt and run review.py; on PASS no review cell; then record and commit.
+- Thu 17 Dec 14:02 — 10.03.01 BUILT attempts=2 skeptic=REVISE standing=3; committed and pushed with this line. Resume: next stub in module 10 (next.py --module 10).

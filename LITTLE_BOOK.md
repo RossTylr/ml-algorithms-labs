@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 90 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 91 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -982,3 +982,19 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `10_anomaly_detection/02_density_based/02_one_class_svm_elliptic_envelope.ipynb`</sub>
+
+### Fast Statistical Outlier Scores — Z-Score, IQR, Grubbs, HBOS, COPOD & ECOD
+
+An *outlier* is a reading unlike the rest. Picture a nurse reading down an observation chart, one number at a time, asking of each: how often do we see one like this? All six methods ask that, and differ in how they answer.
+
+- **Z-score.** How far is the number from the average of past patients, counted in typical distances (the *standard deviation*, SD)?
+- **IQR.** Line up the past numbers and mark the middle half; its width is the *interquartile range*. How many of those widths outside the middle half is this number?
+- **Grubbs' test.** In this one round of patients, is the furthest one too far out for a group of this size? The furthest of a thousand is further out than the furthest of ten, so the line moves out as the group grows.
+- **HBOS.** Draw a bar chart of past numbers. How short is the bar this one lands in?
+- **COPOD and ECOD.** What share of past numbers were this low, or this high? The smaller the share, the bigger the *surprise*. Add up the surprises of the five vital signs.
+
+Each answer takes a few sums per patient. But this nurse never asks whether two numbers fit together, or whether the screen has shown the same number for hours. And odd is not the same as ill: it means rare among the patients we learnt from.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `10_anomaly_detection/03_fast_methods/01_fast_statistical_outlier_scores_z_score_iqr_grubbs_hbos_copod_ecod.ipynb`</sub>

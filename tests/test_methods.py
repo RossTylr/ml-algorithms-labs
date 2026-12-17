@@ -5538,3 +5538,64 @@ def test_anomaly_vitals_law():
     sd = np.sqrt(np.diag(cov))
     assert np.abs((x.mean().to_numpy() - mean) / sd).max() < 4.5 / math.sqrt(3000)
     assert np.abs((x.cov().to_numpy() - cov) / np.outer(sd, sd)).max() < 4.5 * math.sqrt(2 / 3000)
+
+
+def test_anomaly_grubbs_critical():
+    t = math.tan(math.pi * (0.5 - 0.05 / 6))
+    assert t == approx(38.188, abs=1e-3) and an.grubbs_critical(3) == approx(2 / math.sqrt(3) * t / math.sqrt(1 + t * t)) == approx(1.1543, abs=1e-4)
+    assert an.grubbs_critical([10, 20, 100]) == approx([2.290, 2.708, 3.384], abs=1e-3)                  # printed tables, two-sided 0.05
+    Z = np.random.default_rng(0).normal(size=(20000, 10))
+    G = (np.abs(Z - Z.mean(1, keepdims=True)) / Z.std(1, ddof=1, keepdims=True)).max(1)
+    assert 0.043 < (G > an.grubbs_critical(10)).mean() < 0.056
+
+
+def test_anomaly_grubbs():
+    g = an.grubbs([0] * 9 + [10])
+    assert g["G"] == approx(9 / math.sqrt(10)) and g["index"] == 9 and g["outlier"] and g["line"] == approx(2.290, abs=1e-3)
+    assert an.grubbs([0] * 9 + [1e6])["G"] == approx(9 / math.sqrt(10))                                 # no value can pass (n - 1)/sqrt(n)
+    g = an.grubbs([0] * 8 + [10, 10])
+    assert g["G"] == approx(8 / math.sqrt(160 / 9)) and not g["outlier"]                                # two hide each other
+    assert an.grubbs([5, 5, 5, 5])["G"] == 0
+
+
+def test_anomaly_hbos_fit():
+    m = an.hbos_fit([[0], [1], [2], [10]], bins=2)
+    assert m["counts"].ravel().tolist() == [3, 1] and m["width"].tolist() == [5]
+
+
+def test_anomaly_hbos_score():
+    m = an.hbos_fit([[0], [1], [2], [10]], bins=2)
+    assert an.hbos_score(m, [[1], [10], [20], [2000], [-1]]) == approx([0, math.log(3.5 / 1.5)] + [math.log(7)] * 3)
+    two = an.hbos_fit([[0, 7], [1, 7], [2, 7], [10, 7]], bins=2)                                        # a constant column: 7 scores 0, anything else not
+    assert an.hbos_score(two, [[10, 7], [1, 8]]) == approx([math.log(3.5 / 1.5), math.log(4.5 / 0.5)])
+
+
+def test_anomaly_tails_fit():
+    m = an.tails_fit([[3, 5], [0, 5], [0, 5]])
+    assert m["skew"] == approx([2 / 2 ** 1.5, 0]) and m["sorted"][:, 0].tolist() == [0, 0, 3] and m["n"] == 3
+
+
+def test_anomaly_tail_surprise():
+    L, R = an.tail_surprise(an.tails_fit([[1], [2], [3], [4]]), [[4], [9], [900]])
+    assert L.ravel() == approx([0, 0, 0]) and R.ravel() == approx([math.log(5 / 2), math.log(5), math.log(5)])
+    x = np.random.default_rng(1).integers(0, 9, (30, 1)).astype(float)                                  # ranked with the past = its rank inside the batch of n + 1
+    L, R = an.tail_surprise(an.tails_fit(x[:-1]), x[-1:])
+    assert L[0, 0] == approx(-math.log((x <= x[-1]).mean())) and R[0, 0] == approx(-math.log((x >= x[-1]).mean()))
+
+
+def test_anomaly_copod_score():
+    X = np.array([[1, 1], [2, 2], [3, 3], [4, 4]])
+    assert an.copod_score(an.tails_fit(X), [[0, 9], [9, 9]]) == approx([math.log(5), 2 * math.log(5)])
+    X = np.array([[0, 0], [0, 0], [3, -3]])                                                             # skewed right and left: the mixed total wins
+    assert an.copod_score(an.tails_fit(X), [[9, -9]]) == approx([2 * math.log(4)])
+
+
+def test_anomaly_ecod_score():
+    m = an.tails_fit(np.array([[1, 1], [2, 2], [3, 3], [4, 4]]))
+    assert an.ecod_score(m, [[0, 9], [9, 9]]) == approx([2 * math.log(5)] * 2)
+    rng = np.random.default_rng(2)
+    X, new = np.exp(rng.normal(size=(300, 4))), np.exp(rng.normal(size=(50, 4)))
+    e = an.ecod_score(an.tails_fit(X), new)
+    assert (an.copod_score(an.tails_fit(X), new) <= e + 1e-12).all()
+    for f in (np.log, lambda a: 1 / a):                                                                 # other units, same score
+        assert an.ecod_score(an.tails_fit(f(X)), f(new)) == approx(e)

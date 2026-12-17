@@ -1,7 +1,9 @@
 """shared.methods.anomaly — known oddities to look for, and the scores that look (module 10).
 
 Monitor faults and the items that show them (Isolation Forest, 01); the local outlier factor and an illness hidden in a
-healthy-looking record (LOF, 01); two boundaries around normal readings, the one-class SVM and the elliptic envelope (02).
+healthy-looking record (LOF, 01); two boundaries around normal readings, the one-class SVM and the elliptic envelope (02);
+and the scores that take one item at a time: Grubbs' test, HBOS, COPOD and ECOD (03). The Z-score and Tukey's fences are in
+scaling.fit_scaler and wrangling.tukey_fence.
 
 datasets.load_vitals holds spikes, stuck values and dropouts at a low rate and no drift. inject_monitor_faults adds spikes,
 stuck values and drift at a chosen share of hours, and history_items sets each reading beside the same patient's own last
@@ -16,12 +18,13 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
-from scipy.stats import chi2, norm
+from scipy.stats import chi2, norm, t as t_law
 
 from .classification import _svm_step, svm_kernel
 
 __all__ = ["inject_monitor_faults", "history_items", "nearest", "lof_fit", "lof_score", "hide_illness", "cohort_surprise",
-           "one_class_svm_fit", "one_class_svm_score", "envelope_fit", "mahalanobis_sq", "vitals_law"]
+           "one_class_svm_fit", "one_class_svm_score", "envelope_fit", "mahalanobis_sq", "vitals_law", "grubbs_critical",
+           "grubbs", "hbos_fit", "hbos_score", "tails_fit", "tail_surprise", "copod_score", "ecod_score"]
 
 VITALS = ("hr", "rr", "spo2", "sbp", "temp")
 _COHORT = {  # load_cohort's segment means for the items LOF uses; its SD rule is max(0.18 * mean, 0.3)
@@ -390,3 +393,142 @@ def vitals_law() -> tuple[np.ndarray, np.ndarray]:
     """
     b, a, e, r = (np.array(v, float) for v in ((8, 2, 1.2, 12, 0.25), (3, 0.8, -0.3, 5, 0.2), (3, 1, 0.6, 5, 0.15), (1, 1, 0.1, 1, 0.1)))
     return np.array([78, 16, 96.5, 125, 36.8]), np.diag(b ** 2 + e ** 2 + r ** 2 / 12) + np.outer(a, a) / 2
+
+
+def grubbs_critical(n, alpha: float = 0.05):
+    """Grubbs' line: how many SDs from its own group's average the furthest of n readings may lie before we call it odd.
+
+    🗣️ Plain: the furthest of a thousand patients is further out than the furthest of ten, with nobody ill. So the line has
+    to move out as the group grows. It is set so that a group with nobody odd in it is wrongly called 1 time in 20.
+    💻 Developer: vectorised over n ≥ 3; alpha is for the whole group, both sides. Testing m vital signs: pass alpha/m. O(1).
+    🔬 Technical: G* = (n − 1)/√n · √(t²/(n − 2 + t²)), t the 1 − α/(2n) point of Student's t with n − 2 degrees of freedom
+    (Grubbs 1950, 1969), for n independent normal readings. A Bonferroni bound over the n readings, so the true error rate is at
+    most α, and almost α in practice. G itself can never exceed (n − 1)/√n.
+
+    Hand-derived: n = 3: one degree of freedom, t = tan(π(½ − α/6)); α = 0.05: t = 38.188, and G* = (2/√3)·√(t²/(1 + t²)) =
+    1.1543. Printed tables give 2.290 for n = 10.
+    """
+    n = np.asarray(n, float)
+    t2 = t_law.ppf(1 - alpha / (2 * n), n - 2) ** 2
+    out = (n - 1) / np.sqrt(n) * np.sqrt(t2 / (n - 2 + t2))
+    return float(out) if out.ndim == 0 else out
+
+
+def grubbs(x, alpha: float = 0.05) -> dict:
+    """Grubbs' test: is the furthest reading in this group too far out to belong to it?
+
+    🗣️ Plain: take one round of readings, find the patient furthest from the average, and ask whether a group of that size
+    often has somebody that far out. It names one patient at most. Two odd patients can hide each other, since both stretch
+    the SD they are measured with.
+    💻 Developer: x is one vital sign for one group. Returns {G, line, index, outlier, z}; z holds every reading's signed
+    distance in SDs (divisor n − 1), index the row of the largest. O(n). No spread at all: G = 0.
+    🔬 Technical: G = max_i |x_i − x̄|/s, against grubbs_critical(n, alpha). The reading under test is in x̄ and s, so
+    G ≤ (n − 1)/√n whatever its value: for n = 10 that is 2.85, and a rule "flag beyond 3" can never fire.
+
+    Hand-derived: nine 0s and one 10: x̄ = 1, s = √10, G = 9/√10 = 2.846, the largest possible; beyond 2.290. With two 10s
+    among ten, x̄ = 2, s = √(160/9) = 4.216, G = 8/4.216 = 1.897: not beyond, so nobody is called.
+    """
+    x = np.asarray(x, float)
+    s = x.std(ddof=1)
+    z = (x - x.mean()) / (s if s > 0 else 1.0)
+    i = int(np.abs(z).argmax())
+    G, line = float(np.abs(z[i])), grubbs_critical(len(x), alpha)
+    return {"G": G, "line": line, "index": i, "outlier": G > line, "z": z}
+
+
+def hbos_fit(X, bins: int = 10) -> dict:
+    """Histogram-based outlier score: count past readings in equal-width bins, one histogram for each item.
+
+    🗣️ Plain: draw a bar chart of past readings for each vital sign. A new reading is odd if it lands where the bar is short.
+    💻 Developer: returns {lo, hi, width, counts (bins × p)}. O(n·p) time; stores (bins + 2)·p numbers, however many readings.
+    🔬 Technical: static histograms of Goldstein and Dengel (2012). Bin edges run from the smallest to the largest past value, so
+    one wild value in the past widens every bin.
+
+    Hand-derived: X = 0, 1, 2, 10 with two bins: width 5, counts 3 and 1.
+    """
+    X = np.asarray(X, float)
+    lo, hi = X.min(0), X.max(0)
+    width = np.where(hi > lo, (hi - lo) / bins, 1.0)
+    at = np.clip(((X - lo) / width).astype(int), 0, bins - 1)
+    return {"lo": lo, "hi": hi, "width": width, "counts": np.stack([np.bincount(a, minlength=bins) for a in at.T], 1)}
+
+
+def hbos_score(model: dict, X) -> np.ndarray:
+    """How short the bars are where this patient lands, added up over the items. Higher is odder.
+
+    🗣️ Plain: for each vital sign, how many times shorter is the bar the patient falls in than the tallest bar?
+    💻 Developer: O(p) a reading, whatever n was. Returns one score per row.
+    🔬 Technical: Σ_j log((max_b c_jb + ½)/(c_j(x_j) + ½)), with c_j = 0 outside the past range. The ½ is ours: the 2012 paper
+    scores only the batch it was fitted on, where no bin is empty. Adding logs treats the items as independent.
+
+    Hand-derived: counts 3 and 1: a reading of 1 scores log(3.5/3.5) = 0, 10 scores log(3.5/1.5) = 0.847, and 20, beyond the
+    past, log(3.5/0.5) = 1.946; 2,000 scores the same 1.946.
+    """
+    X, C = np.asarray(X, float), model["counts"]
+    at = np.clip(((X - model["lo"]) / model["width"]).clip(0, len(C) - 1).astype(int), 0, len(C) - 1)
+    c = np.where((X < model["lo"]) | (X > model["hi"]), 0, np.take_along_axis(C, at, 0))
+    return np.log((C.max(0) + 0.5) / (c + 0.5)).sum(1)
+
+
+def tails_fit(X) -> dict:
+    """Past readings put in order, one list for each item: all that COPOD and ECOD need to know.
+
+    🗣️ Plain: line up every past reading from lowest to highest, one line for each vital sign.
+    💻 Developer: returns {sorted (n × p), n, skew}. O(p·n log n) once; stores all n·p readings.
+    🔬 Technical: the empirical cumulative distribution function F̂_j and the sign of the sample skewness m₃/m₂^1.5 for each j.
+
+    Hand-derived: X = 0, 0, 3: mean 1, m₂ = 2, m₃ = (−1 − 1 + 8)/3 = 2, skew 2/2^1.5 = 0.707.
+    """
+    X = np.asarray(X, float)
+    c = X - X.mean(0)
+    m2 = (c ** 2).mean(0)
+    return {"sorted": np.sort(X, 0), "n": len(X), "skew": (c ** 3).mean(0) / np.where(m2 > 0, m2, 1.0) ** 1.5}
+
+
+def tail_surprise(model: dict, X) -> tuple[np.ndarray, np.ndarray]:
+    """How rare it is to be this low, and how rare to be this high, for each item; both as −log of a share.
+
+    🗣️ Plain: what share of past readings were this low or lower? And this high or higher? The smaller the share, the bigger
+    the surprise. A reading beyond everything in the past gets the same surprise however far beyond it is.
+    💻 Developer: returns (left, right), each m × p, by binary search: O(p log n) a reading. Scores do not depend on who else
+    is in X.
+    🔬 Technical: −log F̂_j(x) with F̂_j(x) = (1 + #{past ≤ x})/(n + 1), and the same with ≥: the new reading is ranked with the
+    past, alone. So 0 ≤ surprise ≤ log(n + 1). For past n readings this is the in-batch score of the n + 1st.
+
+    Hand-derived: past 1, 2, 3, 4: at 4 left −log(5/5) = 0, right −log(2/5) = 0.916; at 9 or 900 right −log(1/5) = 1.609.
+    """
+    X, S, n = np.asarray(X, float), model["sorted"], model["n"]
+    le = np.stack([np.searchsorted(s, x, "right") for s, x in zip(S.T, X.T)], 1)
+    ge = n - np.stack([np.searchsorted(s, x, "left") for s, x in zip(S.T, X.T)], 1)
+    return -np.log((le + 1) / (n + 1)), -np.log((ge + 1) / (n + 1))
+
+
+def copod_score(model: dict, X) -> np.ndarray:
+    """COPOD: add up the surprise of being low on everything, or of being high on everything, and keep the larger.
+
+    🗣️ Plain: three totals for each patient: how rare their lows are, how rare their highs are, and a mix in which each vital
+    sign is judged on the side where the past has its longer tail. The largest total counts. A patient with some vital signs
+    high and others low has the surprise split between two totals.
+    💻 Developer: L, R = tail_surprise(model, X); row-wise max of L.sum, R.sum and the skew-chosen sum. O(p log n) a reading.
+    🔬 Technical: max{Σ_j L_j, Σ_j R_j, Σ_j (L_j if skew_j < 0 else R_j)} (Li et al. 2020). The ECOD paper (Li et al. 2022) ends
+    in the same formula. Adding logs takes the independence copula; no dependence between items enters.
+
+    Hand-derived: past rows (1, 1), (2, 2), (3, 3), (4, 4); a patient at (0, 9): low total log 5, high total log 5, mixed (no
+    skew, so high) log 5: COPOD 1.609, ECOD 2 log 5 = 3.219.
+    """
+    L, R = tail_surprise(model, X)
+    return np.max([L.sum(1), R.sum(1), np.where(model["skew"] < 0, L, R).sum(1)], 0)
+
+
+def ecod_score(model: dict, X) -> np.ndarray:
+    """ECOD as the PyOD library scores it: for each item take the rarer side, then add up.
+
+    🗣️ Plain: for each vital sign ask which is rarer, being this low or being this high; add up the five answers.
+    💻 Developer: np.maximum(*tail_surprise(model, X)).sum(1); O(p log n) a reading. PyOD is not installed here, so its rule is
+    written from memory, not compared with its output.
+    🔬 Technical: Σ_j max(L_j, R_j). The published ECOD takes the maximum after the sums (see copod_score); the library takes it
+    before. Never below COPOD. Any one-to-one, order-keeping or order-reversing change of units leaves it unchanged.
+
+    Hand-derived: as in copod_score: (0, 9) scores 2 log 5 = 3.219; (9, 9) scores the same, and there COPOD does too.
+    """
+    return np.maximum(*tail_surprise(model, X)).sum(1)

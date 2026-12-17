@@ -5174,6 +5174,31 @@ def test_association_rule_measures():
     assert out["lift"] == approx([1.5, 1.5]) and out["confidence"] == approx([0.75, 0.6])
 
 
+def test_association_interest_measures():
+    out = asn.interest_measures(10, 4, 5, np.array([3, 4, 1, 2]))
+    assert out["leverage"] == approx([0.1, 0.2, -0.1, 0]) and out["conviction"] == approx([2, np.inf, 2 / 3, 1])
+    assert out["zhang"] == approx([1 - (2 / 6) / (3 / 4), 0.2 / 0.24, (1 / 4) / (4 / 6) - 1, 0])
+    assert asn.interest_measures(10, 4, 4, 4)["zhang"] == 1 and asn.interest_measures(10, 4, 5, 0)["zhang"] == -1    # never without A; never with A
+    assert asn.interest_measures(10, 10, 5, 5) == approx({"leverage": 0, "conviction": 1, "zhang": 0})                # A is everybody
+    assert math.isnan(asn.interest_measures(10, 4, 10, 4)["conviction"])                                             # everybody has C
+    rng = np.random.default_rng(0)
+    n_a = rng.integers(1, 200, 500)
+    n_ac = rng.binomial(n_a, rng.random(500))
+    n, n_c = 400, n_ac + rng.binomial(400 - n_a, rng.random(500))
+    out, rest = asn.interest_measures(n, n_a, n_c, n_ac), asn.rule_measures(n, n_a, n_c, n_ac)
+    c, q, p, a = n_ac / n_a, (n_c - n_ac) / (n - n_a), n_c / n, n_a / n
+    k = np.maximum(c, q) > 0
+    assert out["leverage"] == approx(a * (c - p)) and out["zhang"][k] == approx(((c - q) / np.maximum(np.maximum(c, q), 1e-9))[k])
+    up = k & (c > p)
+    assert out["zhang"][up] == approx(((1 - 1 / np.maximum(rest["lift"], 1e-9)) / (1 - a))[up])
+    prob = asn.interest_measures(1, a, p, a * c)                                                                     # probabilities, n = 1
+    assert all(prob[m] == approx(out[m], nan_ok=True) for m in out)
+    n_ac = np.minimum(n_a, 150)                                                                                       # one fixed C: one ranking
+    out, rest = asn.interest_measures(n, n_a, 150, n_ac), asn.rule_measures(n, n_a, 150, n_ac)
+    assert np.array_equal(np.argsort(-out["conviction"], kind="stable"), np.argsort(-rest["lift"], kind="stable"))
+    assert np.array_equal(np.argsort(-rest["confidence"], kind="stable"), np.argsort(-rest["lift"], kind="stable"))
+
+
 def test_association_apriori():
     X, names = asn.basket_matrix(_FIVE)
     out = asn.apriori(X, names, 0.6)

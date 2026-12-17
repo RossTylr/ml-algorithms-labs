@@ -1,6 +1,7 @@
 """shared.methods.association — association rules (module 09, Apriori, 01): which items turn up together in patients'
 medicine lists, how the Apriori search finds every common combination without counting them all, and the three numbers
-that grade a rule "patients with A also have C": support, confidence and lift. prescribing_probability is the truth
+that grade a rule "patients with A also have C": support, confidence and lift. interest_measures (Conviction, Leverage
+& Zhang, 01) adds three more grades of the same rule. prescribing_probability is the truth
 they are checked against: the exact chance of any combination under datasets.load_prescribing's own mechanism.
 fp_tree, fp_growth, eclat and apriori_scan (FP-Growth and Eclat, 01) find the same combinations as apriori by other
 routes, and count the reads each route makes.
@@ -18,7 +19,7 @@ import pandas as pd
 
 from .queries import generator_risk
 
-__all__ = ["basket_matrix", "rule_measures", "apriori", "association_rules", "lift_interval", "prescribing_probability",
+__all__ = ["basket_matrix", "rule_measures", "interest_measures", "apriori", "association_rules", "lift_interval", "prescribing_probability",
            "fp_tree", "fp_growth", "eclat", "apriori_scan"]
 
 BANDS = {"18-39": (0.20, 1), "40-64": (0.35, 2), "65-79": (0.30, 3), "80+": (0.15, 4)}  # load_prescribing: share, Poisson mean
@@ -60,6 +61,36 @@ def rule_measures(n, n_a, n_c, n_ac) -> dict:
     n, n_a, n_c, n_ac = (np.asarray(v, float) for v in (n, n_a, n_c, n_ac))
     out = {"support": n_ac / n, "confidence": n_ac / n_a, "lift": n_ac * n / (n_a * n_c)}
     return {k: float(v) if v.ndim == 0 else v for k, v in out.items()}
+
+
+def interest_measures(n, n_a, n_c, n_ac) -> dict:
+    """Leverage, conviction and Zhang's metric of the rule A → C from the same four patient counts as rule_measures.
+
+    🗣️ Plain: three more ways to score "patients with A also have C". Leverage: how many more patients have both than
+    chance would give, as a share of everybody. Conviction: how much rarer than usual it is to have A and escape C; if
+    nobody with A escapes C it is infinite. Zhang: how far the share with C differs between patients with A and patients
+    without A, from −1 (C never comes with A) through 0 (no difference) to 1 (C never comes without A).
+    💻 Developer: counts may be arrays; probabilities work too, with n = 1. leverage = (n·n_ac − n_a·n_c)/n²;
+    conviction = n_a(n − n_c)/(n(n_a − n_ac)), inf when n_ac = n_a (nan if everybody has C); zhang = (n·n_ac − n_a·n_c) /
+    max(n_ac(n − n_a), n_a(n_c − n_ac)), 0 when that is 0/0. O(1) each. Whole-number counts are combined before the one
+    division, so equal fractions compare as equal and ties stay ties.
+    🔬 Technical: with a = P̂(A), p = P̂(C), c = P̂(C | A), q = P̂(C | ¬A): leverage = a(c − p) = Cov(1_A, 1_C) ∈ [−¼, ¼]
+    (Piatetsky-Shapiro 1991); conviction = (1 − p)/(1 − c) (Brin et al. 1997), increasing in c, so for one fixed C it
+    ranks as confidence and lift do; Zhang (2000) = (c − q)/max(c, q), which is 1 − 1/RR for RR = c/q ≥ 1 and RR − 1
+    below. For lift > 1 it is also (1 − 1/lift)/(1 − a): at equal lift, the larger A scores higher, as with leverage.
+
+    Hand-derived: n = 10, n_a = 4, n_c = 5, n_ac = 3 → leverage 0.3 − 0.2 = 0.1; conviction 0.5/0.25 = 2; Zhang
+    0.1/max(0.3·0.6, 0.4·0.2) = 0.5556 = 1 − (2/6)/(3/4). With n_ac = 4: conviction inf, Zhang 0.2/0.24 = 0.8333. With
+    n_ac = 1: leverage −0.1, conviction 2/3, Zhang −0.1/max(0.06, 0.16) = −0.625 = (1/4)/(4/6) − 1.
+    """
+    n, n_a, n_c, n_ac = np.broadcast_arrays(*(np.asarray(v, float) for v in (n, n_a, n_c, n_ac)))
+    excess, escape = n * n_ac - n_a * n_c, n_a - n_ac
+    none = escape <= 1e-12 * n_a                                         # nobody with A escapes C
+    top = np.maximum(n_ac * (n - n_a), n_a * (n_c - n_ac))
+    conviction = np.where(none, np.where(n_c < n, np.inf, np.nan), n_a * (n - n_c) / (n * np.where(none, 1, escape)))
+    flat = top <= 1e-12 * n * n                                          # A is everybody, or C is nobody
+    out = {"leverage": excess / n ** 2, "conviction": conviction, "zhang": np.where(flat, 0.0, excess / np.where(flat, 1, top))}
+    return {k: float(v) if np.ndim(v) == 0 else v for k, v in out.items()}
 
 
 def apriori(X, names, min_support: float, max_len: int | None = None) -> dict:

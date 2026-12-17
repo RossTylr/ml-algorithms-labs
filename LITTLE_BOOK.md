@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 85 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 86 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -922,3 +922,23 @@ You choose how common a combination must be to count as common. Set the bar too 
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `09_association_rules/02_fp_eclat/01_fp_tree_vertical_formats.ipynb`</sub>
+
+### Conviction, Leverage & Zhang
+
+A *rule* here is a sentence about a group: "patients on these medicines have an adverse event". A search returns thousands of them. To choose which to read first, you give each rule a score and sort by it. There are five common scores.
+
+Picture a camp where some soldiers fall ill, and you have time to inspect only a few groups. A group might be a platoon, or just the members of that platoon who wear glasses.
+
+- *Confidence*: what share of this group fell ill?
+- *Lift*: that share divided by the whole camp's share. 1 means no different from the camp; 2 means twice as many.
+- *Conviction*: how much rarer than usual is it to find somebody in this group who stayed well? If the whole group fell ill, nobody stayed well, and the score is infinite.
+- *Zhang's metric*: compare the group with everybody *outside* it. Take the gap between the two shares and divide by the larger. 0 means no difference, 1 means nobody outside fell ill, −1 means nobody inside did.
+- *Leverage*: how many more in this group fell ill than the camp's usual share would give, counted as a share of the whole camp? This one counts people, so a big group with a middling problem can beat a small group with a severe one.
+
+The first three all ask how ill the group is, in different units. For one illness they always sort the groups the same way, so three high scores are one opinion, not three. They also ignore how many people are in the group. If the whole platoon fell ill, so did its members who wear glasses, and the two tie. Zhang's metric and leverage put the whole platoon ahead of the piece.
+
+No score says that the medicines did the harm. The group may share something else.
+
+> 📈 *Confidence, lift and conviction gave one order; Zhang and leverage each moved ssri+mirtazapine up the list*
+
+<sub>P2 · decide · `09_association_rules/03_metrics_sequential/01_conviction_leverage_zhang.ipynb`</sub>

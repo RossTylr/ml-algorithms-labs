@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 84 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 85 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -908,3 +908,17 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *High-confidence rules with lift near 1 pointed at what most patients already had:\n*
 
 <sub>P2 · explain · `09_association_rules/01_apriori/01_apriori_support_confidence_lift_itemsets.ipynb`</sub>
+
+### FP-Tree & Vertical Formats
+
+Which medicines turn up together? The slow way is to propose a combination, go through everybody's notes to count it, and repeat. Here are two ways that go through the notes once or twice and then put them away.
+
+*The tree (FP-tree).* Think of bus routes from one depot. Write every patient's medicines in the same order, commonest first, and treat each list as a route. Patients whose lists open the same way share that stretch of road, with a tally of how many passed along it. To see what goes with ibuprofen, visit every ibuprofen stop and look back along the road to the depot. When many patients share routes the map is small. When everybody's route is their own, it saves nothing. The map keeps tallies, not names.
+
+*Lists of patients (tidsets).* For each medicine, keep a list of the patients on it. Who takes both of two medicines? Whoever is on both lists. For three, check a third list. You finish with names to call, not only a number.
+
+You choose how common a combination must be to count as common. Set the bar too high and you miss a rare one that matters; too low and the list is too long to read. All three ways give exactly the same list for the same bar. The new ones are other routes to one answer: they do not make it truer, and none of them says that a combination does harm.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `09_association_rules/02_fp_eclat/01_fp_tree_vertical_formats.ipynb`</sub>

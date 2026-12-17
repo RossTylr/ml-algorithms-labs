@@ -5227,3 +5227,58 @@ def test_association_prescribing_probability():
         got = (X[:, [names.index(i) for i in items]].all(1) & (ae if event else True))[k].mean()
         p = P(items, b, event)
         assert got == approx(p, abs=4 * math.sqrt(p * (1 - p) / k.sum()))
+
+
+def test_association_fp_tree():
+    t = asn.fp_tree([sorted(b) for b in _FIVE], 3)
+    path = lambda v: "" if v == 0 else path(t["parent"][v]) + t["item"][v]
+    assert {path(v): t["count"][v] for v in range(1, 7)} == {"a": 4, "ab": 3, "abc": 2, "ac": 1, "b": 1, "bc": 1} and len(t["item"]) == 7
+    assert t["support"] == {"a": 4, "b": 4, "c": 4} and t["count"][0] == 5 and sum(t["count"][v] for v in t["links"]["c"]) == 4
+    rng = np.random.default_rng(0)                                         # non-root nodes = distinct non-empty prefixes; any order, same counts
+    rows = [np.flatnonzero(x).tolist() for x in rng.random((400, 6)) < 0.5]
+    for order in (None, [5, 3, 1, 0, 2, 4]):
+        t = asn.fp_tree(rows, 1, order=order)
+        at = {i: r for r, i in enumerate(t["links"])}
+        paths = {tuple(sorted(b, key=at.get))[:m] for b in rows for m in range(1, len(b) + 1)}
+        assert len(t["item"]) - 1 == len(paths) <= 2 ** 6 - 1
+        assert {i: sum(t["count"][v] for v in vs) for i, vs in t["links"].items()} == t["support"]
+    assert list(asn.fp_tree(rows, 1, order=[5, 3, 1, 0, 2, 4])["links"]) == [5, 3, 1, 0, 2, 4]
+    assert asn.fp_tree([["x"], ["x", "y"]], 3, weights=[2, 1])["support"] == {"x": 3}      # y has weight 1 and is dropped
+
+
+def test_association_fp_growth():
+    X, names = asn.basket_matrix(_FIVE)
+    out = asn.fp_growth(X, names, 0.6)
+    assert out["count"] == {("a",): 4, ("b",): 4, ("c",): 4, ("a", "b"): 3, ("a", "c"): 3, ("b", "c"): 3}
+    assert {k: out[k] for k in ("first", "trees", "nodes", "steps", "counted")} == dict(first=6, trees=3, nodes=10, steps=6, counted=7)
+
+
+def test_association_eclat():
+    X, names = asn.basket_matrix(_FIVE)
+    out = asn.eclat(X, names, 0.6)
+    assert out["count"] == {("a",): 4, ("b",): 4, ("c",): 4, ("a", "b"): 3, ("a", "c"): 3, ("b", "c"): 3}
+    assert out["levels"] == [dict(k=1, joined=3, frequent=3, reads=0, stored=12), dict(k=2, joined=3, frequent=3, reads=24, stored=9),
+                             dict(k=3, joined=1, frequent=0, reads=6, stored=0)]
+    d = asn.eclat(X, names, 0.6, "diffs")
+    assert d["count"] == out["count"] and [l["stored"] for l in d["levels"]] == [12, 3, 0]     # {2}, {1}, {1}
+    assert [l["stored"] for l in asn.eclat(X, names, 0.6, "bits")["levels"]] == [3, 3, 0]
+
+
+def test_association_apriori_scan():
+    X, names = asn.basket_matrix(_FIVE)
+    out = asn.apriori_scan(X, names, 0.6)
+    assert out["looks"] == 23 and out["counted"] == 7 and out["count"] == asn.apriori(X, names, 0.6)["count"]
+
+
+def test_association_every_search_agrees():
+    rng = np.random.default_rng(3)
+    X, names = rng.random((300, 9)) < rng.uniform(0.2, 0.8, 9), list("abcdefghi")
+    for ms in (0.4, 0.1, 0.02):
+        want = asn.apriori(X, names, ms)
+        counted = sum(l["counted"] for l in want["levels"])
+        scan, fp = asn.apriori_scan(X, names, ms), asn.fp_growth(X, names, ms)
+        assert scan["count"] == fp["count"] == want["count"] and scan["counted"] == counted
+        for form in ("ids", "diffs", "bits"):
+            e = asn.eclat(X, names, ms, form)
+            assert e["count"] == want["count"] and sum(l["frequent"] for l in e["levels"]) == len(want["count"])
+    assert asn.eclat(X, names, 0.95)["count"] == asn.fp_growth(X, names, 0.95)["count"] == {}   # nothing common enough

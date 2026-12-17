@@ -2,6 +2,8 @@
 medicine lists, how the Apriori search finds every common combination without counting them all, and the three numbers
 that grade a rule "patients with A also have C": support, confidence and lift. prescribing_probability is the truth
 they are checked against: the exact chance of any combination under datasets.load_prescribing's own mechanism.
+fp_tree, fp_growth, eclat and apriori_scan (FP-Growth and Eclat, 01) find the same combinations as apriori by other
+routes, and count the reads each route makes.
 
 X holds one row per patient and one True/False column per item; names[j] is column j's item.
 """
@@ -16,7 +18,8 @@ import pandas as pd
 
 from .queries import generator_risk
 
-__all__ = ["basket_matrix", "rule_measures", "apriori", "association_rules", "lift_interval", "prescribing_probability"]
+__all__ = ["basket_matrix", "rule_measures", "apriori", "association_rules", "lift_interval", "prescribing_probability",
+           "fp_tree", "fp_growth", "eclat", "apriori_scan"]
 
 BANDS = {"18-39": (0.20, 1), "40-64": (0.35, 2), "65-79": (0.30, 3), "80+": (0.15, 4)}  # load_prescribing: share, Poisson mean
 RISKY = ("pain", "anticoag", "mental_health")   # the classes whose drugs enter the generator's adverse-event rule
@@ -214,3 +217,206 @@ def prescribing_probability(items, band: str | None = None, event: bool = False)
             w = share * size[m] / math.comb(len(DRUG_CLASSES), m)
             total += w * sum(_given_classes(frozenset(have), need, event) for have in combinations(DRUG_CLASSES, m) if must <= set(have))
     return total
+
+
+def _rows(X) -> list:
+    return [np.flatnonzero(x).tolist() for x in np.asarray(X, bool)]
+
+
+def _need(min_support: float, n: int) -> int:
+    return max(1, math.ceil(min_support * n - 1e-9))
+
+
+def fp_tree(baskets, min_count: int, order=None, weights=None) -> dict:
+    """The frequent-pattern tree: every basket written as a path from one root, shared openings stored once
+    (Han, Pei and Yin 2000).
+
+    🗣️ Plain: put each patient's medicines in one agreed order, commonest first, and file the lists like routes on a
+    map. Two lists that open the same way share that stretch of road, with a tally of how many patients used it.
+    💻 Developer: two passes. Pass 1 counts items, weighted; pass 2 inserts each basket's kept items in order, adding
+    its weight to every node on its path. order: items in path order (default: count falling, then the item itself);
+    items under min_count are dropped. Returns parallel lists item, parent, count (node 0 is the root), links {item:
+    its nodes}, support {item: count}, counted (distinct items seen in pass 1). O(ticks·log) time, O(nodes) memory.
+    🔬 Technical: the prefix tree of the baskets after projection on the frequent items and sorting by a fixed total
+    order. Non-root nodes = distinct non-empty prefixes ≤ min(ticks, 2^d − 1) for d kept items. The counts over links[a]
+    sum to a's support, and the paths above them hold everything needed to count any set whose last item is a. The
+    order changes the size of the tree, never a count; commonest-first is a heuristic, not the minimum.
+
+    Hand-derived: {a, b, c}, {a, b}, {a, c}, {b, c}, {a, b, c} at 3: order a, b, c (4 each); nodes a4, ab3, abc2, ac1,
+    b1, bc1 = 6 for 12 ticks.
+    """
+    weights = [1] * len(baskets) if weights is None else weights
+    seen: dict = {}
+    for b, w in zip(baskets, weights):
+        for i in b:
+            seen[i] = seen.get(i, 0) + w
+    kept = sorted(seen, key=lambda i: (-seen[i], i)) if order is None else [i for i in order if i in seen]
+    kept = [i for i in kept if seen[i] >= min_count]
+    rank = {i: r for r, i in enumerate(kept)}
+    item, parent, count, kids, links = [None], [-1], [0], [{}], {i: [] for i in kept}
+    for b, w in zip(baskets, weights):
+        at = 0
+        count[0] += w
+        for i in sorted((i for i in b if i in rank), key=rank.__getitem__):
+            if i not in kids[at]:
+                kids[at][i] = len(item)
+                links[i].append(len(item))
+                item.append(i), parent.append(at), count.append(0), kids.append({})
+            at = kids[at][i]
+            count[at] += w
+    return dict(item=item, parent=parent, count=count, links=links, support={i: seen[i] for i in kept}, counted=len(seen))
+
+
+def fp_growth(X, names, min_support: float) -> dict:
+    """Every combination held by at least a min_support share of the patients, read off FP-trees.
+
+    🗣️ Plain: take the rarest medicine on the map, walk back from each place it appears to the start, and note what was
+    passed on the way. Those notes are a smaller map of its patients; repeat on that. The baskets are never read again.
+    💻 Developer: grow(tree, suffix): for each item a, least common first: record suffix + a; walk up from each node in
+    links[a] (its conditional pattern base, weighted by the node's count); build fp_tree of those paths; recurse. No
+    single-path short cut. Returns {'n', 'min_count', 'count': as apriori's, 'first': nodes in the first tree, 'trees',
+    'nodes': over all trees, 'steps': parent moves in all walks, 'counted': combinations given a count}. Time O(steps)
+    after the first tree; memory the first tree plus one smaller tree per level of recursion.
+    🔬 Technical: divide and conquer on the last item: {S : max S = a} is mined from the baskets containing a, cut to the
+    items before a, so every frequent set is produced once. No set is joined from two others, hence "without candidate
+    generation", but each item of a pattern base is counted, frequent or not, and those counts are the same negative
+    border Apriori tests, less the sets nobody holds, plus those Apriori's all-subsets rule would have pruned.
+
+    Hand-derived: the five baskets of fp_tree at 0.6: a 4, b 4, c 4, ab 3, ac 3, bc 3. 3 trees of 6, 3 and 1 nodes; 6
+    steps (c: 2 + 1 + 1, b: 1, b within c: 1); 7 counted (a, b, c; ac, bc; abc = 2, dropped; ab).
+    """
+    n = len(X)
+    need = _need(min_support, n)
+    found: dict = {}
+    work = dict(trees=0, nodes=0, steps=0, counted=0)
+
+    def grow(tree, suffix):
+        work["trees"] += 1
+        work["nodes"] += len(tree["item"]) - 1
+        item, parent, count = tree["item"], tree["parent"], tree["count"]
+        for a in reversed(tree["links"]):
+            s = suffix + (a,)
+            found[s] = tree["support"][a]
+            paths, weights = [], []
+            for v in tree["links"][a]:
+                path, u = [], parent[v]
+                while u:
+                    path.append(item[u])
+                    u = parent[u]
+                if path:
+                    work["steps"] += len(path)
+                    paths.append(path), weights.append(count[v])
+            if paths:
+                sub = fp_tree(paths, need, weights=weights)
+                work["counted"] += sub["counted"]
+                if sub["links"]:
+                    grow(sub, s)
+
+    first = fp_tree(_rows(X), need)
+    work["counted"] = first["counted"]
+    grow(first, ())
+    return {"n": n, "min_count": need, "count": {tuple(names[j] for j in sorted(s)): c for s, c in found.items()},
+            "first": len(first["item"]) - 1, **work}
+
+
+def eclat(X, names, min_support: float, form: str = "ids") -> dict:
+    """Every combination held by at least a min_support share of the patients, by overlapping lists of patients
+    (Zaki 2000).
+
+    🗣️ Plain: for each medicine keep the list of patients on it. Who has both? Whoever is on both lists. Overlap that
+    with a third list for three medicines, and so on.
+    💻 Developer: depth-first over sets sharing a prefix, rarest item first. form 'ids': the patient numbers, t(Sxy) =
+    t(Sx) ∩ t(Sy); 'diffs': what is lost, d(Sxy) = d(Sy) − d(Sx) and count(Sxy) = count(Sx) − |d(Sxy)|; 'bits': one bit
+    per patient, AND and a population count. Returns {'n', 'min_count', 'count': as apriori's, 'levels': per size k
+    'joined', 'frequent', 'reads' (entries in the two lists of each join) and 'stored' (entries kept for the frequent
+    sets)}; an entry is a patient number, or a 64-bit word for 'bits'. Memory: the lists of one prefix class per level.
+    🔬 Technical: supp(S) = |t(S)| with t(S) = ∩_{i ∈ S} t(i), so support is counted without the baskets. Sxy is joined
+    only from frequent Sx and Sy; the other subsets are not checked, so it joins at least as many sets as Apriori counts
+    in the same item order. Diffsets (Zaki and Gouda 2003): |d(Sxy)| = supp(Sx) − supp(Sxy) < |t(Sxy)| iff P̂(y | Sx) > 1/2.
+
+    Hand-derived: the five baskets of fp_tree, patients 0–4, at 0.6: t(a) = {0, 1, 2, 4}, t(b) = {0, 1, 3, 4}, t(ab) =
+    {0, 1, 4}, t(ac) = {0, 2, 4}; abc joined, {0, 4}, dropped. 3 + 1 joins, 3·8 + 6 = 30 ids read, 12 + 9 stored. As
+    diffs d(ab) = {2}, d(ac) = {1}, d(abc) = {1}: 3 − 1 = 2.
+    """
+    X = np.asarray(X, bool)
+    n, d = X.shape
+    need, words, support = _need(min_support, n), -(-n // 64), X.sum(0).tolist()
+    start = sorted((j for j in range(d) if support[j] >= need), key=lambda j: (support[j], j))
+    if form == "bits":
+        col = {j: int.from_bytes(np.packbits(X[:, j], bitorder="little").tobytes(), "little") for j in start}
+    else:
+        col = {j: frozenset(np.flatnonzero(X[:, j]).tolist()) for j in start}
+    size = (lambda t: words) if form == "bits" else len
+    found: dict = {}
+    levels = [dict(k=1, joined=d, frequent=len(start), reads=0, stored=sum(size(col[j]) for j in start))]
+
+    def grow(family, k):
+        if len(levels) <= k and len(family) > 1:
+            levels.append(dict(k=k + 1, joined=0, frequent=0, reads=0, stored=0))
+        for at, (s, t, c) in enumerate(family):
+            found[s] = c
+            longer = []
+            for s2, t2, _ in family[at + 1:]:
+                if form == "diffs":
+                    u = t - t2 if k == 1 else t2 - t
+                    c2 = c - len(u)
+                else:
+                    u = t & t2
+                    c2 = u.bit_count() if form == "bits" else len(u)
+                levels[k]["joined"] += 1
+                levels[k]["reads"] += size(t) + size(t2)
+                if c2 >= need:
+                    longer.append((s + s2[-1:], u, c2))
+                    levels[k]["frequent"] += 1
+                    levels[k]["stored"] += size(u)
+            if longer:
+                grow(longer, k + 1)
+
+    grow([((j,), col[j], support[j]) for j in start], 1)
+    return {"n": n, "min_count": need, "count": {tuple(names[j] for j in sorted(s)): c for s, c in found.items()}, "levels": levels}
+
+
+def apriori_scan(X, names, min_support: float) -> dict:
+    """apriori() with its 1994 way of counting: for each size, read every basket and tick off the candidates in it.
+
+    🗣️ Plain: the same shortlist of combinations, but checked by going through all the patients' notes again for each
+    size, where apriori() keeps a list of patients per combination.
+    💻 Developer: candidates by the same join and prune as apriori(). For a basket with b items still in play, look up
+    its C(b, k) combinations in a hash table or test every candidate, whichever is fewer. Returns {'n', 'min_count',
+    'count', 'counted', 'looks': those lookups and tests, with one per tick for single items}. Plain Python; nothing is
+    kept per patient between sizes.
+    🔬 Technical: one database pass per level, so passes = the longest candidate's length. Same candidates, same counts as
+    apriori(); only the representation, horizontal against vertical, differs, so a difference in time is the representation's.
+
+    Hand-derived: the five baskets of fp_tree at 0.6: looks 12 (ticks) + 3 + 1 + 1 + 1 + 3 (pairs) + 2 (the triple, in
+    the two baskets of three) = 23; 7 counted, as apriori().
+    """
+    rows, n = _rows(X), len(X)
+    need = _need(min_support, n)
+    now = {(j,): int(c) for j, c in enumerate(np.asarray(X, bool).sum(0)) if c >= need}
+    count, looks, counted, k = dict(now), sum(map(len, rows)), np.shape(X)[1], 2
+    while now:
+        groups: dict = {}
+        for s in sorted(now):
+            groups.setdefault(s[:-1], []).append(s[-1])
+        joined = (p + pair for p, last in groups.items() for pair in combinations(last, 2))
+        tally = {c: 0 for c in joined if all(c[:m] + c[m + 1:] in now for m in range(k - 2))}
+        sets, alive = [(c, frozenset(c)) for c in tally], {j for s in now for j in s}
+        for row in rows if tally else ():
+            row = [j for j in row if j in alive]
+            mine = math.comb(len(row), k)
+            looks += min(mine, len(tally))
+            if mine <= len(tally):
+                for c in combinations(row, k):
+                    if c in tally:
+                        tally[c] += 1
+            else:
+                held = set(row)
+                for c, s in sets:
+                    if s <= held:
+                        tally[c] += 1
+        counted += len(tally)
+        now = {c: v for c, v in tally.items() if v >= need}
+        count.update(now)
+        k += 1
+    return {"n": n, "min_count": need, "count": {tuple(names[j] for j in s): c for s, c in count.items()}, "counted": counted, "looks": looks}

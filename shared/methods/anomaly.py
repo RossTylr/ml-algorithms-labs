@@ -2,9 +2,9 @@
 
 Monitor faults and the items that show them (Isolation Forest, 01); the local outlier factor and an illness hidden in a
 healthy-looking record (LOF, 01); two boundaries around normal readings, the one-class SVM and the elliptic envelope (02);
-the scores that take one item at a time: Grubbs' test, HBOS, COPOD and ECOD (03); and strips of each patient's last
-hours for an autoencoder to redraw (last_hours; the network is in autoencoders). The Z-score and Tukey's fences are in
-scaling.fit_scaler and wrangling.tukey_fence.
+the scores that take one item at a time: Grubbs' test, HBOS, COPOD and ECOD (03); strips of each patient's last hours for
+an autoencoder to redraw (last_hours; the network is in autoencoders); and several detectors run as one team, with SUOD's
+three shortcuts (04). The Z-score and Tukey's fences are in scaling.fit_scaler and wrangling.tukey_fence.
 
 datasets.load_vitals holds spikes, stuck values and dropouts at a low rate and no drift. inject_monitor_faults adds spikes,
 stuck values and drift at a chosen share of hours, and history_items sets each reading beside the same patient's own last
@@ -22,10 +22,12 @@ from scipy.spatial import cKDTree
 from scipy.stats import chi2, norm, t as t_law
 
 from .classification import _svm_step, svm_kernel
+from .manifold import rp_matrix, rp_transform
 
 __all__ = ["inject_monitor_faults", "history_items", "last_hours", "nearest", "lof_fit", "lof_score", "hide_illness", "cohort_surprise",
            "one_class_svm_fit", "one_class_svm_score", "envelope_fit", "mahalanobis_sq", "vitals_law", "grubbs_critical",
-           "grubbs", "hbos_fit", "hbos_score", "tails_fit", "tail_surprise", "copod_score", "ecod_score"]
+           "grubbs", "hbos_fit", "hbos_score", "tails_fit", "tail_surprise", "copod_score", "ecod_score",
+           "team_fit", "team_score", "share_jobs"]
 
 VITALS = ("hr", "rr", "spo2", "sbp", "temp")
 _COHORT = {  # load_cohort's segment means for the items LOF uses; its SD rule is max(0.18 * mean, 0.3)
@@ -554,3 +556,72 @@ def ecod_score(model: dict, X) -> np.ndarray:
     Hand-derived: as in copod_score: (0, 9) scores 2 log 5 = 3.219; (9, 9) scores the same, and there COPOD does too.
     """
     return np.maximum(*tail_surprise(model, X)).sum(1)
+
+
+def team_fit(Z, learners: dict, project=(), k: int | None = None, stand_in: dict | None = None, seed: int = 42) -> dict:
+    """Several detectors taught on the same past readings and put on one scale, with SUOD's two shortcuts if asked.
+
+    🗣️ Plain: ask several nurses with different habits about the same reading. One marks out of 10, another out of 1,000, so
+    first turn every mark into "how far above this nurse's usual mark?". Two ways to save time: let a slow nurse work from a
+    shortened chart, or let an assistant who has watched that nurse mark the past charts do the marking from then on.
+    💻 Developer: learners maps a name to learn(Z, seed) → score function, higher is odder. Names in `project` see the rows
+    after a random projection to k columns, each member its own. Names in `stand_in` map to a factory seed → regressor with
+    fit(Z, scores) and predict(Z): the detector scores the past, the regressor learns those scores and answers for every new
+    reading. Returns {name: {R, score, centre, spread}}. Teaching costs more with a stand-in, never less: the detector is
+    taught first. From memory of Zhao et al. (2021); the suod library is not installed here.
+    🔬 Technical: member j scores s_j(x) = f_j(R_j x), R_j = I or a k × p Gaussian matrix with E‖Rx‖² = ‖x‖². Pseudo-supervised
+    approximation: g_j = argmin_g Σᵢ (g(R_j xᵢ) − f_j(R_j xᵢ))² over the regressor's class. centre and spread are the mean and SD
+    (divisor n) of f_j over the past, with or without a stand-in. g_j is only fitted where past readings lie.
+
+    Hand-derived: past −1, 0, 1. Scores |x| are 1, 0, 1: centre 2/3, spread √2/3; scores 10x² are 10, 0, 10: 20/3 and 10√2/3.
+    """
+    Z, stand_in, team = np.asarray(Z, float), stand_in or {}, {}
+    for i, (name, learn) in enumerate(learners.items()):
+        R = rp_matrix(Z.shape[1], k or Z.shape[1], seed=seed + i) if name in project else None
+        A = Z if R is None else rp_transform(Z, R)
+        score = learn(A, seed)
+        past = np.asarray(score(A), float)
+        if name in stand_in:
+            g = stand_in[name](seed)
+            g.fit(A, past)
+            score = g.predict
+        team[name] = {"R": R, "score": score, "centre": past.mean(), "spread": past.std() or 1.0}
+    return team
+
+
+def team_score(team: dict, Z) -> np.ndarray:
+    """Every member's verdict on each new reading, in that member's own usual spread; average the row for the team's.
+
+    🗣️ Plain: each nurse says how far above their own usual mark this chart is. The team's verdict is the average.
+    💻 Developer: returns n × m, one column per member in the order taught: .mean(1) is the average, .max(1) the loudest voice.
+    A reading's score does not depend on who else is in Z.
+    🔬 Technical: t_j(x) = (s_j(x) − mean_past s_j) / SD_past s_j; the average is m⁻¹ Σ_j t_j(x). Scores have different
+    shapes, so equal spreads do not give equal say far from the past: a squared score grows faster than the rest.
+
+    Hand-derived: past −1, 0, 1 with scores |x| and 10x². A new 2 scores (2 − 2/3)/(√2/3) = 2.828 and (40 − 20/3)/(10√2/3) =
+    7.071, average 4.950. Let a tree stand in for 10x²: beyond 1/2 it has seen only 10, so it says 10: 0.707, average 1.768.
+    """
+    Z = np.asarray(Z, float)
+    return np.stack([(np.asarray(m["score"](Z if m["R"] is None else rp_transform(Z, m["R"])), float) - m["centre"]) / m["spread"]
+                     for m in team.values()], 1)
+
+
+def share_jobs(costs, workers: int = 2) -> tuple[list[list[int]], np.ndarray]:
+    """Share jobs of known length among workers so that the last one finishes early: longest job first, to whoever is freest.
+
+    🗣️ Plain: two porters, five trolleys. Hand out the heaviest trolley first, and each next one to the porter with the least
+    so far. Handing out the first half of the list to one and the rest to the other can leave one waiting.
+    💻 Developer: returns (jobs of each worker by index, each worker's total). O(m log m + m·workers). The finish time is
+    totals.max(). No sharing beats the longest single job.
+    🔬 Technical: Graham's (1969) longest-processing-time rule: makespan ≤ (4/3 − 1/(3t)) times the best possible on t workers.
+    SUOD as we remember it balances the sum of the ranks of forecast costs; the aim is the same.
+
+    Hand-derived: costs 7, 5, 4, 3, 3 on two workers: 7 | 5, then 4 to the second (9), 3 to the first (10), 3 to the second (12):
+    finish 12. In the order given, three and two: 16. The best possible is 11: 7 + 4 | 5 + 3 + 3.
+    """
+    costs, jobs, total = np.asarray(costs, float), [[] for _ in range(workers)], np.zeros(workers)
+    for j in np.argsort(-costs, kind="stable"):
+        w = int(total.argmin())
+        jobs[w].append(int(j))
+        total[w] += costs[j]
+    return jobs, total

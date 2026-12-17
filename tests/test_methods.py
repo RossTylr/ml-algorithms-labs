@@ -5621,3 +5621,45 @@ def test_anomaly_ecod_score():
     assert (an.copod_score(an.tails_fit(X), new) <= e + 1e-12).all()
     for f in (np.log, lambda a: 1 / a):                                                                 # other units, same score
         assert an.ecod_score(an.tails_fit(f(X)), f(new)) == approx(e)
+
+
+class _Tree:                                                                                            # a stand-in with scikit-learn's two methods
+    def fit(self, X, y):
+        from shared.methods import ensembles as en
+        self.tree = en.regression_tree_fit(X, y)
+
+    def predict(self, X):
+        from shared.methods import ensembles as en
+        return en.regression_tree_predict(self.tree, X)
+
+
+_TWO = {"size": lambda Z, seed: lambda A: np.abs(A).max(1), "square": lambda Z, seed: lambda A: 10 * (A ** 2).sum(1)}
+
+
+def test_anomaly_team_fit():
+    m = an.team_fit([[-1], [0], [1]], _TWO)
+    assert [(v["centre"], v["spread"]) for v in m.values()] == [approx((2 / 3, 2 ** 0.5 / 3)), approx((20 / 3, 10 * 2 ** 0.5 / 3))]
+    Z = np.random.default_rng(3).normal(size=(50, 6))                                                   # one member sees a projection, the other the rows
+    m = an.team_fit(Z, _TWO, project=("square",), k=2, seed=5)
+    assert m["size"]["R"] is None and m["square"]["R"].shape == (2, 6)
+    past = 10 * ((Z @ m["square"]["R"].T) ** 2).sum(1)
+    assert (m["square"]["centre"], m["square"]["spread"]) == approx((past.mean(), past.std()))
+    assert an.team_fit([[1], [1]], _TWO)["size"]["spread"] == 1                                         # a member with nothing to say: no division by 0
+
+
+def test_anomaly_team_score():
+    past = [[-1], [0], [1]]
+    t = an.team_score(an.team_fit(past, _TWO), [[2]])
+    assert t == approx(np.array([[2.828, 7.071]]), abs=1e-3) and t.mean() == approx(4.950, abs=1e-3)
+    t = an.team_score(an.team_fit(past, _TWO, stand_in={"square": lambda seed: _Tree()}), [[2], [200]])
+    assert t[0] == approx([2.828, 0.707], abs=1e-3) and t[0].mean() == approx(1.768, abs=1e-3) and t[1, 1] == t[0, 1]   # the tree's ceiling
+    Z = np.random.default_rng(4).normal(size=(40, 3))
+    m = an.team_fit(Z, _TWO, project=("size",), k=2)
+    assert an.team_score(m, Z).mean(0) == approx([0, 0]) and an.team_score(m, Z).std(0) == approx([1, 1])
+    assert an.team_score(m, Z)[7] == approx(an.team_score(m, Z[7:8])[0])                                # alone or in a round: the same
+
+
+def test_anomaly_share_jobs():
+    jobs, total = an.share_jobs([7, 5, 4, 3, 3])
+    assert jobs == [[0, 3], [1, 2, 4]] and total.tolist() == [10, 12]
+    assert an.share_jobs([9, 1, 1], 2)[1].tolist() == [9, 2] and an.share_jobs([1, 1], 3)[1].tolist() == [1, 1, 0]

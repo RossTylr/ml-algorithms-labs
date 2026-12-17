@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 92 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 93 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1012,3 +1012,11 @@ The score says "I have not practised this", not "this patient is ill". A broken 
 > 📈 *One patient: the network missed the heart rate by {miss[-11, 0]:.0f} beats on average\nin the 12 hours before deterioration, by {miss[7, 18]:.0f} in hours 7 to 18 of it*
 
 <sub>P4 · predict · `10_anomaly_detection/04_learned/01_autoencoder_reconstruction_error.ipynb`</sub>
+
+### SUOD & Method Comparison
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Past ward: {p}. Readings flagged, five vitals worsening:\nteam {v.loc[TEAM, ILL[0]]:.2f}, HBOS alone {v.loc[*
+
+<sub>P5 · predict · `10_anomaly_detection/04_learned/02_suod_method_comparison.ipynb`</sub>

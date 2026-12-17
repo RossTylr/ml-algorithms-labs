@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 88 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 89 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -966,3 +966,11 @@ A reading is *faulty* if a number in it is wrong. Two checks of the result are u
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `10_anomaly_detection/01_isolation/01_random_partitioning_scoring.ipynb`</sub>
+
+### LOF
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Same neighbours, two scores: LOF flagged more of the hidden illness and fewer ordinary frail patients than distance did*
+
+<sub>P1 · predict · `10_anomaly_detection/02_density_based/01_lof.ipynb`</sub>

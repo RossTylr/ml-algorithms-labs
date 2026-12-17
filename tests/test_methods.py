@@ -5412,3 +5412,71 @@ def test_anomaly_history_items():
     assert an.history_items(d, window=1, names=("hr",))["hr from usual"][1:5].tolist() == [2, 0, 0, 58]   # one hour back
     with pytest.raises(ValueError):
         an.history_items(d.iloc[1:])
+
+
+def test_anomaly_nearest():
+    D, I = an.nearest([[0], [1], [2], [10]], k=2)
+    assert D.tolist() == [[1, 2], [1, 1], [1, 2], [8, 9]] and I[3].tolist() == [2, 1] and sorted(I[1]) == [0, 2]
+    D, I = an.nearest([[0], [1], [2], [10]], [[4]], k=2)
+    assert D.tolist() == [[2, 3]] and I.tolist() == [[2, 1]] and an.nearest([[0], [1]], [[4], [5]], k=1)[0].shape == (2, 1)
+    D, I = an.nearest(np.zeros((6, 2)), k=2)                                                        # exact twins: still never itself
+    assert (D == 0).all() and not (I == np.arange(6)[:, None]).any()
+    with pytest.raises(ValueError):
+        an.nearest([[0], [1]], k=2)
+
+
+def test_anomaly_lof_fit():
+    m = an.lof_fit([[0], [1], [2], [10]], k=2)
+    assert m["k_distance"].tolist() == [2, 1, 2, 9] and m["lrd"] == approx([2 / 3, 1 / 2, 2 / 3, 2 / 17])
+    assert m["lof"] == approx([7 / 8, 4 / 3, 7 / 8, 119 / 24])
+    assert an.lof_fit(np.zeros((6, 2)), k=2)["lof"] == approx(np.ones(6))                               # exact twins
+
+
+def test_anomaly_lof_score():
+    assert an.lof_score(an.lof_fit([[0], [1], [2], [10]], k=2), [[4]]) == approx([35 / 24])
+    from sklearn.neighbors import LocalOutlierFactor
+    rng = np.random.default_rng(0)
+    X, new = np.r_[rng.normal(0, 1, (300, 3)), rng.normal(8, 3, (100, 3))], rng.normal(4, 4, (50, 3))
+    K, Kn = an.nearest(X, k=40), an.nearest(X, new, 40)
+    for k in (5, 40):
+        m, sk = an.lof_fit(X, k), LocalOutlierFactor(n_neighbors=k, novelty=True).fit(X)
+        assert m["lof"] == approx(-sk.negative_outlier_factor_) and an.lof_score(m, new) == approx(-sk.score_samples(new))
+        assert an.lof_fit(X, k, K)["lof"] == approx(m["lof"]) and an.lof_score(m, new, Kn) == approx(an.lof_score(m, new))   # sliced
+
+
+def test_anomaly_hide_illness():
+    import pandas as pd
+    d = pd.DataFrame(dict(age=[30.0, 80.0], sbp=[110.0, 150.0], hba1c=[5.0, 7.0], egfr=[99.0, 40.0], ldl=[3.0, 2.0], segment=["healthy", "frail"]))
+    h = an.hide_illness(d, 1)
+    assert h.iloc[0].tolist() == [30, 150, 7, 40, 2, "healthy", "frail"] and h.iloc[1].tolist() == [80, 150, 7, 40, 2, "frail", "none"] and d.sbp[0] == 110
+    from datasets import load_cohort
+    c = load_cohort(2000)
+    h = an.hide_illness(c, 50, seed=3)
+    at, res = (h.hidden_from != "none").to_numpy(), ["sbp", "hba1c", "egfr", "ldl"]
+    assert at.sum() == 50 and (h.segment[at] == "healthy").all() and h.drop(columns="hidden_from")[~at].equals(c[~at])
+    ill = set(map(tuple, c.loc[c.segment.isin(["chronic_stable", "complex", "frail"]), res].to_numpy()))
+    assert set(map(tuple, h.loc[at, res].to_numpy())) <= ill and h[at].drop(columns=res + ["hidden_from"]).equals(c[at].drop(columns=res))
+    assert an.hide_illness(c, 0).drop(columns="hidden_from").equals(c)
+    with pytest.raises(ValueError):
+        an.hide_illness(d, 2)
+
+
+def test_anomaly_cohort_surprise():
+    import pandas as pd
+    d = pd.DataFrame(dict(segment=["healthy"] * 2, ed_visits=[0.0, 1.0], egfr=[95.0, 95 + 17.1]))
+    assert an.cohort_surprise(d, ("ed_visits", "egfr")) == approx(np.array([[0.191, 7.516], [4.789, 8.516]]), abs=1e-3)
+    far = pd.DataFrame(dict(segment=["healthy"], ed_visits=[30.0]))
+    assert np.isfinite(an.cohort_surprise(far, ("ed_visits",))).all()                                  # far tail: no log of 0
+    from datasets import load_cohort                                                                   # the generator's own patients agree
+    c = load_cohort(60000, seed=5)
+    S = an.cohort_surprise(c)
+    for s, g in c.groupby("segment"):
+        i = (c.segment == s).to_numpy()
+        for j, v in enumerate(("age", "gp_visits", "ed_visits", "meds", "sbp", "hba1c", "egfr", "ldl")):
+            if j < 4:
+                x = g[v].mode()[0]
+                p = float(np.exp(-S[i & (c[v] == x).to_numpy(), j][0] / 2))
+                assert (g[v] == x).mean() == approx(p, abs=4.5 * math.sqrt(p * (1 - p) / len(g)))
+            else:
+                mu = {"healthy": (118, 5.3, 95, 2.8), "rising_risk": (134, 5.9, 85, 3.4), "chronic_stable": (138, 7.1, 70, 2.5), "complex": (142, 7.8, 52, 2.3), "frail": (130, 6.4, 40, 2.0)}[s][j - 4]
+                assert S[i, j].mean() == approx(1 + math.log(2 * math.pi * max(0.18 * mu, 0.3) ** 2), abs=4.5 * math.sqrt(2 / len(g)))

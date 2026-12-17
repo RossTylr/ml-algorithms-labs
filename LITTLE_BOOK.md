@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 87 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 88 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -950,3 +950,19 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `09_association_rules/03_metrics_sequential/02_gsp_prefixspan.ipynb`</sub>
+
+## 10 — Anomaly Detection
+
+### Random Partitioning & Scoring
+
+A *reading* here is one patient's five vital signs (heart rate, breathing rate, oxygen level, blood pressure, temperature) at one hour. Picture 256 soldiers on parade, each standing for one reading. A sergeant picks one *item* at random (say, heart rate) and calls a random cut-off somewhere between the lowest and the highest on parade: everyone above it steps right. The sergeant does the same within each smaller group, for at most 8 calls. A soldier with a heart rate of 140 among ordinary ones soon stands alone; an ordinary one stays in a crowd for many calls. The number of calls it takes is the *path length* (a soldier still in a group at the end is given the extra calls such a group would typically need). An *isolation forest* repeats the parade 100 times with different soldiers and averages. Its *score* is near 1 for a reading singled out in few calls, 0.5 for one that took the typical number, and lower for one deep in the crowd. Nobody tells it which readings are faulty, and the past readings it learns from include faulty ones.
+
+Readings with the highest scores are *held*: set aside for a person to check. *Contamination* is a number the analyst sets: the share of past readings that should count as odd. It decides only where the line is drawn.
+
+The catch is that the sergeant picks the item at random. A reading that is wildly odd on one item out of ten is missed every time another item is called. A reading that is odd on many items is picked out by any of them, and one is usually called. So the score says "odd overall", not "broken".
+
+A reading is *faulty* if a number in it is wrong. Two checks of the result are used throughout. *Sensitivity* is the share of faulty readings that were held. *Specificity* is the share of genuine readings let through.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `10_anomaly_detection/01_isolation/01_random_partitioning_scoring.ipynb`</sub>

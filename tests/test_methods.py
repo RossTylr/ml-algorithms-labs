@@ -5372,3 +5372,43 @@ def test_association_start_order_probability():
     for order in [("paracetamol", "statin"), ("statin", "opioid"), ("paracetamol", "insulin"), ("metformin", "ppi", "insulin"), ("nsaid", "gabapentinoid")]:
         p = T(order, lads, 0.7)
         assert len(asn.project(seqs, tuple((d,) for d in order))) / 30000 == approx(p, abs=4 * math.sqrt(p * (1 - p) / 30000))
+
+
+# ── anomaly ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import anomaly as an  # noqa: E402
+
+
+def _ward(n, H, seed=0):
+    import pandas as pd
+    rng = np.random.default_rng(seed)
+    d = pd.DataFrame(dict(patient_id=np.repeat(np.arange(n), H), hour=np.tile(np.arange(H), n)))
+    for v, m, s in (("hr", 78, 8), ("rr", 16, 2), ("spo2", 96, 1), ("sbp", 125, 9), ("temp", 36.8, 0.2)):
+        d[v] = rng.normal(m, s, n * H).round(1)
+    return d
+
+
+def test_anomaly_inject_monitor_faults():
+    d = _ward(10, 60)
+    f = an.inject_monitor_faults(d, 0.2, seed=1)
+    assert f.fault.value_counts().to_dict() == {"none": 528, "spike": 24, "stuck": 24, "drift": 24} and (f.fault[f.hour < 24] == "none").all()
+    assert (f.fault_hour == 1).sum() == 24 + 4 + 2 and f.fault_hour.max() == 12
+    ok = (f.fault == "none").to_numpy()
+    assert (f.loc[ok, list(an.VITALS)] == d.loc[ok, list(an.VITALS)]).all().all()                       # every other reading untouched
+    sp, dr, st_ = f.fault == "spike", f.fault == "drift", f.fault == "stuck"
+    assert np.abs((f.hr - d.hr)[sp]).to_numpy() == approx(60) and np.abs((f.sbp - d.sbp)[dr]).to_numpy() == approx(3 * f.fault_hour[dr].to_numpy())
+    for v in ("hr", "spo2"):
+        x = f[v][st_].to_numpy().reshape(4, 6)
+        assert (x == x[:, :1]).all() and (x[:, 0] == d[v][st_].to_numpy().reshape(4, 6)[:, 0]).all()      # the first frozen hour is true
+    with pytest.raises(ValueError):
+        an.inject_monitor_faults(d, 3.0)
+
+
+def test_anomaly_history_items():
+    d = _ward(2, 5)
+    d["hr"] = [70, 72, 72, 72, 130] * 2
+    h = an.history_items(d, names=("hr",))
+    assert list(h) == ["hr from usual", "hr unchanged"] and math.isnan(h.iloc[0, 0])
+    assert h["hr from usual"][1:5].tolist() == [2, 1, 0, 58] and h["hr unchanged"].tolist() == [0, 0, 1, 2, 0] * 2
+    assert an.history_items(d, window=1, names=("hr",))["hr from usual"][1:5].tolist() == [2, 0, 0, 58]   # one hour back
+    with pytest.raises(ValueError):
+        an.history_items(d.iloc[1:])

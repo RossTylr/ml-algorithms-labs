@@ -5152,3 +5152,78 @@ def test_selection_shadow_select():
     X = np.c_[rng.normal(size=400) + y, rng.normal(size=(400, 3))]
     out = sel.shadow_select(X, y, sel.filter_scores)
     assert out["keep"].tolist() == [True, False, False, False] and out["real"].shape == (20, 4) and out["bar"].shape == (20,)
+
+
+# ── association ─────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import association as asn  # noqa: E402
+
+_FIVE = [{"a", "b", "c"}, {"a", "b"}, {"a", "c"}, {"b", "c"}, {"a", "b", "c"}]
+
+
+def test_association_basket_matrix():
+    X, names = asn.basket_matrix([{"a", "b"}, {"b"}, set()])
+    assert names == ["a", "b"] and X.astype(int).tolist() == [[1, 1], [0, 1], [0, 0]]
+    X, names = asn.basket_matrix([["a", "z"], ["b"]], ["b", "a"])        # the given order, and z is dropped
+    assert names == ["b", "a"] and X.astype(int).tolist() == [[0, 1], [1, 0]]
+
+
+def test_association_rule_measures():
+    assert asn.rule_measures(10, 4, 5, 3) == approx({"support": 0.3, "confidence": 0.75, "lift": 1.5})
+    assert asn.rule_measures(10, 4, 8, 3)["lift"] == approx(0.9375)
+    out = asn.rule_measures(10, np.array([4, 5]), np.array([5, 4]), 3)   # lift is symmetric, confidence is not
+    assert out["lift"] == approx([1.5, 1.5]) and out["confidence"] == approx([0.75, 0.6])
+
+
+def test_association_apriori():
+    X, names = asn.basket_matrix(_FIVE)
+    out = asn.apriori(X, names, 0.6)
+    assert out["count"] == {("a",): 4, ("b",): 4, ("c",): 4, ("a", "b"): 3, ("a", "c"): 3, ("b", "c"): 3}
+    assert out["levels"][2] == dict(k=3, joined=1, pruned=0, counted=1, frequent=0) and out["min_count"] == 3
+    out = asn.apriori(X, names, 0.8)
+    assert set(out["count"]) == {("a",), ("b",), ("c",)} and [l["counted"] for l in out["levels"]] == [3, 3]
+    from itertools import combinations                                    # every subset counted the slow way agrees
+    rng = np.random.default_rng(0)
+    X = rng.random((300, 8)) < rng.uniform(0.3, 0.8, 8)
+    names = list("abcdefgh")
+    slow = {tuple(names[j] for j in s): int(X[:, list(s)].all(1).sum()) for k in range(1, 9) for s in combinations(range(8), k)}
+    out = asn.apriori(X, names, 0.1)
+    assert out["count"] == {s: c for s, c in slow.items() if c >= 30}
+    assert all(l["joined"] == l["pruned"] + l["counted"] for l in out["levels"]) and sum(l["pruned"] for l in out["levels"]) > 0
+    assert asn.apriori(X, names, 0.1, max_len=2)["count"] == {s: c for s, c in slow.items() if c >= 30 and len(s) <= 2}
+
+
+def test_association_association_rules():
+    X, names = asn.basket_matrix(_FIVE)
+    R = asn.association_rules(asn.apriori(X, names, 0.6))
+    assert len(R) == 6 and R.confidence.tolist() == approx([0.75] * 6) and R.lift.tolist() == approx([0.9375] * 6)
+    assert len(asn.association_rules(asn.apriori(X, names, 0.6), min_confidence=0.8)) == 0
+    R = asn.association_rules(asn.apriori(X, names, 0.4), consequents=["c"])
+    r = R[R.antecedent == ("a", "b")].iloc[0]                             # 2 of the 3 with a and b also have c; base 4 of 5
+    assert set(R.consequent) == {"c"} and (r.n_a, r.n_c, r.n_ac) == (3, 4, 2) and r.lift == approx((2 / 3) / 0.8)
+
+
+def test_association_lift_interval():
+    assert asn.lift_interval(100, 50, 50, 25) == approx((0.8220, 1.2165), abs=1e-4)
+    rng = np.random.default_rng(1)                                        # holds a known lift in about 95% of samples
+    a, u = rng.random((4000, 1500)) < 0.3, rng.random((4000, 1500))
+    c = u < np.where(a, 0.3, 0.15)                                        # P(c) = 0.195, true lift 0.3/0.195
+    lo, hi = asn.lift_interval(1500, a.sum(1), c.sum(1), (a & c).sum(1))
+    assert np.mean((lo <= 0.3 / 0.195) & (0.3 / 0.195 <= hi)) == approx(0.95, abs=0.015)
+
+
+def test_association_prescribing_probability():
+    P = asn.prescribing_probability
+    assert P(("cond:gi",), "18-39") == approx(2 / 7, abs=1e-4) and P(("ppi",)) / P(("cond:gi",)) == approx(0.7397, abs=1e-4)
+    assert P(("nsaid", "warfarin"), "18-39") / P(("nsaid",), "18-39") / P(("warfarin",), "18-39") == approx(0.875, abs=1e-3)
+    assert P(("nsaid", "cond:pain")) == approx(P(("nsaid",))) and P(("nsaid", "warfarin"), event=True) == approx(P(("nsaid", "warfarin")))
+    from datasets import load_prescribing                                 # the generator's own patients agree, to sampling error
+    f = load_prescribing(n_patients=40000, seed=7, as_frame=True)
+    by = f.groupby("patient_id")
+    X, names = asn.basket_matrix(list(by.item.agg(list)), ["statin", "ssri", "mirtazapine", "nsaid", "cond:gi", "lmwh"])
+    band, ae = by.age_band.first().to_numpy(), by.adverse_event.first().to_numpy() == 1
+    for items, b, event in [(("statin",), None, False), (("ssri", "mirtazapine"), None, True), (("nsaid", "lmwh"), "80+", True),
+                            (("nsaid", "cond:gi"), "40-64", False), (("nsaid", "lmwh", "statin"), None, False), ((), "65-79", True)]:
+        k = band == b if b else np.ones(len(X), bool)
+        got = (X[:, [names.index(i) for i in items]].all(1) & (ae if event else True))[k].mean()
+        p = P(items, b, event)
+        assert got == approx(p, abs=4 * math.sqrt(p * (1 - p) / k.sum()))

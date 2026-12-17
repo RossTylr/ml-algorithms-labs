@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 83 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 84 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -898,3 +898,13 @@ Drills and finished panels are both marked by the *AUC*: the chance that the ris
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `08_dimensionality_reduction/05_feature_selection/01_feature_selection_filter_wrapper_embedded.ipynb`</sub>
+
+## 09 — Association Rules
+
+### Apriori — Support, Confidence, Lift & Itemsets
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *High-confidence rules with lift near 1 pointed at what most patients already had:\n*
+
+<sub>P2 · explain · `09_association_rules/01_apriori/01_apriori_support_confidence_lift_itemsets.ipynb`</sub>

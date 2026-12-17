@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 94 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 95 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1038,3 +1038,21 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Past ward: {p}. Readings flagged, five vitals worsening:\nteam {v.loc[TEAM, ILL[0]]:.2f}, HBOS alone {v.loc[*
 
 <sub>P5 · predict · `10_anomaly_detection/04_learned/02_suod_method_comparison.ipynb`</sub>
+
+## 15 — Neural Network Foundations
+
+### Perceptron to MLP — Hidden Layers & Universal Approximation
+
+Picture a triage desk with a points score: a point for each raised marker, refer above a set total. That works when every raised marker makes the condition likelier. It cannot work here, where one raised marker means yes and two mean no. A score that only climbs cannot say no, then yes, then no.
+
+A *neuron* is that kind of clerk. It weighs each marker, adds them up and answers with a number between 0 (no) and 1 (yes). Alone, it can only split patients with one straight line across a chart of the two markers.
+
+A *neural network* puts a row of clerks between the markers and the decision. One might ask "is marker 1 raised but not marker 2?", another the reverse. The senior at the end never sees the markers, only the clerks' answers, and says yes if either clerk does. The row in the middle is the *hidden layer*.
+
+Nobody tells the clerks what to ask. They start with random opinions. We show them past patients whose diagnosis is known, and each clerk then changes their weights a little, according to their share of the blame for the mistakes. This is repeated many times. The clerks must start with different opinions: two who start the same get the same blame, stay copies of each other, and count as one.
+
+More clerks can draw more complicated patterns. Take any pattern without sudden jumps, over a fixed range of marker values: some large enough team comes as close to it as you like. That promises only that such a team exists. It does not promise that training will find it, or that your past patients are enough to teach it.
+
+> 📈 *400 patients, 1,000 sweeps: {T2.error[400, 2]:.3f} with two\nneurons, {T2.error[400, 8]:.3f} with eight*
+
+<sub>P1 · predict · `15_neural_foundations/01_neurons/01_perceptron_to_mlp_hidden_layers_universal_approximation.ipynb`</sub>

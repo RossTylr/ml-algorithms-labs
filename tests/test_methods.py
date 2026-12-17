@@ -5725,3 +5725,66 @@ def test_evaluation_equalised_odds_flag():
     a = ev.group_audit(Y, R, q, G)
     assert q.mean() == approx(0.35) and np.ptp(a["sensitivity"]) < 1e-9 and np.ptp(a["specificity"]) < 1e-9     # exactly equal where it was fitted
     assert q.min() >= 0 and q.max() <= 1
+
+
+# ── networks (15.01.01) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import networks as nn  # noqa: E402
+
+_XOR = (np.array([[0, 0], [0, 1], [1, 0], [1, 1.0]]), np.array([0, 1, 1, 0]))
+
+
+def _hand_net():
+    """The hand-built XOR network of the docstrings: two hidden neurons with opposite weights, both off when the markers agree."""
+    return [[np.array([[[6.0, -6.0], [-6.0, 6.0]]]), np.full((1, 1, 2), -3.0)], [np.array([[[8.0], [8.0]]]), np.full((1, 1, 1), -4.0)]]
+
+
+def test_networks_mlp_init():
+    net = nn.mlp_init([2, 3, 1], starts=4, spread=0.3)
+    assert [W.shape for W, _ in net] == [(4, 2, 3), (4, 3, 1)] and [b.shape for _, b in net] == [(4, 1, 3), (4, 1, 1)]
+    assert sum(a[0].size for layer in net for a in layer) == 13 and max(abs(a).max() for layer in net for a in layer) <= 0.3
+    same = nn.mlp_init([2, 3, 1], starts=4, spread=0.3, same=True)
+    assert len(np.unique(np.concatenate([a[0].ravel() for layer in same for a in layer]))) == 5
+    default = nn.mlp_init([2, 4, 1], starts=50)
+    assert np.abs(default[0][0]).max() <= 1.0 and not default[0][1].any()                      # Glorot: √(6/(2 + 4)) = 1, biases 0
+
+
+def test_networks_mlp_forward():
+    _, H, P = nn.mlp_forward(_hand_net(), _XOR[0])
+    assert H[0, 0] == approx([0.0474, 0.0474], abs=5e-5) and H[0, 2] == approx([0.9526, 0.0001], abs=5e-5)
+    assert P[0, [0, 2], 0] == approx([0.0376, 0.9740], abs=5e-5)
+
+
+def test_networks_mlp_predict_proba():
+    p = nn.mlp_predict_proba(_hand_net(), _XOR[0])
+    assert p.shape == (1, 4) and p[0] == approx([0.0376, 0.9740, 0.9740, 0.0376], abs=5e-5)
+
+
+def test_networks_mlp_loss_grad():
+    zero = [[np.zeros((1, 2, 1)), np.zeros((1, 1, 1))], [np.zeros((1, 1, 1)), np.zeros((1, 1, 1))]]
+    out = nn.mlp_loss_grad(zero, *_XOR)
+    assert out["loss"][0] == approx(math.log(2)) and all(not g.any() for layer in out["grads"] for g in layer)
+    one = [[np.ones((1, 1, 1)), np.zeros((1, 1, 1))], [np.ones((1, 1, 1)), np.zeros((1, 1, 1))]]
+    out = nn.mlp_loss_grad(one, [[1.0]], [1])
+    assert out["p"][0, 0] == approx(0.675038, abs=1e-6)
+    assert (out["grads"][1][0].item(), out["grads"][0][0].item()) == approx((-0.237567, -0.063892), abs=1e-6)
+    for loss in ("log", "squared"):                                                            # against numerical slopes, two networks at once
+        net = nn.mlp_init([2, 3, 1], starts=2, seed=1)
+        num = _numeric_grad(lambda: nn.mlp_loss_grad(net, *_XOR, loss)["loss"].sum(), [a for layer in net for a in layer])
+        ana = [g for layer in nn.mlp_loss_grad(net, *_XOR, loss)["grads"] for g in layer]
+        assert all(np.allclose(a, b, atol=1e-7) for a, b in zip(ana, num))
+    with pytest.raises(ValueError):
+        nn.mlp_loss_grad(one, [[1.0]], [1], "hinge")
+
+
+def test_networks_mlp_fit():
+    X, y = _XOR
+    paper = dict(loss="squared", how="momentum", lr=0.1, spread=0.3)
+    same = nn.mlp_fit(X, y, (3,), starts=5, n_sweeps=300, same=True, **paper)
+    assert np.ptp(same["layers"][0][0], axis=2).max() == 0 and same["loss"].shape == (301, 5)   # equal start, equal for ever
+    one = nn.mlp_fit(X, y, (), n_sweeps=3000, lr=0.05)
+    assert one["loss"][-1, 0] == approx(math.log(2), abs=1e-6) and nn.mlp_predict_proba(one["layers"], X)[0] == approx([0.5] * 4, abs=1e-3)
+    assert nn.mlp_fit(X, [0, 0, 0, 1], (), n_sweeps=3000, lr=0.05)["right"][-1, 0] == 1
+    two = nn.mlp_fit(X, y, (2,), starts=20, n_sweeps=2000, lr=0.05)
+    assert (two["right"][-1] == 1).mean() > 0.5
+    pair = nn.mlp_fit(np.stack([X, X]), np.stack([y, 1 - y]), (2,), starts=2, n_sweeps=5)         # own patients per network
+    assert pair["right"].shape == (6, 2)

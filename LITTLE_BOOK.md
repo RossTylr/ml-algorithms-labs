@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 86 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 87 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -942,3 +942,11 @@ No score says that the medicines did the harm. The group may share something els
 > 📈 *Confidence, lift and conviction gave one order; Zhang and leverage each moved ssri+mirtazapine up the list*
 
 <sub>P2 · decide · `09_association_rules/03_metrics_sequential/01_conviction_leverage_zhang.ipynb`</sub>
+
+### GSP & PrefixSpan
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `09_association_rules/03_metrics_sequential/02_gsp_prefixspan.ipynb`</sub>

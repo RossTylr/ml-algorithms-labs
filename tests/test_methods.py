@@ -5307,3 +5307,68 @@ def test_association_every_search_agrees():
             e = asn.eclat(X, names, ms, form)
             assert e["count"] == want["count"] and sum(l["frequent"] for l in e["levels"]) == len(want["count"])
     assert asn.eclat(X, names, 0.95)["count"] == asn.fp_growth(X, names, 0.95)["count"] == {}   # nothing common enough
+
+
+_FOUR = [[("a",), ("b",), ("c",)], [("a",), ("b", "c")], [("b",), ("a",)], [("a",), ("c",)]]
+
+
+def test_association_project():
+    assert asn.project(_FOUR, (("a",),)) == {0: 0, 1: 0, 2: 1, 3: 0} and asn.project(_FOUR, (("a",), ("b",))) == {0: 1, 1: 1}
+    assert asn.project(_FOUR, (("b", "c"),)) == {1: 1} and asn.project(_FOUR, (("b",), ("c",))) == {0: 2}
+    assert asn.project([[("a",), ("b",), ("a", "b")]], (("a", "b"),)) == {0: 2}                # one visit must hold both
+
+
+def test_association_gsp():
+    out = asn.gsp(_FOUR, 0.5)
+    assert out["count"] == {(("a",),): 4, (("b",),): 3, (("c",),): 3, (("a",), ("b",)): 2, (("a",), ("c",)): 3}
+    assert out["levels"] == [dict(k=1, joined=3, counted=3, frequent=3, looks=10), dict(k=2, joined=12, counted=12, frequent=2, looks=8)]
+
+
+def test_association_prefixspan():
+    out = asn.prefixspan(_FOUR, 0.5)
+    assert out["count"] == asn.gsp(_FOUR, 0.5)["count"]
+    assert out["levels"] == [dict(k=0, projections=1, pointers=4, reads=10, counted=3, frequent=3),
+                             dict(k=1, projections=3, pointers=10, reads=8, counted=5, frequent=2),
+                             dict(k=2, projections=2, pointers=5, reads=2, counted=2, frequent=0)]
+    late = [[("a",), ("a", "b")]]                                          # ⟨(a b)⟩ lies past the earliest match of ⟨a⟩
+    assert asn.project(late, (("a",),)) == {0: 0} and asn.prefixspan(late, 1.0)["count"][(("a", "b"),)] == 1
+
+
+def test_association_sequences_agree():
+    rng = np.random.default_rng(5)                                         # repeats, shared visits, long patterns
+    seqs = [[tuple(rng.choice(list("abcd"), rng.integers(1, 4), replace=False)) for _ in range(rng.integers(1, 5))] for _ in range(120)]
+    for ms in (0.5, 0.2, 0.08):
+        g, p = asn.gsp(seqs, ms), asn.prefixspan(seqs, ms)
+        assert g["count"] == p["count"]
+        assert all(c == len(asn.project(seqs, s)) for s, c in g["count"].items())
+        assert asn.gsp(seqs, ms, max_len=2)["count"] == asn.prefixspan(seqs, ms, max_len=2)["count"] == {
+            s: c for s, c in g["count"].items() if sum(map(len, s)) <= 2}
+    assert max(map(len, g["count"])) > 2 and any(len(e) > 1 for s in g["count"] for e in s)
+    from itertools import combinations                                    # every pattern anybody shows, counted the slow way
+    want: dict = {}
+    for q in seqs:
+        e = [(v, i) for v, visit in enumerate(q) for i in sorted(visit)]
+        for s in {tuple(tuple(i for v, i in c if v == w) for w in sorted({v for v, _ in c})) for k in range(1, len(e) + 1) for c in combinations(e, k)}:
+            want[s] = want.get(s, 0) + 1
+    assert asn.prefixspan(seqs, 0.2)["count"] == {s: c for s, c in want.items() if c >= 24}
+
+
+def test_association_start_order():
+    lad = [("a", "b")]
+    assert asn.start_order([["b", "x", "a"]] * 50, lad, 1.0) != asn.start_order([["b", "x", "a"]] * 50, lad, 1.0, seed=1)
+    assert len(asn.project(asn.start_order([["b", "a"]] * 50, lad, 1.0), (("a",), ("b",)))) == 50
+    assert len(asn.project(asn.start_order([["b", "a"]] * 4000, lad, 0.0), (("a",), ("b",)))) / 4000 == approx(0.5, abs=0.03)
+    assert all(sorted(d for v in s for d in v) == ["a", "b", "x"] for s in asn.start_order([["b", "x", "a"]] * 5, lad, 0.5))
+
+
+def test_association_start_order_probability():
+    P, T = asn.prescribing_probability, asn.start_order_probability
+    lads = [("paracetamol", "nsaid", "opioid"), ("metformin", "sulfonylurea", "insulin")]
+    assert T(("paracetamol", "opioid"), lads, 0.7) == approx(0.85 * P(("paracetamol", "opioid")))
+    assert T(lads[0], lads, 0.7) == approx(0.75 * P(lads[0])) and T(("statin", "ppi"), lads, 0.7) == approx(P(("statin", "ppi")) / 2)
+    from datasets import load_prescribing                                 # the assumed order's own patients agree, to sampling error
+    baskets = [[i for i in b if not i.startswith("cond:")] for b in load_prescribing(n_patients=30000, seed=7)]
+    seqs = asn.start_order(baskets, lads, 0.7, seed=1)
+    for order in [("paracetamol", "statin"), ("statin", "opioid"), ("paracetamol", "insulin"), ("metformin", "ppi", "insulin"), ("nsaid", "gabapentinoid")]:
+        p = T(order, lads, 0.7)
+        assert len(asn.project(seqs, tuple((d,) for d in order))) / 30000 == approx(p, abs=4 * math.sqrt(p * (1 - p) / 30000))

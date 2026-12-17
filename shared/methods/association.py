@@ -4,7 +4,9 @@ that grade a rule "patients with A also have C": support, confidence and lift. i
 & Zhang, 01) adds three more grades of the same rule. prescribing_probability is the truth
 they are checked against: the exact chance of any combination under datasets.load_prescribing's own mechanism.
 fp_tree, fp_growth, eclat and apriori_scan (FP-Growth and Eclat, 01) find the same combinations as apriori by other
-routes, and count the reads each route makes.
+routes, and count the reads each route makes. gsp and prefixspan (GSP & PrefixSpan, 02) search what order things
+happened in, not only which are held together. load_prescribing has no dates, so start_order gives its lists an ASSUMED
+order and start_order_probability is the truth under that assumption.
 
 X holds one row per patient and one True/False column per item; names[j] is column j's item.
 """
@@ -20,7 +22,7 @@ import pandas as pd
 from .queries import generator_risk
 
 __all__ = ["basket_matrix", "rule_measures", "interest_measures", "apriori", "association_rules", "lift_interval", "prescribing_probability",
-           "fp_tree", "fp_growth", "eclat", "apriori_scan"]
+           "fp_tree", "fp_growth", "eclat", "apriori_scan", "gsp", "prefixspan", "project", "start_order", "start_order_probability"]
 
 BANDS = {"18-39": (0.20, 1), "40-64": (0.35, 2), "65-79": (0.30, 3), "80+": (0.15, 4)}  # load_prescribing: share, Poisson mean
 RISKY = ("pain", "anticoag", "mental_health")   # the classes whose drugs enter the generator's adverse-event rule
@@ -451,3 +453,220 @@ def apriori_scan(X, names, min_support: float) -> dict:
         count.update(now)
         k += 1
     return {"n": n, "min_count": need, "count": {tuple(names[j] for j in s): c for s, c in count.items()}, "counted": counted, "looks": looks}
+
+
+def _entries(seq) -> list:
+    return [(v, i) for v, visit in enumerate(seq) for i in sorted(set(visit))]
+
+
+def _pattern(entries) -> tuple:
+    """(visit, item) pairs in order → a pattern: items of one visit together, visits as steps."""
+    out, at = [], None
+    for v, i in entries:
+        if v == at:
+            out[-1] += (i,)
+        else:
+            out.append((i,))
+        at = v
+    return tuple(out)
+
+
+def _drop(pattern, step, item) -> tuple:
+    e = pattern[step][:item] + pattern[step][item + 1:]
+    return pattern[:step] + ((e,) if e else ()) + pattern[step + 1:]
+
+
+def project(seqs, pattern) -> dict:
+    """The projected database of a pattern: for each patient who shows it, the visit where its earliest match ends.
+
+    🗣️ Plain: go down the patients, keep those whose history contains these steps in this order, and put a bookmark
+    where the last step happened. What lies after the bookmark is "what came next".
+    💻 Developer: seqs[i] is patient i's list of visits, each a collection of items; pattern is a tuple of steps, each a
+    tuple of items that share a visit. Returns {i: visit index}; len() is the pattern's support count and
+    seqs[i][visit + 1:] the later visits. Greedy, left to right; O(total items).
+    🔬 Technical: ⟨a1 … ak⟩ is contained in ⟨e1 … em⟩ iff there are i1 < … < ik with a_j ⊆ e_(i_j). Taking the earliest
+    visit for each step in turn finds a match whenever there is one and leaves the longest remainder, so no later step
+    is lost. An item that widens the last step can need a later visit: ⟨a (a b)⟩ shows ⟨a⟩ at visit 0 but ⟨(a b)⟩ at 1.
+    These are PrefixSpan's pointers (pseudo-projection).
+
+    Hand-derived: ⟨a b c⟩, ⟨a (b c)⟩, ⟨b a⟩, ⟨a c⟩; pattern ⟨a⟩ → {0: 0, 1: 0, 2: 1, 3: 0}; ⟨a b⟩ → {0: 1, 1: 1}.
+    """
+    out, steps = {}, [set(a) for a in pattern]
+    for i, seq in enumerate(seqs):
+        k = 0
+        for v, visit in enumerate(seq):
+            if steps[k] <= set(visit):
+                k += 1
+                if k == len(steps):
+                    out[i] = v
+                    break
+    return out
+
+
+def gsp(seqs, min_support: float, max_len: int | None = None) -> dict:
+    """Every sequence of steps shown by at least a min_support share of the patients, by generating candidates and
+    re-reading every history for each length (Srikant and Agrawal 1996).
+
+    🗣️ Plain: list the common single starts; write down every order they could come in; read all the histories and tick
+    off which orders occur often enough; chain those into longer ones; read all the histories again.
+    💻 Developer: seqs as in project(). Length 2 candidates: ⟨x y⟩ for every ordered pair (x = y allowed) and ⟨(x y)⟩ for
+    x < y. Longer: join s1, s2 when s1 without its first item equals s2 without its last; prune a candidate if any
+    part one item shorter is not frequent; count the rest. For a history with b items in play look up its C(b, k) parts
+    in a hash table or test every candidate, whichever is fewer. Returns {'n', 'min_count', 'count': {pattern:
+    patients}, 'levels': per length k 'joined', 'counted', 'frequent', 'looks'}. Memory: the candidates of one length.
+    🔬 Technical: support is anti-monotone under dropping items, so the search is complete; passes = the longest length
+    tried. F frequent items give F² + F(F − 1)/2 candidates of length 2, whether or not anybody shows them. The
+    original's time limits (smallest and largest gap, sliding window) and item hierarchies are not implemented.
+
+    Hand-derived: the four histories of project() at 0.5 (2 of 4): a 4, b 3, c 3, ⟨a b⟩ 2, ⟨a c⟩ 3. 3 + 12 counted, no
+    triple joined; looks 10 + (3 + 3 + 1 + 1) = 18.
+    """
+    rows, n = [_entries(s) for s in seqs], len(seqs)
+    need = _need(min_support, n)
+    seen: dict = {}
+    for row in rows:
+        for i in {i for _, i in row}:
+            seen[i] = seen.get(i, 0) + 1
+    now = {((i,),): c for i, c in sorted(seen.items()) if c >= need}
+    count = dict(now)
+    levels = [dict(k=1, joined=len(seen), counted=len(seen), frequent=len(now), looks=sum(map(len, rows)))]
+    k = 2
+    while now and (max_len is None or k <= max_len):
+        if k == 2:
+            one = [p[0][0] for p in now]
+            joined = [((x,), (y,)) for x in one for y in one] + [((x, y),) for x, y in combinations(one, 2)]
+        else:
+            tails: dict = {}
+            for s in now:
+                tails.setdefault(_drop(s, len(s) - 1, len(s[-1]) - 1), []).append((s[-1][-1], len(s[-1]) == 1))
+            joined = [s + ((z,),) if new else s[:-1] + (s[-1] + (z,),) for s in now for z, new in tails.get(_drop(s, 0, 0), [])]
+        tally = {c: 0 for c in joined if k == 2 or all(_drop(c, a, m) in now for a, e in enumerate(c) for m in range(len(e)))}
+        alive, looks = {i for p in now for e in p for i in e}, 0
+        for row, seq in zip(rows, seqs) if tally else ():
+            row = [e for e in row if e[1] in alive]
+            mine = math.comb(len(row), k)
+            looks += min(mine, len(tally))
+            for c in ({_pattern(e) for e in combinations(row, k)} if mine <= len(tally) else [c for c in tally if project([seq], c)]):
+                if c in tally:
+                    tally[c] += 1
+        now = {c: v for c, v in tally.items() if v >= need}
+        if joined:
+            levels.append(dict(k=k, joined=len(joined), counted=len(tally), frequent=len(now), looks=looks))
+        count.update(now)
+        k += 1
+    return {"n": n, "min_count": need, "count": count, "levels": levels}
+
+
+def prefixspan(seqs, min_support: float, max_len: int | None = None) -> dict:
+    """Every sequence of steps shown by at least a min_support share of the patients, by growing each prefix from what
+    came after it (Pei et al. 2001).
+
+    🗣️ Plain: take everybody who started paracetamol, cover up their history up to that point, and count what is left.
+    Whatever is common there is a common next step. Cover up to that step and count again.
+    💻 Developer: seqs as in project(). grow(prefix, pointers): read each patient's history from the pointer on, note
+    the first visit of each item (a new step) or of the last step plus a later-named item (same step), keep those with
+    enough patients, recurse on each with its own pointers. Returns {'n', 'min_count', 'count': as gsp's, 'levels': per
+    prefix length k 'projections', 'pointers' (patients in them), 'reads' (items left to read), 'counted', 'frequent'
+    (the extensions kept, of length k + 1)}. No candidate is made that nobody shows. Memory: one pointer per patient per
+    level of recursion; copying the histories instead would store 'reads' items.
+    🔬 Technical: divide and conquer on the first steps: every frequent pattern has one prefix path, so each is produced
+    once. A new later step is counted after α's earliest match, which loses none. An item widening the last step is
+    looked for in every visit from there on that holds the whole last step, since with repeats the earliest one may lack
+    it. Worst-case output, and so time, is exponential in the longest pattern, as for gsp.
+
+    Hand-derived: the four histories of project() at 0.5: same five patterns as gsp. Reads 10 whole, then after a 5,
+    b 3, c 0, ⟨a b⟩ 2, ⟨a c⟩ 0 = 20; counted 3 + 2 + 3 + 0 + 2 + 0 = 10.
+    """
+    db, n = [[tuple(sorted(set(v))) for v in s] for s in seqs], len(seqs)
+    need, found, levels = _need(min_support, n), {}, []
+
+    def grow(prefix, at, k):
+        if len(levels) <= k:
+            levels.append(dict(k=k, projections=0, pointers=0, reads=0, counted=0, frequent=0))
+        last, ends, reads = prefix[-1] if prefix else (), {}, 0
+        for i, v in at:
+            seq, seen = db[i], set()
+            for j in range(max(v, 0), len(seq)):
+                if last and (j == v or (len(seq[j]) > len(last) and set(last) <= set(seq[j]))):
+                    more = [(True, z) for z in seq[j] if z > last[-1]]
+                else:
+                    more = []
+                reads += len(more) if j == v else len(seq[j])
+                for key in more + ([(False, z) for z in seq[j]] if j > v else []):
+                    if key not in seen:
+                        seen.add(key)
+                        ends.setdefault(key, []).append((i, j))
+        keep = [(key, pts) for key, pts in sorted(ends.items()) if len(pts) >= need]
+        for name, add in zip(("projections", "pointers", "reads", "counted", "frequent"), (1, len(at), reads, len(ends), len(keep))):
+            levels[k][name] += add
+        for (same, z), pts in keep:
+            new = prefix[:-1] + (last + (z,),) if same else prefix + ((z,),)
+            found[new] = len(pts)
+            if max_len is None or k + 1 < max_len:
+                grow(new, pts, k + 1)
+
+    grow((), [(i, -1) for i in range(n)], 0)
+    return {"n": n, "min_count": need, "count": found, "levels": levels}
+
+
+def start_order(baskets, ladders, follow: float, seed: int = 42) -> list:
+    """Give each patient's medicines an ASSUMED order of starting. load_prescribing has no dates; this is not its output.
+
+    🗣️ Plain: shuffle each patient's medicines into a random order. Then, for each treatment ladder, toss a weighted
+    coin: if it comes up, put that patient's medicines from the ladder into ladder order, in the places they already hold.
+    💻 Developer: one start per visit, so every step is a 1-tuple. Returns seqs for gsp/prefixspan/project. default_rng(seed):
+    a permutation, then one uniform per ladder, per patient. O(total items).
+    🔬 Technical: given the list and the ladders followed (each independently with probability `follow`), the order is
+    uniform over the orders that respect those ladders. follow = 0 is the null: every order equally likely.
+
+    Hand-derived: ladders [(a, b)] and follow 1: {b, a} → ⟨a b⟩ always; follow 0: ⟨a b⟩ half the time.
+    """
+    rng, out = np.random.default_rng(seed), []
+    for b in baskets:
+        seq = [b[j] for j in rng.permutation(len(b))]
+        for ladder, u in zip(ladders, rng.random(len(ladders))):
+            slots = [j for j, d in enumerate(seq) if d in ladder]
+            if u < follow:
+                for j, d in zip(slots, sorted((seq[j] for j in slots), key=ladder.index)):
+                    seq[j] = d
+        out.append([(d,) for d in seq])
+    return out
+
+
+def _orders(chains) -> int:
+    """In how many orders can all the items be laid out so that every chain runs left to right?"""
+    items = sorted({i for c in chains for i in c})
+    before = {i: {c[m] for c in chains for m in range(len(c)) for later in c[m + 1:] if later == i} for i in items}
+
+    @lru_cache(maxsize=None)
+    def ways(left):
+        return sum(ways(left - {i}) for i in left if not before[i] & left) if left else 1
+    return ways(frozenset(items))
+
+
+def start_order_probability(order, ladders, follow: float, band: str | None = None) -> float:
+    """The exact chance that a load_prescribing patient, given start_order's assumed order, starts these drugs in this order.
+
+    🗣️ Plain: both recipes are known, so the true share of patients with any sequence can be worked out and the counted
+    share checked against it.
+    💻 Developer: order is a tuple of different drugs; divide by prescribing_probability(order, band) for the share of their
+    holders. Sums over which other drugs of the ladders touched are held and which ladders are followed; under a second.
+    🔬 Technical: Σ_H P(held = H) Σ_F f^|F| (1 − f)^(r − |F|) · e(F-chains ∪ order)/e(F-chains), e = number of linear
+    extensions, H by inclusion–exclusion. For x, y on one ladder: f + (1 − f)/2. A drug high on its ladder also tends to
+    precede drugs it has no link with: first of m held on a followed ladder, it precedes an outsider with chance m/(m + 1).
+
+    Hand-derived: ladder (a, b, c), f = 0.7: P(a then b | both) = 0.85; P(a then b then c | all) = 0.7 + 0.3/6 = 0.75.
+    """
+    touched = [lad for lad in ladders if set(lad) & set(order)]
+    extra = [d for lad in touched for d in lad if d not in order]
+    subsets = [s for m in range(len(extra) + 1) for s in combinations(extra, m)]
+    p = {frozenset(s): prescribing_probability((*order, *s), band) for s in subsets}
+    total = 0.0
+    for s in subsets:
+        rest = [d for d in extra if d not in s]
+        exactly = sum((-1) ** m * p[frozenset(s + t)] for m in range(len(rest) + 1) for t in combinations(rest, m))
+        for on in product((0, 1), repeat=len(touched)):
+            chains = [tuple(d for d in lad if d in order or d in s) for lad, o in zip(touched, on) if o] + [(d,) for d in order]
+            w = follow ** sum(on) * (1 - follow) ** (len(on) - sum(on))
+            total += exactly * w * _orders(tuple(chains) + (tuple(order),)) / _orders(tuple(chains))
+    return total

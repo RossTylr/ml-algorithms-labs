@@ -5020,6 +5020,16 @@ def test_autoencoders_ae_decode():
     assert aen.ae_decode(m, [[1], [-2]]).tolist() == [[1, 0], [-2, 0]]
 
 
+def test_autoencoders_rebuild_gaps():
+    m = _hand_ae()
+    g = aen.rebuild_gaps(m, [[1, 2], [5, 0]])
+    assert g.tolist() == [[0, 4], [0, 0]] and g[0].mean() == approx(aen.ae_loss_grad(m, [[1, 2]])["loss"])
+    X = np.random.default_rng(0).normal(size=(40, 3))              # a tanh network's rebuild is bounded: the gap keeps growing
+    net = aen.ae_fit(X, 2, hidden=4, n_epochs=5)
+    far = [aen.rebuild_gaps(net, t * np.ones((1, 3))).mean() for t in (10, 100, 1000)]
+    assert far[0] < far[1] < far[2] and far[2] / 1000 ** 2 == approx(1, abs=0.05)
+
+
 def test_autoencoders_kl_normal():
     assert aen.kl_normal([0, 1, 0], [0, 0, math.log(4)]) == approx([0, 0.5, 0.806853], abs=1e-6)
     rng = np.random.default_rng(0)                                 # Monte Carlo: E_q[log q − log p]
@@ -5412,6 +5422,18 @@ def test_anomaly_history_items():
     assert an.history_items(d, window=1, names=("hr",))["hr from usual"][1:5].tolist() == [2, 0, 0, 58]   # one hour back
     with pytest.raises(ValueError):
         an.history_items(d.iloc[1:])
+
+
+def test_anomaly_last_hours():
+    from datasets import load_vitals
+    d = pd.DataFrame(dict(patient_id=[0] * 3 + [1] * 3, hour=[0, 1, 2] * 2, hr=[1, 2, 3, 4, 5, 6], rr=[7, 8, 9, 10, 11, 12]))
+    assert an.last_hours(d, 2, ("hr", "rr")).tolist() == [[1, 2, 7, 8], [2, 3, 8, 9], [4, 5, 10, 11], [5, 6, 11, 12]]
+    assert an.last_hours(d, 1, ("hr", "rr"))[:3].tolist() == [[1, 7], [2, 8], [3, 9]]
+    v = load_vitals(3, hours=30)                                    # rows line up with hour >= hours - 1; the newest hour is the last column
+    now = an.last_hours(v, 12).reshape(-1, 5, 12)[:, :, -1]
+    np.testing.assert_array_equal(now, v.loc[v.hour >= 11, list(an.VITALS)].to_numpy(float))
+    with pytest.raises(ValueError):
+        an.last_hours(d, 4, ("hr",))
 
 
 def test_anomaly_nearest():

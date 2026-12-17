@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 91 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 92 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -998,3 +998,17 @@ Each answer takes a few sums per patient. But this nurse never asks whether two 
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `10_anomaly_detection/03_fast_methods/01_fast_statistical_outlier_scores_z_score_iqr_grubbs_hbos_copod_ecod.ipynb`</sub>
+
+### Autoencoder Reconstruction Error
+
+Two nurses play a game. The first looks at the last 12 hours of a patient's chart and may pass on only five numbers. The second, who has not seen the chart, redraws it from those five. They practise on the charts of patients who stayed well, over and over, until the copies are close.
+
+Then they are given a new patient. If the chart looks like the ones they practised on, the copy is close. If the patient has begun to get worse, the newest hour on the copy does not match the newest hour on the chart. The size of that mismatch is the score, the *reconstruction error*. Choose a *line*: above it, the patient is flagged.
+
+An *autoencoder* is this game played by a computer. The two nurses are the two halves of a *network* (a long list of adjustable sums), the *encoder* and the *decoder*; the five numbers are the *code*; the practice charts are the *past ward*.
+
+The score says "I have not practised this", not "this patient is ill". A broken monitor is redrawn badly too. And if ill patients were among the practice charts, illness may be redrawn well, and then nothing is flagged.
+
+> 📈 *One patient: the network missed the heart rate by {miss[-11, 0]:.0f} beats on average\nin the 12 hours before deterioration, by {miss[7, 18]:.0f} in hours 7 to 18 of it*
+
+<sub>P4 · predict · `10_anomaly_detection/04_learned/01_autoencoder_reconstruction_error.ipynb`</sub>

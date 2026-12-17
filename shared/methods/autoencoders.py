@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["adam_step", "ae_init", "ae_loss_grad", "ae_fit", "ae_encode", "ae_decode", "kl_normal", "vae_loss_grad",
+__all__ = ["adam_step", "ae_init", "ae_loss_grad", "ae_fit", "ae_encode", "ae_decode", "rebuild_gaps", "kl_normal", "vae_loss_grad",
            "vae_fit", "vae_posterior", "traverse", "signal_kept"]
 
 SEED = 42
@@ -238,6 +238,24 @@ def ae_decode(model: dict, Z) -> np.ndarray:
     """
     Z = _X(Z)
     return model["mean"] + model["scale"] * _forward(model["dec"], Z)[-1]
+
+
+def rebuild_gaps(model: dict, X) -> np.ndarray:
+    """How badly each entry of a record is redrawn: its squared gap from the rebuild (averaged, the reconstruction error).
+
+    🗣️ Plain: squeeze the record to a few numbers, redraw it from them, lay the copy over the original and measure the gap
+    at every entry, squared. A record like those the network learnt from is redrawn closely; large gaps mark an odd one.
+    💻 Developer: (ae_decode(model, ae_encode(model, X)) − X)², shape of X, original units squared. Average over the entries
+    that matter: all of them for the textbook score, only the newest hour to ask about now. O(n·(p·h + h·k)).
+    🔬 Technical: e_ij = (x_ij − x̂_ij)², x̂ = x̄ + s·g_θ(f_θ((x − x̄)/s)). For a linear model at its optimum Σ_j e_ij =
+    ‖(I − P)(x_i − x̄)‖² with P the projector on the top-k principal subspace, so a shift inside that subspace adds
+    nothing. With a tanh hidden layer in either half the rebuild is bounded, so the error grows without limit as x does.
+
+    Hand-derived: the ae_loss_grad example rebuilds [1, 2] as [1, 0]: gaps [0, 4], mean 2, its loss; [5, 0] is rebuilt
+    exactly: gaps [0, 0], however large the 5.
+    """
+    X = _X(X)
+    return (ae_decode(model, ae_encode(model, X)) - X) ** 2
 
 
 def kl_normal(mu, logvar) -> np.ndarray:

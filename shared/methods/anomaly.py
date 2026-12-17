@@ -2,7 +2,8 @@
 
 Monitor faults and the items that show them (Isolation Forest, 01); the local outlier factor and an illness hidden in a
 healthy-looking record (LOF, 01); two boundaries around normal readings, the one-class SVM and the elliptic envelope (02);
-and the scores that take one item at a time: Grubbs' test, HBOS, COPOD and ECOD (03). The Z-score and Tukey's fences are in
+the scores that take one item at a time: Grubbs' test, HBOS, COPOD and ECOD (03); and strips of each patient's last
+hours for an autoencoder to redraw (last_hours; the network is in autoencoders). The Z-score and Tukey's fences are in
 scaling.fit_scaler and wrangling.tukey_fence.
 
 datasets.load_vitals holds spikes, stuck values and dropouts at a low rate and no drift. inject_monitor_faults adds spikes,
@@ -22,7 +23,7 @@ from scipy.stats import chi2, norm, t as t_law
 
 from .classification import _svm_step, svm_kernel
 
-__all__ = ["inject_monitor_faults", "history_items", "nearest", "lof_fit", "lof_score", "hide_illness", "cohort_surprise",
+__all__ = ["inject_monitor_faults", "history_items", "last_hours", "nearest", "lof_fit", "lof_score", "hide_illness", "cohort_surprise",
            "one_class_svm_fit", "one_class_svm_score", "envelope_fit", "mahalanobis_sq", "vitals_law", "grubbs_critical",
            "grubbs", "hbos_fit", "hbos_score", "tails_fit", "tail_surprise", "copod_score", "ecod_score"]
 
@@ -115,6 +116,27 @@ def history_items(d, window: int = 24, names=VITALS) -> pd.DataFrame:
             r[:, t] = np.where(a[:, t] == a[:, t - 1], r[:, t - 1] + 1, 0)
         usual[f"{v} from usual"], same[f"{v} unchanged"] = u.ravel(), r.ravel()
     return pd.DataFrame(usual | same, index=d.index)
+
+
+def last_hours(d, hours: int = 12, names=VITALS) -> np.ndarray:
+    """One row per reading: the same patient's last few hours laid side by side, oldest first within each vital.
+
+    🗣️ Plain: instead of one column of an observation chart, hand over a strip of it: the newest hour and the hours just
+    before it, for every vital sign. One strip ends at each hour, as soon as the stay is long enough to fill it.
+    💻 Developer: a sliding window over each stay; returns (patients · (H − hours + 1)) × (len(names) · hours), in the order
+    of d's rows with hour ≥ hours − 1. Columns run vital by vital, so .reshape(-1, len(names), hours)[:, :, -1] is the
+    newest hour. Looks only backwards, so it can run live. NaN in, NaN out. O(rows · names · hours) memory.
+    🔬 Technical: x_t ↦ (x_{j, t−w+1}, …, x_{j, t})_{j = 1…p} ∈ ℝ^{p·w}. Windows of one patient share w − 1 of their w
+    hours, so rows are far from independent.
+
+    Hand-derived: hr 1, 2, 3 and rr 7, 8, 9 with hours = 2 give [1, 2, 7, 8] and [2, 3, 8, 9]; with hours = 1, one row per
+    hour, [1, 7], [2, 8], [3, 9].
+    """
+    A = np.stack(list(_stays(d, names).values()), 1)                                     # patients × vitals × hours
+    if not 1 <= hours <= A.shape[2]:
+        raise ValueError("hours must lie between 1 and the length of a stay")
+    w = np.lib.stride_tricks.sliding_window_view(A, hours, axis=2)                       # … × ends × hours
+    return w.transpose(0, 2, 1, 3).reshape(-1, A.shape[1] * hours).copy()
 
 
 def nearest(X, X_new=None, k: int = 20) -> tuple[np.ndarray, np.ndarray]:

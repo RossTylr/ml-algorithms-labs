@@ -5073,3 +5073,82 @@ def test_autoencoders_traverse():
 def test_autoencoders_signal_kept():
     assert aen.signal_kept([[1, 0], [2, 2]], [[0, 0], [0, 0]], [[0.5, 3], [2, 2]], [[0, 0], [0, 0]]) == approx([0.5, 1])
     assert np.isnan(aen.signal_kept([[1, 1]], [[1, 1]], [[0, 0]], [[0, 0]])[0])
+
+
+# ── selection ───────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import selection as sel  # noqa: E402
+
+_SX, _SY = np.array([0, 1, 2, 3, 2, 3, 4, 5], float), np.array([0, 0, 0, 0, 1, 1, 1, 1])
+
+
+def test_selection_filter_scores():
+    u = np.array([2, 2, 3, 3, 0, 1, 4, 5], float)                  # both ends ill: no correlation, one full bit
+    X = np.c_[_SX, u, np.ones(8)]
+    assert sel.filter_scores(X, _SY) == approx([2 / 3, 0, 0], abs=1e-12)
+    assert sel.filter_scores(X, _SY, "mi", n_bins=4) == approx([0.5, 1, 0], abs=1e-12)
+    with pytest.raises(ValueError):
+        sel.filter_scores(X, _SY, "chi2")
+
+
+def test_selection_shift_correlation():
+    assert sel.shift_correlation(2, 0.5) == approx(math.sqrt(0.5)) and sel.shift_correlation(0, 0.15) == 0
+    rng = np.random.default_rng(0)                                 # a large sample's correlation agrees
+    y = rng.binomial(1, 0.15, 400000)
+    assert sel.shift_correlation(0.5, 0.15, 2.0) == approx(np.corrcoef(0.5 * y + 2 * rng.normal(size=400000), y)[0, 1], abs=5e-3)
+    assert sel.shift_correlation([2, 0], 0.5) == approx([math.sqrt(0.5), 0])
+
+
+def test_selection_cv_logistic_auc():
+    every = np.arange(8)
+    assert sel.cv_logistic_auc(_SX[:, None], _SY, [0], [(every, every)] * 2) == 0.875
+    assert sel.cv_logistic_auc(_SX[:, None], _SY, [], [(every, every)]) == 0.5
+    from sklearn.linear_model import LogisticRegression            # the same folds scored with scikit-learn's unpenalised fit
+    from sklearn.metrics import roc_auc_score
+    rng = np.random.default_rng(1)
+    y = rng.binomial(1, 0.3, 300)
+    X = rng.normal(size=(300, 4)) + y[:, None] * [1, 0.5, 0, 0]
+    folds = ev.stratified_kfold_indices(y, 5, seed=0)
+    want = np.mean([roc_auc_score(y[te], LogisticRegression(C=1e10, tol=1e-10, max_iter=1000).fit(X[tr][:, [0, 1]], y[tr]).decision_function(X[te][:, [0, 1]]))
+                    for tr, te in folds])
+    assert sel.cv_logistic_auc(X, y, [0, 1], folds) == approx(want, abs=1e-3)
+
+
+def test_selection_forward_selection():
+    V = {(0,): 3, (1,): 3, (2,): 0, (0, 1): 3, (0, 2): 5, (1, 2): 4, (0, 1, 2): 5}
+    out = sel.forward_selection(lambda c: V[tuple(sorted(c))], 3)
+    assert out == {"order": [0, 2, 1], "scores": [3, 5, 5]}
+    assert sel.forward_selection(lambda c: V[tuple(sorted(c))], 3, 1) == {"order": [0], "scores": [3]}
+
+
+def test_selection_l1_entry_order():
+    out = sel.l1_entry_order(_SX[:, None], _SY, n_lams=5)
+    assert out["lam_max"] == approx(1 / 3) and out["order"] == [0] and out["entry"][0] < 1 / 3
+    rng = np.random.default_rng(2)                                 # the copy of a test already in waits behind a new test
+    y = rng.binomial(1, 0.3, 2000)
+    a, b = rng.normal(size=2000) + 1.6 * y, rng.normal(size=2000) + 1.2 * y
+    X = np.c_[a + 0.5 * rng.normal(size=2000), rng.normal(size=2000), b, a]
+    out = sel.l1_entry_order(X, y)
+    assert out["order"][:2] == [3, 2] and np.argsort(-sel.filter_scores(X, y))[1] == 0
+    assert out["order"][0] == int(np.argmax(sel.filter_scores(X, y))) and out["path"].shape == (60, 4)
+
+
+def test_selection_shadow_columns():
+    X = np.c_[_SX, np.ones(8), np.arange(8)]
+    S = sel.shadow_columns(X, seed=3)
+    assert np.sort(S, 0) == approx(np.sort(X, 0)) and (S[:, 1] == 1).all() and not (S == X).all()
+
+
+def test_selection_binomial_tail():
+    assert sel.binomial_tail(2, 2) == 0.25 and sel.binomial_tail([0, 1, 2], 2) == approx([1, 0.75, 0.25])
+    from scipy.stats import binom
+    assert sel.binomial_tail(np.arange(21), 20) == approx(binom.sf(np.arange(21) - 1, 20, 0.5))
+
+
+def test_selection_shadow_select():
+    out = sel.shadow_select(np.c_[_SX, _SX], _SY, lambda X, y: np.array([3, 0, 1, 1]), n_rounds=8)
+    assert out["hits"].tolist() == [8, 0] and out["keep"].tolist() == [True, False] and out["drop"].tolist() == [False, True]
+    rng = np.random.default_rng(3)
+    y = rng.binomial(1, 0.5, 400)
+    X = np.c_[rng.normal(size=400) + y, rng.normal(size=(400, 3))]
+    out = sel.shadow_select(X, y, sel.filter_scores)
+    assert out["keep"].tolist() == [True, False, False, False] and out["real"].shape == (20, 4) and out["bar"].shape == (20,)

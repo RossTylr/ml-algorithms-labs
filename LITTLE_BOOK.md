@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 82 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 83 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -880,3 +880,21 @@ To see whether a code still shows a lesion, we fit a *rule* on past patients who
 > 📈 *Rebuild error at 8 numbers: {a8.later:.2f}, PCA {p8.later:.2f}*
 
 <sub>P1 · predict · `08_dimensionality_reduction/04_neural/01_autoencoders_vaes_for_reduction.ipynb`</sub>
+
+### Feature Selection — Filter, Wrapper & Embedded
+
+Picture packing a response bag with limited room. The bag is the *panel*: the set of tests a clinic will use. It exists to feed a *risk score*: one number per patient, worked out from their readings on the panel, higher for those more likely to be ill. There are three ways to choose what goes in.
+
+A *filter* rates every item by itself, on the table. It is quick, but it has two blind spots. Two identical torches both get top marks, although the second adds nothing. And a battery, useless by itself, gets no marks, although it makes the torch work. For a medical test, the rating is how strongly its readings go with the disease: *correlation* (0 for no straight-line link, 1 for a perfect one) or *mutual information*, the average amount of doubt about the disease that a reading removes, counted in *bits* (one bit settles a fifty-fifty question). Correlation misses a test that goes wrong in both directions, too high and too low; mutual information can see it.
+
+A *wrapper* packs a bag and runs a drill. The drill is a try-out on past patients: work out a risk score from some of them, using only the tests in the bag, then see how well it puts the ill above the well among others who were held back. The wrapper starts with an empty bag, adds the test that improves the drill most, and repeats. The second torch now waits and the battery gets its turn. But a drill with few patients can favour the wrong test by luck, and the best drill result tends to look better than the bag really is.
+
+An *embedded* method chooses while the risk score is being worked out: each test is charged for the weight the score gives it, and only tests that earn their charge go in.
+
+*Shadow features* answer a different question: is this test better than a dud? Each test's results are shuffled among the patients, so the shuffled copy cannot know who is ill. Real tests and shuffled copies are rated side by side, and a real test is kept only if it keeps beating the best shuffled copy.
+
+Drills and finished panels are both marked by the *AUC*: the chance that the risk score puts a randomly chosen ill patient above a randomly chosen well one (0.5 is guessing, 1 is perfect).
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `08_dimensionality_reduction/05_feature_selection/01_feature_selection_filter_wrapper_embedded.ipynb`</sub>

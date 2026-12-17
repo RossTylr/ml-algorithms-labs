@@ -1,23 +1,27 @@
 """shared.methods.anomaly — known oddities to look for, and the scores that look (module 10).
 
 Monitor faults and the items that show them (Isolation Forest, 01); the local outlier factor and an illness hidden in a
-healthy-looking record (LOF, 01).
+healthy-looking record (LOF, 01); two boundaries around normal readings, the one-class SVM and the elliptic envelope (02).
 
 datasets.load_vitals holds spikes, stuck values and dropouts at a low rate and no drift. inject_monitor_faults adds spikes,
 stuck values and drift at a chosen share of hours, and history_items sets each reading beside the same patient's own last
 day. The detectors live elsewhere: ensembles.isolation_* for the forest, scaling.fit_scaler and transform for a Z-score.
 
 For the monitor functions d holds one row per patient-hour, whole stays of equal length, sorted by patient then hour, as
-load_vitals returns it. For the LOF functions X holds one row per patient, items already on a common scale.
+load_vitals returns it. For the LOF functions X holds one row per patient, items already on a common scale. For the two
+boundaries X holds one row per reading; the one-class SVM needs a common scale too, the envelope does not.
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
-from scipy.stats import norm
+from scipy.stats import chi2, norm
 
-__all__ = ["inject_monitor_faults", "history_items", "nearest", "lof_fit", "lof_score", "hide_illness", "cohort_surprise"]
+from .classification import _svm_step, svm_kernel
+
+__all__ = ["inject_monitor_faults", "history_items", "nearest", "lof_fit", "lof_score", "hide_illness", "cohort_surprise",
+           "one_class_svm_fit", "one_class_svm_score", "envelope_fit", "mahalanobis_sq", "vitals_law"]
 
 VITALS = ("hr", "rr", "spo2", "sbp", "temp")
 _COHORT = {  # load_cohort's segment means for the items LOF uses; its SD rule is max(0.18 * mean, 0.3)
@@ -237,3 +241,152 @@ def cohort_surprise(d, items=tuple(_COHORT["healthy"])) -> np.ndarray:
         a, b = np.where(a > 0, -b, a), np.where(a > 0, -a, b)      # work in the lower tail, where logcdf keeps its digits
         out[:, j] = -2 * (norm.logcdf(b) + np.log1p(-np.exp(norm.logcdf(a) - norm.logcdf(b))))
     return out
+
+
+def one_class_svm_fit(X, nu: float = 0.05, gamma: float = 0.2, tol: float = 1e-3, max_iter: int = 1_000_000) -> dict:
+    """One-class support vector machine: a boundary around most of the past readings, with no examples of illness.
+
+    🗣️ Plain: every past reading may cast a vote for "this looks like us", and votes fade with distance. The program gives
+    each reading as little say as it can while keeping the total fixed, so only readings on the rim keep a say. nu is the
+    largest share of past readings that may be left outside. gamma sets how fast a vote fades: small draws a smooth
+    outline, large hugs each little group of readings.
+    💻 Developer: K = svm_kernel(X, X, 'rbf', gamma); start with the first nu·n readings at full say; then the same
+    two-at-a-time step and second-order choice of pair as classification.svm_fit, with no labels and no linear term.
+    Returns {X_sv, coef, rho, alpha, sv, nu, gamma, slack, n_iter, converged}; alpha sums to 1. The solver stops within slack of
+    the optimum, so call a reading outside when its score is above slack, not above 0. O(n²) memory, O(n) an iteration.
+    🔬 Technical: min_{w, ξ, ρ} ½‖w‖² + (1/νn) Σ ξᵢ − ρ s.t. w·φ(xᵢ) ≥ ρ − ξᵢ, ξᵢ ≥ 0 (Schölkopf et al. 2001). Dual
+    min_α ½ αᵀKα s.t. 0 ≤ αᵢ ≤ 1/(νn), Σαᵢ = 1. Outside ⇒ αᵢ = 1/(νn), so the share outside is at most ν and the share
+    of support vectors at least ν. Solved as LIBSVM does, on α′ = νn·α in [0, 1], to tolerance tol on that scale. ρ is the
+    mean of (Kα)ᵢ over 0 < αᵢ < 1/(νn), else the midpoint of the interval the KKT conditions allow.
+
+    Hand-derived: X = 0, 1, 2, gamma = ln 2, so K is 1/2 between neighbours and 1/16 between the ends. nu = 2/3 (α at most 1/2):
+    α = 8/17, 1/17, 8/17 makes all three (Kα)ᵢ = 9/17 = ρ. nu = 0.8 (α at most 5/12): α = 5/12, 1/6, 5/12; the middle one sets
+    ρ = 1 − 5/12 = 7/12 and both ends, at 101/192, are outside: 2/3 of the readings, under 0.8.
+    """
+    X = np.asarray(X, float)
+    n = len(X)
+    if not 0 < nu <= 1:
+        raise ValueError("nu must lie in (0, 1]")
+    Q, total = svm_kernel(X, X, "rbf", gamma=gamma), nu * n
+    a, one, QD = np.zeros(n), np.ones(n), np.ones(n)
+    a[:int(total)] = 1
+    if int(total) < n:
+        a[int(total)] = total - int(total)
+    G, it, converged = Q @ a, 0, False
+    while it < max_iter:
+        v = -G
+        vu = np.where(a < 1, v, -np.inf)
+        i = int(vu.argmax())
+        if vu[i] - np.where(a > 0, v, np.inf).min() < tol:
+            converged = True
+            break
+        quad = np.maximum(2 - 2 * Q[i], 1e-12)
+        _svm_step(a, G, Q, QD, one, one, i, int(np.where((a > 0) & (v < vu[i]), -((vu[i] - v) ** 2) / quad, np.inf).argmin()))
+        it += 1
+    free = (a > 0) & (a < 1)
+    rho = G[free].mean() if free.any() else (G[a >= 1].max() + np.min(G[a <= 0], initial=np.inf)) / 2 if (a <= 0).any() else G.max()
+    sv = np.flatnonzero(a > 0)
+    return {"X_sv": X[sv], "coef": a[sv] / total, "rho": float(rho / total), "alpha": a / total, "sv": sv, "nu": nu, "gamma": gamma,
+            "slack": tol / total, "n_iter": it, "converged": converged}
+
+
+def one_class_svm_score(model: dict, X) -> np.ndarray:
+    """How far outside the one-class boundary each reading lies: above 0 is outside.
+
+    🗣️ Plain: add up the votes of the rim readings for the new one and take them from the total a reading on the boundary
+    gets. Few votes, high score.
+    💻 Developer: rho − svm_kernel(X, X_sv, 'rbf', gamma) @ coef, in steps of 20,000 rows. O(n_new · n_sv · d).
+    🔬 Technical: −f(x) with f(x) = Σᵢ αᵢ K(xᵢ, x) − ρ. scikit-learn's OneClassSVM.decision_function is νn·f(x).
+
+    Hand-derived: with one past reading at 0, nu = 1 and gamma = ln 2, α = 1 and ρ = 1: a reading at 1 scores 1 − 1/2 = 1/2.
+    """
+    X, g = np.asarray(X, float), model["gamma"]
+    return np.concatenate([model["rho"] - svm_kernel(X[a:a + 20000], model["X_sv"], "rbf", gamma=g) @ model["coef"] for a in range(0, len(X), 20000)])
+
+
+def mahalanobis_sq(X, mean, cov) -> np.ndarray:
+    """Squared Mahalanobis distance: how far a reading is from the average, each direction in its own usual spread.
+
+    🗣️ Plain: a nurse does not weigh 2 degrees of fever like 2 beats of heart rate. Measure every gap in units of how much
+    that item usually varies, allow for items that usually move together, square and add up.
+    💻 Developer: D = X − mean; sum over columns of D · solve(cov, Dᵀ)ᵀ. O(p³ + n·p²).
+    🔬 Technical: d²(x) = (x − μ)ᵀ Σ⁻¹ (x − μ). If x ~ N_p(μ, Σ), d² ~ χ²_p, so P(d² > χ²_{p, 1−a}) = a.
+
+    Hand-derived: mean 0, cov [[2, 1], [1, 2]], whose inverse is [[2, −1], [−1, 2]]/3: (1, 1) scores 2/3 and (1, −1) 2.
+    """
+    D = np.asarray(X, float) - np.asarray(mean, float)
+    return (D * np.linalg.solve(np.asarray(cov, float), D.T).T).sum(1)
+
+
+def envelope_fit(X, robust: bool = False, keep: float = 0.5, starts: int = 100, seed: int = 42) -> dict:
+    """The elliptic envelope: an average and a spread, so that 'normal' is everything inside one egg-shaped outline.
+
+    🗣️ Plain: the plain version averages all past readings. The robust version first looks for the most tightly packed part
+    of them (half, unless told otherwise), measures the average and the spread there, then takes back in whatever fits.
+    Odd readings cannot drag the average if they are never in the packed part.
+    💻 Developer: robust=False: mean and np.cov. robust=True, FastMCD: from each of `starts` random p + 1 rows take two
+    C-steps (distances → keep the h nearest → mean, cov); run the ten lowest determinants to a standstill; scale up for
+    having kept only the middle; refit on rows with d² below the 0.975 point of χ²_p, scale again. Returns {mean, cov, kept (the
+    rows the final fit used), core (the h rows), robust}. O(starts · n · p²).
+    🔬 Technical: minimum covariance determinant (Rousseeuw and Van Driessen 1999): the h-subset with the smallest
+    det(S_h), h = ⌈keep·n⌉. A C-step never raises det. The consistency factor for a share q of N_p is
+    q / F_{χ²_{p+2}}(χ²_{p,q}). With h near n/2 the estimate survives just under half of the rows being arbitrary. The search is
+    random, so the global minimum is likely, not certain.
+
+    Hand-derived: X = 0, 1, 2, 3, 100, keep 0.6: h = 3, and 0, 1, 2 (or 1, 2, 3) has variance 2/3 (divisor h); the plain
+    mean is 21.2. Consistency factor for p = 2, q = 1/2: χ²_{2, 1/2} = 2 ln 2, F_{χ²_4}(2 ln 2) = (1 − ln 2)/2 = 0.15343, so 3.2589.
+    """
+    X = np.asarray(X, float)
+    n, p = X.shape
+    if not robust:
+        return {"mean": X.mean(0), "cov": np.cov(X, rowvar=False).reshape(p, p), "kept": np.ones(n, bool), "core": np.ones(n, bool), "robust": False}
+    h, rng = int(np.ceil(keep * n - 1e-9)), np.random.default_rng(seed)
+    if not p < h <= n:
+        raise ValueError("keep must leave more rows than items and no more than all of them")
+    est = lambda rows: (X[rows].mean(0), np.cov(X[rows], rowvar=False, bias=True).reshape(p, p))
+    factor = lambda q: q / chi2.cdf(chi2.ppf(q, p), p + 2) if q < 1 else 1.0
+
+    def step(m, S):
+        rows = np.argpartition(mahalanobis_sq(X, m, S), h - 1)[:h]
+        return rows, *est(rows)
+    runs = []
+    for _ in range(starts):
+        rows = rng.choice(n, p + 1, replace=False)
+        m, S = est(rows)
+        while np.linalg.slogdet(S)[1] < -50 and len(rows) < n:         # a flat start: add rows until it has volume
+            rows = np.append(rows, rng.choice(np.setdiff1d(np.arange(n), rows)))
+            m, S = est(rows)
+        for _ in range(2):
+            rows, m, S = step(m, S)
+        runs.append((np.linalg.det(S), rows, m, S))
+    best = None
+    for det, rows, m, S in sorted(runs, key=lambda r: r[0])[:10]:
+        while True:
+            new, m2, S2 = step(m, S)
+            if np.linalg.det(S2) >= det * (1 - 1e-12):
+                break
+            rows, m, S, det = new, m2, S2, np.linalg.det(S2)
+        if best is None or det < best[0]:
+            best = det, rows, m, S
+    core = np.zeros(n, bool)
+    core[best[1]] = True
+    kept = mahalanobis_sq(X, best[2], best[3] * factor(h / n)) <= chi2.ppf(0.975, p)
+    m, S = est(np.flatnonzero(kept))
+    return {"mean": m, "cov": S * factor(0.975), "kept": kept, "core": core, "robust": True}
+
+
+def vitals_law() -> tuple[np.ndarray, np.ndarray]:
+    """The true average and spread of a stable patient's reading, by load_vitals' own recipe: the answer to check against.
+
+    🗣️ Plain: the made-up patients come from a known recipe, so the outline a perfect envelope would draw can be worked out
+    instead of estimated.
+    💻 Developer: returns (mean, cov) for hr, rr, spo2, sbp, temp. Copies the numbers in datasets.load_vitals; the test fails
+    if the two part. Hold for a patient and an hour picked at random, before deterioration, with no monitor fault.
+    🔬 Technical: x = b + a·sin(2πh/24) + e, b ~ N(μ, diag σ_b²), e ~ N(0, diag σ_e²), recorded to a step r. Over whole days
+    E sin = 0 and E sin² = ½, so Σ = diag(σ_b² + σ_e² + r²/12) + ½aaᵀ. Almost, not exactly, Gaussian: sin of a random hour is
+    not. SpO2's cap at 100 is ignored.
+
+    Hand-derived: hr: 8² + 3² + 1/12 + 3²/2 = 77.583; hr with sbp: ½ · 3 · 5 = 7.5.
+    """
+    b, a, e, r = (np.array(v, float) for v in ((8, 2, 1.2, 12, 0.25), (3, 0.8, -0.3, 5, 0.2), (3, 1, 0.6, 5, 0.15), (1, 1, 0.1, 1, 0.1)))
+    return np.array([78, 16, 96.5, 125, 36.8]), np.diag(b ** 2 + e ** 2 + r ** 2 / 12) + np.outer(a, a) / 2

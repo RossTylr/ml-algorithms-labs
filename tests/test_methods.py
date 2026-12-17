@@ -5480,3 +5480,61 @@ def test_anomaly_cohort_surprise():
             else:
                 mu = {"healthy": (118, 5.3, 95, 2.8), "rising_risk": (134, 5.9, 85, 3.4), "chronic_stable": (138, 7.1, 70, 2.5), "complex": (142, 7.8, 52, 2.3), "frail": (130, 6.4, 40, 2.0)}[s][j - 4]
                 assert S[i, j].mean() == approx(1 + math.log(2 * math.pi * max(0.18 * mu, 0.3) ** 2), abs=4.5 * math.sqrt(2 / len(g)))
+
+
+def test_anomaly_one_class_svm_fit():
+    X, g = [[0], [1], [2]], math.log(2)
+    m = an.one_class_svm_fit(X, nu=2 / 3, gamma=g, tol=1e-12)
+    assert m["alpha"] == approx([8 / 17, 1 / 17, 8 / 17]) and m["rho"] == approx(9 / 17) and m["converged"]
+    m = an.one_class_svm_fit(X, nu=0.8, gamma=g, tol=1e-12)                                             # 1/(nu n) = 5/12 binds at both ends
+    assert m["alpha"] == approx([5 / 12, 1 / 6, 5 / 12]) and m["rho"] == approx(7 / 12)
+    assert an.one_class_svm_score(m, X) == approx([7 / 12 - 101 / 192, 0, 7 / 12 - 101 / 192])
+    with pytest.raises(ValueError):
+        an.one_class_svm_fit(X, nu=0)
+
+
+def test_anomaly_one_class_svm_score():
+    from sklearn.svm import OneClassSVM
+    assert an.one_class_svm_score(an.one_class_svm_fit([[0]], nu=1, gamma=math.log(2)), [[1]]) == approx([0.5])
+    rng = np.random.default_rng(0)
+    X, new = rng.normal(size=(403, 3)), rng.normal(size=(60, 3)) * 2
+    for nu, g in ((0.02, 0.05), (0.1, 0.3), (0.5, 1.0)):
+        m = an.one_class_svm_fit(X, nu, g, tol=1e-8)
+        sk = OneClassSVM(nu=nu, gamma=g, tol=1e-8).fit(X)
+        assert an.one_class_svm_score(m, new) * nu * len(X) == approx(-sk.decision_function(new), abs=1e-6)
+        assert (an.one_class_svm_score(m, X) > m["slack"]).mean() <= nu <= len(m["sv"]) / len(X) and m["alpha"].sum() == approx(1)
+
+
+def test_anomaly_mahalanobis_sq():
+    assert an.mahalanobis_sq([[1, 1], [1, -1]], [0, 0], [[2, 1], [1, 2]]) == approx([2 / 3, 2])
+
+
+def test_anomaly_envelope_fit():
+    from scipy.stats import chi2
+    X = np.array([[0], [1], [2], [3], [100.0]])
+    plain, robust = an.envelope_fit(X), an.envelope_fit(X, robust=True, keep=0.6)
+    assert plain["mean"] == approx([21.2]) and plain["cov"] == approx(np.array([[np.var(X, ddof=1)]]))
+    assert np.sort(X[robust["core"], 0]).tolist() in ([0, 1, 2], [1, 2, 3]) and robust["kept"].tolist() == [True] * 4 + [False]
+    assert 0.5 / chi2.cdf(chi2.ppf(0.5, 2), 4) == approx(1 / (1 - math.log(2))) and 1 / (1 - math.log(2)) == approx(3.2589, abs=1e-4)
+    rng = np.random.default_rng(1)
+    Y = rng.normal(size=(4000, 3)) @ np.array([[2, 0, 0], [1, 1, 0], [0, 0, 0.1]])
+    true = np.array([[5, 1, 0], [1, 1, 0], [0, 0, 0.01]])
+    Y[:1200] = [30, -20, 4] + 0.1 * Y[:1200]                                                           # 30% of rows in a tight, far clump
+    r = an.envelope_fit(Y, robust=True)
+    scale = np.sqrt(np.outer(np.diag(true), np.diag(true)))
+    assert np.abs((r["cov"] - true) / scale).max() < 0.1 and np.abs(r["mean"] / np.sqrt(np.diag(true))).max() < 0.1 and not r["kept"][:1200].any()
+    assert np.abs(an.envelope_fit(Y)["mean"]).max() > 5
+    with pytest.raises(ValueError):
+        an.envelope_fit(X, robust=True, keep=0.2)
+
+
+def test_anomaly_vitals_law():
+    from datasets import load_vitals
+    mean, cov = an.vitals_law()
+    assert cov[0, 0] == approx(77.583, abs=1e-3) and cov[0, 3] == approx(7.5)
+    d = load_vitals(3000, hours=24, deterioration_rate=0, seed=3)                                       # a whole day; the generator's own patients agree
+    d = d[d.fault_type == "none"]
+    x = d[list(an.VITALS)]
+    sd = np.sqrt(np.diag(cov))
+    assert np.abs((x.mean().to_numpy() - mean) / sd).max() < 4.5 / math.sqrt(3000)
+    assert np.abs((x.cov().to_numpy() - cov) / np.outer(sd, sd)).max() < 4.5 * math.sqrt(2 / 3000)

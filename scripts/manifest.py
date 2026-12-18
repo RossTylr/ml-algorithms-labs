@@ -7,6 +7,7 @@ Every notebook entry is checked and nothing is defaulted. Refused, each naming t
   - a study: or refs: key absent from library/curated.yaml
   - a dataset datasets/__init__.py does not export (`def load_<name>`, or a submodule such as `synthetic`)
   - a duplicate id NN.MM.KK
+  - a topic `order:` that is not a positive integer, or that two topics share
 All problems are reported together.
 
     from manifest import ManifestError, load_manifest
@@ -47,9 +48,15 @@ def exported_datasets(init: Path = DATASETS) -> set[str]:
 
 
 def problems(manifest: dict, library: dict, datasets: set[str]) -> list[str]:
-    out, seen = [], set()
+    out, seen, orders = [], set(), {}
     for m in manifest["modules"]:
         for ti, t in enumerate(m["topics"], 1):
+            if "order" in t:  # optional: the build order, scripts/next.py
+                tid, o = f"{m['id']}.{ti:02d}", t["order"]
+                if not (type(o) is int and o >= 1):
+                    out.append(f"{tid}: order — {o!r} is not a positive integer")
+                elif orders.setdefault(o, tid) != tid:
+                    out.append(f"{tid}: order — {o} is already {orders[o]}'s")
             for e in t["notebooks"]:
                 nid = f"{m['id']}.{ti:02d}.{e['n']:02d}" if isinstance(e.get("n"), int) else f"{m['id']}.{ti:02d}.?"
 

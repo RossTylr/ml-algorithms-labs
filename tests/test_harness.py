@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import sys
 
+import yaml
+
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 def test_h11_agents_do_not_name_each_other():
@@ -120,6 +122,27 @@ def test_next_eligibility_is_status_not_ledger_history(tmp_path):
     p = tmp_path / "00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb"
     nb = json.loads(p.read_text()); nb["metadata"]["ml_mastery"]["status"] = "blocked"; p.write_text(json.dumps(nb))
     assert nxt().endswith("01_linear_algebra/02_eigenvalues_decomposition.ipynb")  # status blocked: skipped
+
+
+def test_next_topic_order_comes_after_the_rest_and_overrides_tier(tmp_path):
+    # modules 00 (tier 1) and 11 (tier 3): topics with no `order:` first, then by it across modules, notebooks in sequence
+    for d in ("scripts", "curriculum", "library", "datasets"):
+        shutil.copytree(os.path.join(ROOT, d), tmp_path / d, ignore=shutil.ignore_patterns("__pycache__"))
+    for m in ("00", "11"):
+        subprocess.run([sys.executable, "scripts/scaffold.py", "--module", m], capture_output=True, cwd=tmp_path, check=True)
+    path = tmp_path / "curriculum" / "curriculum.yaml"
+    man = yaml.safe_load(path.read_text())
+    want = {"00.01": 3, "11.02": 1, "11.01": 2}
+    for m in man["modules"]:
+        for i, t in enumerate(m["topics"], 1):
+            t.pop("order", None)
+            if f"{m['id']}.{i:02d}" in want:
+                t["order"] = want[f"{m['id']}.{i:02d}"]
+    path.write_text(yaml.safe_dump(man, allow_unicode=True, sort_keys=False))
+    out = subprocess.run([sys.executable, "scripts/next.py", "--n", "99", "--json"], capture_output=True, text=True, cwd=tmp_path).stdout
+    ids = [json.loads(r)["id"] for r in out.splitlines()]
+    assert ids[0] == "00.02.01" and not any(i.startswith(tuple(want)) for i in ids[:-5])
+    assert ids[-5:] == ["11.02.01", "11.01.01", "00.01.01", "00.01.02", "00.01.03"]
 
 
 def test_next_teachback_previous_in_topic_then_every_fifth(tmp_path):

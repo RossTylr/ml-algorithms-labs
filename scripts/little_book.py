@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """little_book.py — stitch every built notebook's 🗣️ Plain paragraph (the explainer) and its # CENTRAL figure caption
-into LITTLE_BOOK.md, in manifest build order. One idea, one figure per page (Fleuret, 2024).
+into LITTLE_BOOK.md, by module (a topic's `order:` is not read). One idea, one figure per page (Fleuret, 2024).
 Runs on an empty repo (produces a valid, short book). Regenerate after every build."""
 from __future__ import annotations
 

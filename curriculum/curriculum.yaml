@@ -16,6 +16,9 @@
 #   D6  (30 Nov 26) One notebook per method: where a topic held variants of one method they are one entry,
 #       under the first id. At most three pre-registered experiments and five figures per entry.
 #       Every merge and every dropped experiment is in curriculum/MERGES.md.
+#   D7  (18 Dec 26) Build order is per topic from here on. A topic with `order:` is built after every topic without
+#       one, by that number, whatever its module's tier: 2xx clinical and classical methods, 3xx deep learning and what
+#       depends on it. It puts 22.04 after module 17, which module 22 lists as a prerequisite.
 
 meta:
   name: ml-algorithms-labs
@@ -68,6 +71,7 @@ tiers:
   1: "Build first — 00–06, 29."
   2: "Build second — 07–10, 15–16, 22."
   3: "Build as needed — everything else."
+  # A topic's `order:` overrides its tier (D7).
 
 modules:
 
@@ -496,10 +500,12 @@ modules:
     topics:
       - slug: kde
         title: Kernel Density Estimation
+        order: 220
         notebooks:
           - {n: 1, title: "Kernel Density Estimation — Bandwidth, Kernels & Multivariate", band: P1, goal: predict, gds: 4, subject: "A biomarker's reference range by age", dataset: screening, visuals: 5, experiments: ["bandwidth", "Silverman vs CV", "2D contours"]}
       - slug: parametric_flows
         title: Parametric & Flow Methods
+        order: 221
         notebooks:
           - {n: 1, title: "GMM as Density & Normalising Flows", band: P1, goal: predict, gds: 4, subject: "A multimodal lab distribution", dataset: synthetic, visuals: 5, experiments: ["log-likelihood", "flow steps"]}
 
@@ -512,10 +518,12 @@ modules:
     topics:
       - slug: topic_models
         title: Topic Models
+        order: 222
         notebooks:
           - {n: 1, title: "Topic Models — LSA, LDA & NMF", band: P1, goal: predict, gds: 2, subject: "Triage notes — TF-IDF + SVD", dataset: notes, refs: [manning2009], visuals: 5, experiments: ["topics vs coherence", "heatmap", "correlation"]}
       - slug: embeddings
         title: Word Embeddings
+        order: 223
         notebooks:
           - {n: 1, title: "Word Embeddings — Word2Vec, GloVe & FastText", band: P1, goal: predict, gds: 2, subject: "Clinical vocabulary geometry", dataset: notes, refs: [jurafsky2018, kozlowski2025], visuals: 5, experiments: ["analogies", "window", "OOV"]}
 
@@ -528,14 +536,17 @@ modules:
     topics:
       - slug: ranking
         title: Node Ranking
+        order: 224
         notebooks:
           - {n: 1, title: "PageRank & HITS", band: P4, goal: explain, gds: 4, subject: "Which clinicians and units are the hubs of a referral network", dataset: referrals, study: "page1998", refs: [needham2020], visuals: 5, experiments: ["damping", "hubs vs authorities"]}
       - slug: communities
         title: Community Detection
+        order: 225
         notebooks:
           - {n: 1, title: "Louvain, Label Propagation & Girvan–Newman", band: P4, goal: explain, gds: 4, subject: "Finding care communities", dataset: referrals, visuals: 5, experiments: ["modularity", "spread", "betweenness"]}
       - slug: embeddings
         title: Graph Embeddings
+        order: 226
         notebooks:
           - {n: 1, title: "DeepWalk, Node2Vec & Graph Autoencoders", band: P4, goal: predict, gds: 4, subject: "Units as vectors", dataset: referrals, study: "grover2016", refs: [perozzi2014, tang2015, hamilton2018], visuals: 5, experiments: ["walks", "p/q", "reconstruction"]}
 
@@ -548,14 +559,17 @@ modules:
     topics:
       - slug: pseudo_labelling
         title: Pseudo-Labelling
+        order: 227
         notebooks:
           - {n: 1, title: "Self-Training & Co-Training", band: P1, goal: predict, gds: 4, subject: "50 of 500 patients adjudicated", dataset: screening, visuals: 5, experiments: ["5/10/50% labelled", "error propagation", "two views"]}
       - slug: graph_based
         title: Graph-Based
+        order: 228
         notebooks:
           - {n: 1, title: "Label Propagation & Spreading", band: P1, goal: predict, gds: 4, subject: "Labels flow along patient similarity", dataset: screening, study: "zhu2003", visuals: 5, experiments: ["clamping", "kernel"]}
       - slug: deep
         title: Deep Semi-Supervised
+        order: 311
         notebooks:
           - {n: 1, title: "TSVM, MixMatch & FixMatch", band: P1, goal: predict, gds: 4, subject: "Lesion patches with few radiologist labels", dataset: imaging, visuals: 5, experiments: ["margin", "augmentation"]}
           - {n: 2, title: "Contrastive Learning — SimCLR, BYOL, MoCo", band: P1, goal: predict, gds: 4, subject: "Patch representations without labels", dataset: imaging, study: "contrastive2025", visuals: 5, experiments: ["pair similarity", "frozen vs fine-tuned"]}
@@ -593,14 +607,17 @@ modules:
     topics:
       - slug: fundamentals
         title: Fundamentals
+        order: 301
         notebooks:
           - {n: 1, title: "Convolution, Pooling & a First CNN", band: P1, goal: predict, gds: 4, subject: "Edge detection on lesion patches", dataset: imaging, study: "rajpurkar2017", refs: [prince2023, fleuret2024], visuals: 5, experiments: ["hand filters", "augmentation", "error analysis: 20 worst cases, categorised, vs clinician baseline"]}
       - slug: classic
         title: Classic Architectures
+        order: 302
         notebooks:
           - {n: 1, title: "Classic CNN Architectures — LeNet to EfficientNet", band: P1, goal: predict, gds: 4, subject: "Esteva-style: transfer learning vs from-scratch at 100 / 1k / 10k patches", dataset: imaging, study: "esteva2017", refs: [he2016, bronstein2021, tan2020], visuals: 5, experiments: ["receptive field", "degradation → skip", "error analysis: 20 worst cases, categorised, vs clinician baseline"]}
       - slug: tasks
         title: Beyond Classification
+        order: 303
         notebooks:
           - {n: 1, title: "U-Net Segmentation", band: P1, goal: predict, gds: 4, subject: "Lesion boundary pixel labelling — in the spirit of U-Net (Ronneberger 2015) on biomedical segmentation", dataset: imaging, visuals: 5, experiments: ["skips", "imbalance", "error analysis: 20 worst cases, categorised, vs clinician baseline"]}
           - {n: 2, title: "Object Detection — YOLO, R-CNN family, FPN", band: P1, goal: predict, gds: 4, subject: "Boxes around multiple lesions", dataset: synthetic, study: "redmon2018", refs: [kirillov2023], visuals: 5, experiments: ["anchors", "NMS", "error analysis: 20 worst cases, categorised, vs clinician baseline"]}
@@ -615,14 +632,17 @@ modules:
     topics:
       - slug: rnn
         title: Recurrent Networks
+        order: 304
         notebooks:
           - {n: 1, title: "Recurrent Networks — RNN, LSTM, GRU & Bidirectional", band: P1, goal: predict, gds: 4, subject: "Character-level clinical notes", dataset: notes, study: "rajkomar2018", refs: [hochreiter1997, jurafsky2018], visuals: 5, experiments: ["gradient vs step", "gates", "both directions"]}
       - slug: attention
         title: Attention Mechanisms
+        order: 305
         notebooks:
           - {n: 1, title: "Bahdanau & Luong Attention", band: P1, goal: predict, gds: 4, subject: "Which words drove the triage decision", dataset: notes, visuals: 5, experiments: ["attention heatmap"]}
       - slug: convolutional_sequences
         title: Convolutional & Continuous
+        order: 306
         notebooks:
           - {n: 1, title: "TCN & WaveNet", band: P4, goal: predict, gds: 4, subject: "Vitals forecasting; waveform", dataset: vitals, study: "zeng2022", refs: [liu2022], visuals: 5, experiments: ["dilated field"]}
           - {n: 2, title: "Neural ODEs", band: P2, goal: decide, gds: 4, subject: "Pharmacokinetic trajectories", dataset: synthetic, visuals: 5, experiments: ["continuous vs discrete"]}
@@ -636,14 +656,17 @@ modules:
     topics:
       - slug: attention
         title: Self-Attention
+        order: 307
         notebooks:
           - {n: 1, title: "Self-Attention — Query, Key, Value, Heads & Positions", band: P1, goal: predict, gds: 4, subject: "'Patient reports chest pain; it started yesterday' — what does 'it' attend to?", dataset: notes, study: "vaswani2017", refs: [tunstall2022], visuals: 5, experiments: ["√d", "heatmap", "encodings"]}
       - slug: architectures
         title: Core Architectures
+        order: 308
         notebooks:
           - {n: 1, title: "Transformer Architectures — Encoder, Decoder & Encoder–Decoder", band: P1, goal: predict, gds: 4, subject: "Code→description from scratch", dataset: notes, study: "kaplan2020", refs: [radford2018, radford2019, brown2020, raffel2020], visuals: 5, experiments: ["mask", "frozen vs fine-tuned", "scaling plots"]}
       - slug: variants
         title: Variants & Efficiency
+        order: 309
         notebooks:
           - {n: 1, title: "Swin, DeiT & CLIP", band: P1, goal: predict, gds: 4, subject: "Windows; small-data distillation; image–report pairing", dataset: imaging, refs: [kirillov2023], visuals: 5, experiments: ["windows", "similarity"]}
           - {n: 2, title: "Mixture of Experts", band: P1, goal: predict, gds: 4, subject: "Specialty-routed experts", dataset: notes, visuals: 5, experiments: ["routing map"]}
@@ -659,23 +682,28 @@ modules:
     topics:
       - slug: autoencoders
         title: Autoencoders
+        order: 312
         notebooks:
           - {n: 1, title: "Autoencoders — AE, VAE, β-VAE & VQ-VAE", band: P1, goal: predict, gds: 4, subject: "Lesion patches", dataset: imaging, refs: [prince2023], visuals: 5, experiments: ["bottleneck", "denoise", "ELBO"]}
       - slug: gans
         title: GANs
+        order: 313
         notebooks:
           - {n: 1, title: "Generative Adversarial Networks — GAN to CycleGAN", band: P1, goal: predict, gds: 4, subject: "Synthetic lesion patches", dataset: imaging, study: "goodfellow2014", visuals: 5, experiments: ["oscillation", "mode collapse", "Wasserstein"]}
       - slug: diffusion
         title: Diffusion
+        order: 314
         notebooks:
           - {n: 1, title: "Diffusion & Flow Matching — DDPM, DDIM & Score-Based", band: P1, goal: predict, gds: 4, subject: "Patches by denoising", dataset: imaging, study: "song2021", visuals: 5, experiments: ["schedule", "steps", "score arrows"]}
       - slug: energy_flows
         title: Energy & Flows
+        order: 315
         notebooks:
           - {n: 1, title: "Normalising Flows", band: P2, goal: decide, gds: 4, subject: "Synthetic tabular patients with exact likelihood", dataset: admissions, visuals: 5, experiments: ["coupling steps"]}
           - {n: 2, title: "Boltzmann, RBM & DBN", band: P1, goal: predict, gds: 4, subject: "Energy landscapes", dataset: imaging, visuals: 5, experiments: ["CD", "stacking"]}
       - slug: jepa
         title: Predictive Architectures
+        order: 316
         notebooks:
           - {n: 1, title: "I-JEPA & V-JEPA", band: P1, goal: predict, gds: 4, subject: "Predict in embedding space", dataset: imaging, visuals: 5, experiments: ["masked patch prediction"]}
 
@@ -688,10 +716,12 @@ modules:
     topics:
       - slug: message_passing
         title: Message Passing
+        order: 319
         notebooks:
           - {n: 1, title: "Message-Passing GNNs — GCN, GraphSAGE, GAT & GIN", band: P4, goal: predict, gds: 4, subject: "Node classification on the referral network", dataset: referrals, study: "kipf2017", refs: [li2018, shchur2019, zhou2020, velickovic2018, bruna2014, gilmer2017, xu2019, bronstein2021], visuals: 5, experiments: ["over-smoothing", "edge attention", "WL"]}
       - slug: advanced
         title: Dynamic & Heterogeneous
+        order: 320
         notebooks:
           - {n: 1, title: "TGN & Heterogeneous GNNs", band: P4, goal: predict, gds: 4, subject: "Evolving multi-type care networks", dataset: referrals, refs: [schlichtkrull2018], visuals: 5, experiments: ["temporal memory", "meta-paths"]}
 
@@ -706,27 +736,33 @@ modules:
     topics:
       - slug: bandits
         title: Bandits
+        order: 217
         notebooks:
           - {n: 1, title: "Exploration vs Exploitation", band: P3, goal: decide, gds: 4, subject: "Five treatment arms with unknown response rates — adaptive trial design — in the spirit of adaptive / response-adaptive randomisation", dataset: synthetic, refs: [sutton2018, kochenderfer2022], visuals: 5, experiments: ["ε-greedy/UCB/Thompson regret"]}
       - slug: tabular
         title: Tabular Methods
+        order: 218
         notebooks:
           - {n: 1, title: "MDPs & Dynamic Programming", band: P5, goal: decide, gds: 4, subject: "Casualty evacuation on a 4×4 grid — point of injury to Role 2", dataset: evac, refs: [sutton2018, kochenderfer2022], visuals: 5, experiments: ["value/policy iteration"]}
           - {n: 2, title: "Temporal-Difference Learning — Monte Carlo, TD, SARSA, Q-Learning & TD(λ)", band: P5, goal: decide, gds: 4, subject: "Same, dynamics unknown", dataset: evac, refs: [sutton2018], visuals: 5, experiments: ["bootstrapping", "on- vs off-policy routes", "trace decay"]}
       - slug: value_based
         title: Deep Value-Based
+        order: 325
         notebooks:
           - {n: 1, title: "Deep Q-Networks — DQN, Double, Dueling, PER & Rainbow", band: P4, goal: predict, gds: 4, subject: "Bed allocation under stochastic arrivals", dataset: synthetic, study: "mnih2015", refs: [bellemare2023], visuals: 5, experiments: ["replay + target", "reward curve", "overestimation"]}
       - slug: policy_based
         title: Policy-Based
+        order: 326
         notebooks:
           - {n: 1, title: "Policy-Gradient Methods — REINFORCE to SAC", band: P2, goal: decide, gds: 4, subject: "Dose titration as a policy", dataset: synthetic, visuals: 5, experiments: ["baseline", "clip", "entropy"]}
       - slug: model_based
         title: Model-Based
+        order: 327
         notebooks:
           - {n: 1, title: "Model-Based RL — Dyna-Q, World Models, MuZero & Dreamer", band: P5, goal: decide, gds: 4, subject: "Learned evacuation dynamics, imagined rollouts", dataset: evac, visuals: 5, experiments: ["real vs simulated", "MCTS", "imagination"]}
       - slug: advanced_rl
         title: Advanced
+        order: 328
         notebooks:
           - {n: 1, title: "Hierarchical, Inverse & Multi-Agent RL", band: P5, goal: decide, gds: 4, subject: "Sub-goals along the chain; recover a commander's reward from demonstrations; two evac teams cooperating", dataset: evac, refs: [albrecht2024], visuals: 5, experiments: ["options", "recovered reward", "joint policy"]}
           - {n: 2, title: "Offline RL", band: P2, goal: decide, gds: 4, subject: "Learning a treatment policy from a fixed registry — CQL, IQL — in the spirit of AI Clinician (sepsis) offline-RL debate", dataset: admissions, visuals: 5, experiments: ["distributional shift"]}
@@ -741,22 +777,27 @@ modules:
     topics:
       - slug: smoothing
         title: Smoothing
+        order: 211
         notebooks:
           - {n: 1, title: "Moving Averages & Exponential Smoothing", band: P4, goal: predict, gds: 4, subject: "Three years of daily ED attendances", dataset: admissions, visuals: 5, experiments: ["SMA/EMA/WMA lag", "Holt-Winters"]}
       - slug: arima
         title: ARIMA Family
+        order: 212
         notebooks:
           - {n: 1, title: "ARIMA Family — ACF/PACF, SARIMAX & VAR", band: P4, goal: predict, gds: 4, subject: "Attendances — order selection", dataset: admissions, refs: [hyndman2021], visuals: 5, experiments: ["ACF/PACF", "seasonal", "exogenous"]}
       - slug: decomposition
         title: Decomposition Models
+        order: 213
         notebooks:
           - {n: 1, title: "Prophet, TBATS & Theta", band: P4, goal: predict, gds: 4, subject: "Changepoints (a service redesign), multi-seasonality, benchmarks", dataset: admissions, study: "taylor2018", visuals: 5, experiments: ["changepoints", "seasonal components"]}
       - slug: deep
         title: Deep Forecasting
+        order: 310
         notebooks:
           - {n: 1, title: "Deep Forecasting — DeepAR, N-BEATS, TFT, PatchTST & Foundation Models", band: P4, goal: predict, gds: 4, subject: "Probabilistic bed demand", dataset: admissions, refs: [zhou2021], visuals: 5, experiments: ["fan", "patching", "zero-shot vs fine-tuned"]}
       - slug: analysis
         title: Pattern Analysis
+        order: 214
         notebooks:
           - {n: 1, title: "DTW, Matrix Profile & Changepoints", band: P4, goal: predict, gds: 4, subject: "Similar vital trajectories; recurring motifs; the moment deterioration began", dataset: vitals, visuals: 5, experiments: ["alignment", "motifs/discords", "PELT/BOCPD"]}
 
@@ -769,16 +810,19 @@ modules:
     topics:
       - slug: inference
         title: Inference
+        order: 205
         notebooks:
           - {n: 1, title: "Bayesian Inference — Conjugacy, MCMC, HMC & Variational Inference", band: P1, goal: predict, gds: 4, subject: "A test's true positive rate — full posterior", dataset: screening, refs: [murphy2022, barber2015, murphy2023], visuals: 5, experiments: ["prior→posterior", "traces", "ELBO"]}
       - slug: models
         title: Bayesian Models
+        order: 206
         notebooks:
           - {n: 1, title: "Bayesian Neural Networks", band: P1, goal: predict, gds: 4, subject: "Lesion classifier that knows when it doesn't know", dataset: imaging, refs: [gal2016], visuals: 5, experiments: ["certain vs uncertain"]}
           - {n: 2, title: "Gaussian Processes (Deep Dive)", band: P4, goal: predict, gds: 4, subject: "Vitals — kernels, posterior, forecasting", dataset: vitals, visuals: 5, experiments: ["priors", "bands"]}
           - {n: 3, title: "Bayesian Optimisation", band: P2, goal: decide, gds: 4, subject: "Tuning a readmission model; dose finding", dataset: admissions, refs: [kochenderfer2019], visuals: 5, experiments: ["surrogate", "best vs iteration"]}
       - slug: programming
         title: Probabilistic Programming
+        order: 207
         notebooks:
           - {n: 1, title: "PyMC, Stan & NumPyro", band: P3, goal: explain, gds: 4, subject: "A full trial model with covariates", dataset: trial, visuals: 5, experiments: ["DAG", "posteriors"]}
           - {n: 2, title: "Bayesian Nonparametrics", band: P1, goal: predict, gds: 4, subject: "Phenotypes without choosing k", dataset: cohort, visuals: 5, experiments: ["DP mixture"]}
@@ -793,15 +837,18 @@ modules:
     topics:
       - slug: networks
         title: Networks & Fields
+        order: 208
         notebooks:
           - {n: 1, title: "Bayesian Networks, MRFs & Belief Propagation", band: P1, goal: predict, gds: 4, subject: "A diagnostic network of symptoms and causes; pixel labelling", dataset: screening, refs: [kochenderfer2022, barber2015], visuals: 5, experiments: ["d-separation", "cliques", "messages"]}
       - slug: sequential
         title: Sequential Models
+        order: 209
         notebooks:
           - {n: 1, title: "HMMs — Forward/Backward, Viterbi, Baum-Welch", band: P2, goal: decide, gds: 4, subject: "Hidden health state well/mild/severe from observed vitals", dataset: vitals, refs: [bishop2006], visuals: 5, experiments: ["Viterbi", "transition convergence"]}
           - {n: 2, title: "CRFs", band: P1, goal: predict, gds: 4, subject: "Entity labelling in notes", dataset: notes, visuals: 5, experiments: ["weights"]}
       - slug: filtering
         title: State Estimation
+        order: 210
         notebooks:
           - {n: 1, title: "Bayesian Filtering — Kalman, EKF, UKF & Particle Filters", band: P5, goal: decide, gds: 4, subject: "Tracking an evacuation vehicle from noisy position reports", dataset: evac, refs: [kochenderfer2022], visuals: 5, experiments: ["predict/correct", "sigma points", "particle cloud"]}
 
@@ -814,10 +861,12 @@ modules:
     topics:
       - slug: metric
         title: Metric-Based
+        order: 317
         notebooks:
           - {n: 1, title: "Siamese, Prototypical, Matching & Relation Networks", band: P1, goal: predict, gds: 4, subject: "5-way 1-shot rare lesion recognition", dataset: imaging, visuals: 5, experiments: ["distances", "prototypes", "learned distance"]}
       - slug: optimisation
         title: Optimisation-Based
+        order: 318
         notebooks:
           - {n: 1, title: "MAML & Reptile", band: P1, goal: predict, gds: 4, subject: "Adapting to a new site's scanner in 5 examples", dataset: imaging, visuals: 5, experiments: ["inner loop", "MAML vs Reptile"]}
 
@@ -830,10 +879,12 @@ modules:
     topics:
       - slug: hpo
         title: Hyperparameter Optimisation
+        order: 219
         notebooks:
           - {n: 1, title: "Hyperparameter Optimisation — Grid, Random, Bayesian & Hyperband", band: P2, goal: decide, gds: 3, subject: "Readmission model tuning", dataset: admissions, refs: [kochenderfer2019], visuals: 5, experiments: ["coverage", "Optuna history", "halving"]}
       - slug: nas
         title: Architecture Search
+        order: 321
         notebooks:
           - {n: 1, title: "NAS, DARTS & AutoML Frameworks", band: P1, goal: predict, gds: 3, subject: "Searching a lesion classifier; auto-sklearn on admissions", dataset: imaging, study: "novikov2025", refs: [liu2025], visuals: 5, experiments: ["space", "weights", "frameworks"]}
 
@@ -846,16 +897,19 @@ modules:
     topics:
       - slug: global
         title: Global Methods
+        order: 215
         notebooks:
           - {n: 1, title: "Feature Importance — MDI, Permutation, Drop-Column", band: P2, goal: explain, gds: 6, subject: "Readmission — three methods disagree", dataset: admissions, refs: [munn2022, breiman2001b], visuals: 5, experiments: ["disagreement", "stability"]}
           - {n: 2, title: "PDP & ICE", band: P2, goal: explain, gds: 6, subject: "Age and severity effects", dataset: admissions, visuals: 5, experiments: ["heterogeneity"]}
       - slug: local
         title: Local Methods
+        order: 216
         notebooks:
           - {n: 1, title: "SHAP — Theory & Practice", band: P2, goal: explain, gds: 6, subject: "Why this patient was flagged", dataset: admissions, refs: [munn2022], visuals: 5, experiments: ["coalitions", "waterfall/beeswarm/dependence"]}
           - {n: 2, title: "LIME, Anchors & Counterfactuals", band: P2, goal: explain, gds: 6, subject: "One flag, three explanations; what would un-flag them", dataset: admissions, visuals: 5, experiments: ["surrogate", "rules", "minimal change"]}
       - slug: deep
         title: Deep Model Explanations
+        order: 322
         notebooks:
           - {n: 1, title: "Grad-CAM, Integrated Gradients & Attention Viz", band: P1, goal: explain, gds: 6, subject: "Where the CNN looked; which words the transformer weighed", dataset: imaging, study: "roscher2020", visuals: 5, experiments: ["overlays", "attribution"]}
           - {n: 2, title: "Mechanistic Interpretability", band: P1, goal: explain, gds: 6, subject: "Circuits in a small diagnostic network", dataset: synthetic, refs: [roscher2020], visuals: 5, experiments: ["feature viz", "probing"]}
@@ -869,32 +923,39 @@ modules:
     topics:
       - slug: survival
         title: Survival Analysis
+        order: 201
         notebooks:
           - {n: 1, title: "Survival Analysis — Kaplan-Meier, Cox, RSF & DeepSurv", band: P3, goal: explain, gds: 4, subject: "Time to readmission by arm; hazard ratios — in the spirit of Cox (1972); KM on trial endpoints", dataset: trial, visuals: 5, experiments: ["KM with censoring", "forest plot", "PH assumption check"]}
       - slug: causal
         title: Causal Inference
+        order: 202
         notebooks:
           - {n: 1, title: "Propensity Scores & Instrumental Variables", band: P3, goal: explain, gds: 4, subject: "Did the treatment work when it wasn't randomised?", dataset: admissions, refs: [hardt2021], visuals: 5, experiments: ["overlap", "IV"]}
           - {n: 2, title: "Diff-in-Diff, DoWhy & Double ML", band: P3, goal: explain, gds: 4, subject: "A policy change across sites; graphs; debiased estimation", dataset: admissions, visuals: 5, experiments: ["parallel trends", "refutation", "cross-fitting"]}
       - slug: spatial
         title: Spatial Access
+        order: 203
         notebooks:
           - {n: 1, title: "Spatial Accessibility to Care — 2SFCA", band: P5, goal: decide, gds: 4, subject: "Travel-time access to a Role 2 / primary-care site on a synthetic grid — where should the next facility go?", dataset: areas, study: "luo2003", refs: [luo2003, geocomp2023], visuals: 5, experiments: ["catchment radius sweep", "add one facility — which placement raises the worst-served area most", "evacuation clock as the distance metric"]}
       - slug: recommenders
         title: Recommender Systems
+        order: 204
         notebooks:
           - {n: 1, title: "Recommender Systems — Collaborative Filtering to Two-Tower", band: P2, goal: decide, gds: 4, subject: "Patients like this one responded to…", dataset: prescribing, refs: [manning2009, muennighoff2023], visuals: 5, experiments: ["similarity", "factors", "cold start"]}
       - slug: llm
         title: LLM Techniques
+        order: 323
         notebooks:
           - {n: 1, title: "LoRA, QLoRA & Quantisation", band: P5, goal: decide, gds: 4, subject: "A clinical note model small enough to run offline at a forward site", dataset: notes, refs: [lester2021], visuals: 5, experiments: ["low-rank", "4-bit"]}
           - {n: 2, title: "RAG & Agents", band: P1, goal: predict, gds: 4, subject: "Guideline-grounded answers; a Sequential-Diagnosis-style gatekeeper loop scored on accuracy AND information cost", dataset: notes, study: "lewis2021", refs: [edge2025, gupta2025, nori2025], visuals: 5, experiments: ["chunking", "ReAct"]}
       - slug: multimodal
         title: Multimodal & Knowledge
+        order: 324
         notebooks:
           - {n: 1, title: "Vision-Language, Audio & Knowledge Graph Embeddings", band: P1, goal: predict, gds: 4, subject: "Image–report pairing; dictation; drug–disease graph", dataset: synthetic, visuals: 5, experiments: ["cross-modal", "spectrogram", "link prediction"]}
       - slug: evolutionary
         title: Evolutionary Methods
+        order: 229
         notebooks:
           - {n: 1, title: "Genetic Algorithms, CMA-ES & NEAT", band: P4, goal: predict, gds: 4, subject: "Rota optimisation; evolving a monitoring controller", dataset: synthetic, visuals: 5, experiments: ["population fitness", "ellipsoid", "topology"]}
 

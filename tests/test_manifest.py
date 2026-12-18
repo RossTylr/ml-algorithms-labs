@@ -40,6 +40,8 @@ CASES = {
     "study": (lambda m: _first(m).update(study="Somebody et al. 2020"), r"00\.01\.01: study — 'Somebody et al\. 2020' is not a key"),
     "refs": (lambda m: _first(m).update(refs=["deisenroth2020", "nobody1999"]), r"00\.01\.01: refs — 'nobody1999' is not a key"),
     "dataset": (lambda m: _first(m).update(dataset="screenings"), r"00\.01\.01: dataset — 'screenings' is not exported"),
+    "topic order": (lambda m: m["modules"][0]["topics"][0].update(order="soon"), r"00\.01: order — 'soon' is not a positive integer"),
+    "topic order shared": (lambda m: [t.update(order=1) for t in m["modules"][0]["topics"][:2]], r"00\.02: order — 1 is already 00\.01's"),
     "duplicate id": (lambda m: m["modules"][0]["topics"][0]["notebooks"].append(copy.deepcopy(_first(m))), r"00\.01\.01: n — duplicate id"),
 }
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """next.py — print the path of the next unbuilt stub in build order. Deterministic. No planning.
 
-Build order: tier (1→3), then module id, then topic, then notebook.
+Build order: topics without an `order:` in the manifest first — tier (1→3), then module id, then topic — and then the topics
+with one, by that number, whatever their tier. Within a topic, by notebook.
 Eligible: metadata.ml_mastery.status == "stub" and a stub placeholder still in it — `_objective_` (the old stub) or any
 of the seven-part placeholders in scripts/contract.py. The status decides: "built", "accepted" (a human PASS) and
 "blocked" are never selected, and ledger history does not exclude an id — a notebook reset to stub is eligible again.
@@ -58,18 +59,18 @@ def built_count() -> int:
 
 
 def candidates(manifest: dict, module: str | None):
-    mods = sorted(manifest["modules"], key=lambda m: (m["tier"], float(m.get("order", m["id"]))))
+    topics = sorted(((m, i, t) for m in manifest["modules"] for i, t in enumerate(m["topics"], 1)),
+                    key=lambda x: (x[2].get("order", 0), x[0]["tier"], float(x[0].get("order", x[0]["id"])), x[1]))
     total = sum(len(t["notebooks"]) for m in manifest["modules"] for t in m["topics"])
     n_built = built_count()
-    for m in mods:
+    for m, i, t in topics:
         if module and m["id"] != module:
             continue
-        mdir = ROOT / f"{m['id']}_{m['slug']}"
-        prev = {}  # topic folder → id of the notebook before this one in it
-        for p in sorted(mdir.glob("*/*.ipynb")):
+        prev = None  # id of the notebook before this one in the topic
+        for p in sorted((ROOT / f"{m['id']}_{m['slug']}" / f"{i:02d}_{t['slug']}").glob("*.ipynb")):
             nb = nbformat.read(p, as_version=4)
             meta = nb.metadata.get("ml_mastery", {})
-            before, prev[p.parent] = prev.get(p.parent), meta.get("id")
+            before, prev = prev, meta.get("id")
             if not unbuilt(nb):  # built, accepted, blocked: never selected; the status decides, not the ledger
                 continue
             if meta.get("build") == "last" and n_built < total - 1:

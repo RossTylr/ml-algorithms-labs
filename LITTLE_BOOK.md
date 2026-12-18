@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 97 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 98 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1084,3 +1084,11 @@ When each step looks at only a handful of past patients (a *minibatch*), the slo
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `15_neural_foundations/03_training/01_optimisers_learning_rate_schedules.ipynb`</sub>
+
+### Regularisation — Dropout, BatchNorm, Weight Decay
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `15_neural_foundations/03_training/03_regularisation_dropout_batchnorm_weight_decay.ipynb`</sub>

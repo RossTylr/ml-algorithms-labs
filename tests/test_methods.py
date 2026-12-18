@@ -5888,3 +5888,95 @@ def test_autodiff_graph_fit():
     assert all(np.allclose(a, b, atol=1e-12) for la, lb in zip(g["layers"], m["layers"]) for a, b in zip(la, lb))
     bug = ad.graph_fit(X, y, (2,), lr=0.5, n_sweeps=50, accumulate=False)
     assert not np.allclose(bug["loss"], g["loss"])
+
+
+# ── regularisation (15.03.03) ───────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import regularisation as rz  # noqa: E402
+
+
+def _tiny_net(w_in, w_out, batchnorm=False):
+    """A hand-set network with one input, one hidden layer and the output neuron, for the hand-derived values."""
+    net = rz.reg_init([1, len(w_in), 1], batchnorm=batchnorm)
+    net["W"][0][:] = np.array(w_in, float).reshape(1, 1, -1)
+    net["W"][1][:] = np.array(w_out, float).reshape(1, -1, 1)
+    return net
+
+
+def test_regularisation_dropout_mask():
+    m = rz.dropout_mask(100_000, 0.5, 0)
+    assert set(np.unique(m)) == {0.0, 2.0} and abs(m.mean() - 1) < 0.01
+    assert (np.array([1, 2, 3]) * np.array([2, 0, 2])).tolist() == [2, 0, 6]
+    assert rz.dropout_mask((3, 4), 0.0).tolist() == np.ones((3, 4)).tolist()
+    with pytest.raises(ValueError):
+        rz.dropout_mask(3, 1.0)
+
+
+def test_regularisation_batchnorm_forward():
+    out, cache = rz.batchnorm_forward(np.array([[1.0], [2.0], [3.0], [6.0]]), 2.0, 1.0)
+    assert cache[4].item() == 3 and cache[1].item() == approx(3.5)
+    assert cache[0].ravel() == approx([-1.0690, -0.5345, 0, 1.6036], abs=5e-5)
+    assert out.ravel() == approx([-1.1381, -0.0690, 1, 4.2071], abs=5e-5)
+
+
+def test_regularisation_batchnorm_backward():
+    Z = np.array([[1.0], [2.0], [3.0], [6.0]])
+    dZ, dg, db = rz.batchnorm_backward(np.array([[1.0], [0], [0], [0]]), rz.batchnorm_forward(Z)[1])
+    assert db.item() == 1 and dg.item() == approx(-1.0690, abs=5e-5)
+    assert dZ.ravel() == approx([0.2482, -0.2100, -0.1336, 0.0954], abs=5e-5) and abs(dZ.sum()) < 1e-9
+    rng = np.random.default_rng(3)                                                             # against numerical slopes
+    Z, G = rng.normal(size=(5, 3)), rng.normal(size=(5, 3))
+    num = _numeric_grad(lambda: (rz.batchnorm_forward(Z, 1.5, 0.2)[0] * G).sum(), [Z])[0]
+    assert rz.batchnorm_backward(G, rz.batchnorm_forward(Z, 1.5, 0.2)[1])[0] == approx(num, abs=1e-6)
+
+
+def test_regularisation_reg_init():
+    net = rz.reg_init([256, 128, 128, 1], starts=3)
+    assert [W.shape for W in net["W"]] == [(3, 256, 128), (3, 128, 128), (3, 128, 1)]
+    assert sum(W[0].size + b[0].size for W, b in zip(net["W"], net["b"])) == 49_537
+    assert len(net["gamma"]) == 2 and all((g == 1).all() for g in net["gamma"])
+    assert abs(net["W"][0].std() - math.sqrt(2 / 256)) < 0.005
+
+
+def test_regularisation_reg_loss_grad():
+    out = rz.reg_loss_grad(_tiny_net([1], [1]), [[1.0]], [1])
+    assert out["p"].item() == approx(0.731059, abs=1e-6) and out["loss"].item() == approx(0.313262, abs=1e-6)
+    assert (out["grads"]["W"][1].item(), out["grads"]["W"][0].item()) == approx((-0.268941, -0.268941), abs=1e-6)
+    dec = rz.reg_loss_grad(_tiny_net([1], [1]), [[1.0]], [1], weight_decay=0.1)
+    assert dec["loss"].item() - out["loss"].item() == approx(0.1) and dec["grads"]["W"][1].item() == approx(-0.168941, abs=1e-6)
+    rng = np.random.default_rng(5)
+    X, y = rng.normal(size=(6, 3)), np.array([0, 1, 1, 0, 1, 0])
+    for kw in (dict(), dict(rate=0.3, input_rate=0.2, weight_decay=0.05), dict(rate=0.3)):  # against numerical slopes
+        for bn in (False, True):
+            net = rz.reg_init([3, 4, 3, 1], starts=2, batchnorm=bn, seed=7)
+            for b in net["b"]:                                                                 # off the ReLU kink at 0
+                b += rng.normal(0, 0.1, b.shape)
+            keys = [("W", i) for i in range(3)] + [("b", i) for i in range(3)] + ([("gamma", 0), ("beta", 1)] if bn else [])
+            f = lambda: rz.reg_loss_grad(net, X, y, rng=11, **kw)["loss"].sum()
+            num = _numeric_grad(f, [net[k][i] for k, i in keys])
+            g = rz.reg_loss_grad(net, X, y, rng=11, **kw)["grads"]
+            assert all(np.allclose(g[k][i], n, atol=1e-6) for (k, i), n in zip(keys, num))
+
+
+def test_regularisation_reg_predict_proba():
+    net = _tiny_net([1, 1], [1, 1])
+    assert rz.reg_predict_proba(net, [[1.0]]).item() == approx(0.880797, abs=1e-6)
+    assert (rz.reg_predict_proba(net, [[1.0]], passes=5) == approx(0.880797, abs=1e-6))             # rate 0: all passes equal
+    net["rate"] = 0.5
+    P = rz.reg_predict_proba(net, [[1.0]], passes=20_000)
+    assert P.shape == (20_000, 1, 1) and set(np.round(np.unique(P), 4)) == {0.5, 0.8808, 0.982}
+    assert abs(P.mean() - 0.810902) < 0.01
+    L = rz.reg_predict_proba(net, [[1.0]], passes=200, logit=True)
+    assert set(np.unique(L)) == {0.0, 2.0, 4.0} and rz.reg_predict_proba(net, [[1.0]], logit=True).item() == 2.0
+
+
+def test_regularisation_reg_fit():
+    X, y = np.zeros((20, 3)), np.array([0, 1] * 10)
+    f = rz.reg_fit(X, y, hidden=(4,), weight_decay=0.1, lr=0.1, momentum=0.0, batch=20, epochs=3, every=1)
+    W0 = rz.reg_init([3, 4, 1])["W"]
+    assert all(np.allclose(W, 0.99 ** 3 * w) for W, w in zip(f["net"]["W"], W0))
+    assert f["history"]["train_loss"].shape == (4, 1) and "eval_loss" not in f["history"]
+    rng = np.random.default_rng(0)                                                             # separable patients are learned
+    Xs = rng.normal(size=(2, 40, 2)); ys = (Xs[..., 0] > 0).astype(int)
+    for kw in (dict(), dict(rate=0.2, weight_decay=1e-3), dict(batchnorm=True)):
+        g = rz.reg_fit(Xs, ys, hidden=(8,), lr=0.05, epochs=200, batch=10, X_eval=Xs, y_eval=ys, every=100, **kw)
+        assert g["history"]["eval_error"][-1].max() <= 0.05 and g["net"]["W"][0].shape == (2, 2, 8)

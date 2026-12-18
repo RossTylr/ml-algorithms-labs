@@ -311,3 +311,11 @@
 - Fri 18 Dec 15:56 — 15.03.01 revision validate --execute PASS 14/14, 711 method tests pass; skeptic round 2 launched. Resume: on REVISE write round2.txt + review cell, validate; then digest, ledger, status built, little_book, commit, push.
 - Fri 18 Dec 16:03 — 15.03.01 skeptic round 2 (ab53d420e664a5a13) REVISE, 3 findings + 1 unknown (round2.txt); review cell written. Resume: digest, ledger, status built, little_book, commit, push.
 - Fri 18 Dec 16:03 — 15.03.01 BUILT attempts=2 skeptic=REVISE standing=3; committed and pushed.
+- Fri 18 Dec 16:04 — 15.03.03 (Regularisation — Dropout, BatchNorm, Weight Decay, P1, teachback=true) builder aa7517e31db3cb598 launched; scratch/15.03.03/.t0 set. Resume: when it returns, validate --execute, then skeptic round 1.
+- Fri 18 Dec 16:37 — 15.03.03 attempt 1 returned by builder aa7517e31db3cb598, gates pass without --execute; validate --execute running. Resume: if it passes, launch a fresh skeptic (round 1).
+- Fri 18 Dec 16:38 — 15.03.03 validate --execute PASS 14/14, 719 method tests pass; skeptic round 1 launched. Resume: on REVISE save round1.txt, copy pre-revision.ipynb, send F-lines to builder aa7517e31db3cb598.
+- Fri 18 Dec 16:45 — 15.03.03 skeptic round 1 (ac0b2eddd4745f1f4) REVISE, 3 findings (round1.txt); pre-revision.ipynb saved; F-lines sent to builder aa7517e31db3cb598. Resume: when the builder returns, validate --execute, then a fresh skeptic round 2.
+- Fri 18 Dec 16:54 — 15.03.03 revision returned by builder aa7517e31db3cb598 (cells 6, 7, 10, 11, 12, 13 + reg_predict_proba logit option + quiz); validate --execute running. Resume: if it passes, launch a fresh skeptic (round 2).
+- Fri 18 Dec 16:56 — 15.03.03 revision validate --execute PASS 14/14, 719 method tests pass; skeptic round 2 launched. Resume: on REVISE write round2.txt + review cell, validate; then digest, ledger, status built, little_book, commit, push.
+- Fri 18 Dec 17:03 — 15.03.03 skeptic round 2 (ad12cdf0d599c1b25) REVISE, 3 findings (round2.txt); review cell written. Resume: digest, ledger, status built, little_book, commit, push.
+- Fri 18 Dec 17:03 — 15.03.03 BUILT attempts=2 skeptic=REVISE standing=3; committed and pushed.

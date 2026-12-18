@@ -302,3 +302,12 @@
 - Fri 18 Dec 14:46 — 15.02.01 revision validate --execute PASS 14/14, 708 method tests pass; skeptic round 2 launched. Resume: on REVISE write round2.txt + review cell, validate; then digest, ledger, status built, little_book, commit, push.
 - Fri 18 Dec 14:52 — 15.02.01 skeptic round 2 (a1cc7f370c0134d74) REVISE, 3 findings + 2 unknowns (round2.txt); review cell written. Resume: digest, ledger, status built, little_book, commit, push.
 - Fri 18 Dec 14:53 — 15.02.01 BUILT attempts=2 skeptic=REVISE standing=3; committed and pushed.
+- Fri 18 Dec 14:53 — 15.03.01 (Optimisers & Learning-Rate Schedules, P1, teachback=false) builder a039b01c671b44d31 launched; scratch/15.03.01/.t0 set. Resume: when it returns, validate --execute, then skeptic round 1.
+- Fri 18 Dec 15:05 — Away mode on (lapses 03:01 Sat 19 Dec). Hourly heartbeat cron 7ddbe679 (:17) restarts the loop if it stalls. keep-going mod written (~/.claude/dev-mods/.../keep-going): on a usage-limit stop it turns on away mode and sends one resume prompt 3 min after the window resets; learn/HALT blocks it; /keep-going off disarms.
+- Fri 18 Dec 15:35 — 15.03.01 attempt 1 returned by builder a039b01c671b44d31, gates pass without --execute; validate --execute running. Resume: if it passes, launch a fresh skeptic (round 1).
+- Fri 18 Dec 15:36 — 15.03.01 validate --execute PASS 14/14, 711 method tests pass; skeptic round 1 launched. Resume: on REVISE save round1.txt, copy pre-revision.ipynb, send F-lines to builder a039b01c671b44d31.
+- Fri 18 Dec 15:42 — 15.03.01 skeptic round 1 (a4935381130488850) REVISE, 3 findings (round1.txt); pre-revision.ipynb saved; F-lines sent to builder a039b01c671b44d31. Resume: when the builder returns, validate --execute, then a fresh skeptic round 2.
+- Fri 18 Dec 15:54 — 15.03.01 revision returned by builder a039b01c671b44d31 (cells 2, 12, 13, 14, 15, 16); validate --execute running. Resume: if it passes, launch a fresh skeptic (round 2).
+- Fri 18 Dec 15:56 — 15.03.01 revision validate --execute PASS 14/14, 711 method tests pass; skeptic round 2 launched. Resume: on REVISE write round2.txt + review cell, validate; then digest, ledger, status built, little_book, commit, push.
+- Fri 18 Dec 16:03 — 15.03.01 skeptic round 2 (ab53d420e664a5a13) REVISE, 3 findings + 1 unknown (round2.txt); review cell written. Resume: digest, ledger, status built, little_book, commit, push.
+- Fri 18 Dec 16:03 — 15.03.01 BUILT attempts=2 skeptic=REVISE standing=3; committed and pushed.

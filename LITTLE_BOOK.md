@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 96 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 97 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1070,3 +1070,17 @@ Because the chain rule multiplies, long chains shrink. Each squeeze passes back 
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `15_neural_foundations/02_backprop/01_chain_rule_on_a_computational_graph.ipynb`</sub>
+
+### Optimisers & Learning-Rate Schedules
+
+The model has two dials. The *weight* sets how fast a patient's chance climbs as the reading rises; the *intercept* slides the whole curve along, so that it crosses one half at a different reading. The model *flags* a patient when the chance is above one half. Every pair of dial settings can be scored for how wrong it is on the past patients: the *loss*, which punishes a confident wrong chance far more than a hesitant one. Score every pair and draw the result as a contour map, like the height lines on a walking map: that is the *loss surface*, and the best pair sits at the bottom of its one valley.
+
+Training is navigation in fog. You cannot see the valley floor, only the slope under your boots (the *gradient*). *Gradient descent* steps straight downhill, and the stride length is the *learning rate*: too short and you crawl, too long and you overshoot the floor and climb the far side. *Momentum* is a loaded sledge: it keeps nine-tenths of its last movement, so it gathers speed down a long gentle valley but swings past the floor. *Adam* sets each dial's stride by how steep that dial's own slope has recently been, so both dials move at about the same pace.
+
+The map's shape depends on the units. In lab units the readings sit around 40, so turning the weight dial also moves the reading at which the chance crosses one half, a long way: the two dials fight, and the valley becomes a long, narrow gorge running at a slant. Subtracting the average reading (*centring*) and dividing by the readings' spread (*scaling*; both together, *standardising*) turns the gorge into a near-round bowl. The *condition number* κ says how many times more sharply the valley curves across than along; 1 is a round bowl. The best model is the same on every version of the map, only the walk changes.
+
+When each step looks at only a handful of past patients (a *minibatch*), the slope underfoot is a noisy guess, and with a fixed stride the walk never stops jittering near the floor: how high it hovers grows with the stride and with the *noise*, how much the handful's slope varies from draw to draw (roughly stride × noise / 4). A *learning-rate schedule* shortens the stride as training goes on: in *steps* (cut to a tenth at set points), along a *cosine* curve (smoothly down to nothing), with or without a *warmup* (short strides first, lengthening to the peak). *Sensitivity* is the share of patients with the condition who are flagged; *specificity* the share without it who are not.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `15_neural_foundations/03_training/01_optimisers_learning_rate_schedules.ipynb`</sub>

@@ -1,6 +1,8 @@
 """shared.methods.optimisation — batch, stochastic and mini-batch gradient descent, the noise of a mini-batch gradient,
 the step-size limit set by curvature, and the loss floor a constant step size leaves (module 00, optimisation, 01);
-Lagrange multipliers, the Lagrangian dual and its gap for selecting patients under shared resource limits (02).
+Lagrange multipliers, the Lagrangian dual and its gap for selecting patients under shared resource limits (02);
+the loss surface of a one-marker logistic model, gradient descent with momentum or Adam on many weight pairs at once,
+and learning-rate schedules (step, cosine, warmup) (module 15, training dynamics, 15.03.01).
 
 The objective is an average over patients, L(β) = (1/n) Σᵢ ℓᵢ(β). A variant is fixed by its batch size b: b = n is
 batch gradient descent, b = 1 is stochastic gradient descent (SGD), anything between is mini-batch.
@@ -13,7 +15,8 @@ from __future__ import annotations
 import numpy as np
 
 __all__ = ["minibatch_descent", "minibatch_gradient_noise", "stable_rate_limit", "constant_rate_floor",
-           "fractional_knapsack", "lagrangian_dual", "dual_subgradient", "box_lp", "box_ip", "kkt_residuals"]
+           "fractional_knapsack", "lagrangian_dual", "dual_subgradient", "box_lp", "box_ip", "kkt_residuals",
+           "one_marker_logistic", "lr_schedule", "descend"]
 
 
 def minibatch_descent(grad, n: int, beta0, lr: float, batch_size: int, n_epochs: int, seed: int = 42) -> np.ndarray:
@@ -257,3 +260,107 @@ def kkt_residuals(value, A, capacity, x, lam) -> dict:
     return {"fits": float(np.maximum(-slack, 0).max()), "price ≥ 0": float(np.maximum(-lam, 0).max()),
             "slackness": float(np.abs(lam * slack).max()),
             "patients": float((np.maximum(r, 0) * (1 - x) + np.maximum(-r, 0) * x).max())}
+
+
+def one_marker_logistic(theta, x, y) -> dict:
+    """The log loss of a one-marker logistic model and its slope, for many (intercept, weight) pairs at once.
+
+    🗣️ Plain: the model gives each patient the chance σ(b + w·reading). For any choice of the two settings b and w it
+    says how wrong those chances are on the past patients (the loss) and which way each setting should move to make
+    them less wrong (the slope). Drawn for every pair (b, w), the loss is a map with one valley: the loss surface.
+    💻 Developer: theta (..., 2) holds [b, w]; x, y (..., n) broadcast against theta[..., None]. z = b + w·x;
+    loss = mean(log(1 + e^z) − y·z), computed without overflow; r = σ(z) − y; grad = [mean r, mean r·x] (..., 2).
+    Returns {'loss' (...), 'grad' (..., 2)}. O(n) per pair; memory O(pairs·n).
+    🔬 Technical: L(b, w) = (1/n) Σᵢ [log(1 + e^{zᵢ}) − yᵢzᵢ], zᵢ = b + w xᵢ, the negative Bernoulli log-likelihood per
+    patient; ∇L = (1/n) Σᵢ (σ(zᵢ) − yᵢ)(1, xᵢ); ∇²L = (1/n) Σᵢ σᵢ(1 − σᵢ)[[1, xᵢ], [xᵢ, xᵢ²]] ⪰ 0, so L is convex, and
+    strictly convex with a unique finite minimiser when the two diagnoses are not separated by a cut on x.
+
+    Hand-derived: x = [0, 1], y = [0, 1], (b, w) = (0, 0): both chances ½, loss ln 2 = 0.693147, slope
+    [(½ − 1 + ½)/2, (½ − 1)·1/2] = [0, −0.25]. x = [0,0,0,0,1,1,1,1], y = [0,0,0,1,0,1,1,1] at (−ln 3, 2 ln 3): the
+    chances are ¼ and ¾, the rates in each group, so the slope is [0, 0].
+    """
+    theta = np.asarray(theta, float)
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    z = theta[..., 0:1] + theta[..., 1:2] * x
+    p = 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
+    loss = np.mean(np.maximum(z, 0) + np.log1p(np.exp(-np.abs(z))) - y * z, -1)
+    r = p - y
+    return {"loss": loss, "grad": np.stack([r.mean(-1), (r * x).mean(-1)], -1)}
+
+
+def lr_schedule(kind: str, peak: float, n_steps: int, warmup: int = 0, drops=(0.5, 0.75), factor: float = 0.1) -> np.ndarray:
+    """The step size for every step of a training run: constant, dropped in steps, or eased down a cosine, with an
+    optional linear warmup.
+
+    🗣️ Plain: how long a stride to take at each step. *Constant* keeps one stride throughout. *Step* cuts it to a tenth
+    at set points (half-way and three-quarters of the way, by default). *Cosine* shrinks it smoothly from the peak to
+    nothing, slowly at first and last. *Warmup* starts with short strides and lengthens them to the peak before any of
+    these begins.
+    💻 Developer: t = 0 … T − 1 with T = n_steps − warmup; constant: peak; step: peak·factor^(number of drops d with
+    t ≥ d·T); cosine: peak·½(1 + cos(πt/T)). Warmup prepends peak·(1 … warmup)/warmup. Returns an array of n_steps.
+    O(n_steps).
+    🔬 Technical: η_t for t = 0 … n − 1. Step decay is piecewise constant; cosine is η_t = η_max·½(1 + cos(πt/T))
+    (Loshchilov and Hutter 2017, one cycle, no restart, floor 0); linear warmup is η_t = η_max(t + 1)/W for t < W. Every
+    schedule here has finite Σ η_t, so none meets the Robbins–Monro conditions; they are budgets, not limits.
+
+    Hand-derived: cosine, peak 1, 4 steps: [1, (1 + cos(π/4))/2, 0.5, (1 − cos(π/4))/2] = [1, 0.853553, 0.5,
+    0.146447]. Step, 4 steps: [1, 1, 0.1, 0.01]. Constant with 2 warmup steps, 4 steps: [0.5, 1, 1, 1].
+    """
+    T = n_steps - warmup
+    t = np.arange(T, dtype=float)
+    if kind == "constant":
+        rest = np.full(T, float(peak))
+    elif kind == "step":
+        rest = peak * factor ** (t[:, None] >= np.asarray(drops, float)[None, :] * T).sum(1)
+    elif kind == "cosine":
+        rest = peak * 0.5 * (1 + np.cos(np.pi * t / T))
+    else:
+        raise ValueError(f"kind must be 'constant', 'step' or 'cosine', not {kind!r}")
+    return np.r_[peak * np.arange(1, warmup + 1) / warmup if warmup else np.empty(0), rest]
+
+
+def descend(fun, theta0, lr, n_steps: int, how: str = "gd", momentum: float = 0.9, b2: float = 0.999,
+            eps: float = 1e-8, schedule=None) -> dict:
+    """Walk downhill on a loss surface with plain gradient descent, momentum or Adam; many walks side by side.
+
+    🗣️ Plain: at each step, feel the slope underfoot and step against it. *Gradient descent* takes a stride in
+    proportion to the slope. *Momentum* keeps nine-tenths of its last movement and adds the new push, like a sledge
+    that gathers speed down a long gentle valley and is slowed when the slope keeps changing sign. *Adam* sizes each
+    setting's stride by how large that setting's slopes have recently been, so every setting moves at about the same
+    pace whatever its units.
+    💻 Developer: fun(theta, t) → {'loss', 'grad'}; theta0 (..., p); lr broadcasts against theta (one step size per
+    walk), times schedule[t] if a schedule (length n_steps) is given. "gd": θ ← θ − η g. "momentum": v ← μv − ηg,
+    θ ← θ + v. "adam": autoencoders.adam_step with b1 = momentum. Returns {'path' (n_steps + 1, ...theta0.shape),
+    'loss' (n_steps, ...): the loss at each step's starting point}. O(n_steps·cost(fun)); memory O(n_steps·size(θ)).
+    🔬 Technical: near a minimiser with Hessian H, gradient descent contracts each eigen-direction by |1 − ηλ| per
+    step (stable iff η < 2/λ_max; rate set by κ = λ_max/λ_min). Heavy-ball momentum (Polyak 1964) is stable for
+    η < 2(1 + μ)/λ_max and, tuned, needs about √κ times fewer steps than κ. Adam (Kingma and Ba 2015) divides by a
+    running root-mean-square of each coordinate's own gradient, which undoes a rescaling of the coordinates but not a
+    rotation; with a constant η it hovers near the minimiser rather than settling.
+
+    Hand-derived: L = θ²/2 (slope θ), θ₀ = 1, η = 0.5: gradient descent 1 → 0.5 → 0.25; momentum 0.5: v = −0.5,
+    θ = 0.5, then v = 0.5·(−0.5) − 0.5·0.5 = −0.5, θ = 0. Adam, η = 0.1: the first step is η whatever the slope,
+    1 → 0.9; the second, slope 0.9, gives m̂ = 0.18/0.19, v̂ = 0.001809/0.001999 and θ = 0.800412.
+    """
+    from .autoencoders import adam_step
+    if how not in ("gd", "momentum", "adam"):
+        raise ValueError(f"how must be 'gd', 'momentum' or 'adam', not {how!r}")
+    theta = np.array(theta0, float)
+    lr = np.asarray(lr, float)
+    mult = np.ones(n_steps) if schedule is None else np.asarray(schedule, float)
+    path, losses = np.empty((n_steps + 1,) + theta.shape), []
+    path[0] = theta
+    velocity, state = np.zeros_like(theta), {}
+    for t in range(n_steps):
+        out = fun(theta, t)
+        losses.append(np.asarray(out["loss"], float))
+        step = lr * mult[t]
+        if how == "gd":
+            theta = theta - step * out["grad"]
+        elif how == "momentum":
+            velocity = momentum * velocity - step * out["grad"]
+            theta = theta + velocity
+        else:
+            theta = adam_step([theta.copy()], [np.asarray(out["grad"], float)], state, step, b1=momentum, b2=b2, eps=eps)[0]
+        path[t + 1] = theta
+    return {"path": path, "loss": np.array(losses)}

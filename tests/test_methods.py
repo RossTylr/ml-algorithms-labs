@@ -157,6 +157,40 @@ def test_optimisation_constant_rate_floor():
     assert abs(op.constant_rate_floor(0.1, 1.0) - 0.1 / 3.8) < 0.002
 
 
+def test_optimisation_one_marker_logistic():
+    out = op.one_marker_logistic([0.0, 0.0], [0.0, 1.0], [0.0, 1.0])
+    assert out["loss"] == approx(math.log(2)) and out["grad"] == approx([0.0, -0.25])
+    x, y = np.r_[np.zeros(4), np.ones(4)], np.array([0, 0, 0, 1, 0, 1, 1, 1.0])
+    assert op.one_marker_logistic([-LN3, 2 * LN3], x, y)["grad"] == approx([0.0, 0.0], abs=1e-12)
+    many = op.one_marker_logistic(np.array([[0.0, 0.0], [-LN3, 2 * LN3]]), x, y)          # two pairs at once
+    assert many["loss"].shape == (2,) and many["loss"][0] == approx(math.log(2)) and many["loss"][1] < math.log(2)
+    assert many["grad"][1] == approx(cl.log_loss_gradient(x, y, [-LN3, 2 * LN3]), abs=1e-12)
+
+
+def test_optimisation_lr_schedule():
+    c = math.cos(math.pi / 4)
+    assert op.lr_schedule("cosine", 1.0, 4) == approx([1, (1 + c) / 2, 0.5, (1 - c) / 2])
+    assert op.lr_schedule("cosine", 1.0, 4) == approx([1, 0.853553, 0.5, 0.146447], abs=1e-6)
+    assert op.lr_schedule("step", 1.0, 4) == approx([1, 1, 0.1, 0.01])
+    assert op.lr_schedule("constant", 1.0, 4, warmup=2) == approx([0.5, 1, 1, 1])
+    assert len(op.lr_schedule("cosine", 2.0, 10, warmup=3)) == 10
+    with pytest.raises(ValueError):
+        op.lr_schedule("linear", 1.0, 4)
+
+
+def test_optimisation_descend():
+    quad = lambda th, t: {"loss": th ** 2 / 2, "grad": th}
+    assert op.descend(quad, [1.0], 0.5, 2)["path"][:, 0] == approx([1, 0.5, 0.25])
+    assert op.descend(quad, [1.0], 0.5, 2, how="momentum", momentum=0.5)["path"][:, 0] == approx([1, 0.5, 0.0])
+    adam = op.descend(quad, [1.0], 0.1, 2, how="adam")["path"][:, 0]
+    m, v = 0.18 / 0.19, 0.001809 / 0.001999
+    assert adam == approx([1, 0.9, 0.9 - 0.1 * m / math.sqrt(v)]) and adam[2] == approx(0.800412, abs=1e-6)
+    out = op.descend(quad, np.ones((3, 1)), np.array([[0.5], [1.0], [1.5]]), 1)            # three step sizes side by side
+    assert out["path"][1, :, 0] == approx([0.5, 0.0, -0.5]) and out["loss"].shape == (1, 3, 1)
+    sched = op.descend(quad, [1.0], 1.0, 2, schedule=[0.5, 0.5])["path"][:, 0]
+    assert sched == approx([1, 0.5, 0.25])
+
+
 def test_optimisation_fractional_knapsack():
     x, lam = op.fractional_knapsack([1, 1, 1], [2, 3, 4], 6)
     assert x == approx([1, 1, 0.25]) and lam == approx(0.25)

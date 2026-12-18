@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 98 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 99 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1092,3 +1092,11 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `15_neural_foundations/03_training/03_regularisation_dropout_batchnorm_weight_decay.ipynb`</sub>
+
+### Weight Initialisation
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `15_neural_foundations/03_training/04_weight_initialisation.ipynb`</sub>

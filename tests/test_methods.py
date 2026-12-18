@@ -5980,3 +5980,108 @@ def test_regularisation_reg_fit():
     for kw in (dict(), dict(rate=0.2, weight_decay=1e-3), dict(batchnorm=True)):
         g = rz.reg_fit(Xs, ys, hidden=(8,), lr=0.05, epochs=200, batch=10, X_eval=Xs, y_eval=ys, every=100, **kw)
         assert g["history"]["eval_error"][-1].max() <= 0.05 and g["net"]["W"][0].shape == (2, 2, 8)
+
+
+# ── initialisation (15.03.04) ───────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import initialisation as wi  # noqa: E402
+
+
+def _hand_deep(activation="relu"):
+    """The hand-set network of the docstrings: one input, two hidden layers of two neurons, biases 0."""
+    net = wi.deep_init([1, 2, 2, 1], "zeros", activation)
+    net["W"][0][:] = np.array([[1.0, -1.0]])
+    net["W"][1][:] = np.ones((2, 2))
+    net["W"][2][:] = np.ones((2, 1))
+    return net
+
+
+def test_initialisation_init_sd():
+    assert wi.init_sd(256, 64, "xavier") == approx(0.0791, abs=5e-5) and wi.init_sd(256, 64, "he") == approx(0.0884, abs=5e-5)
+    assert wi.init_sd(64, 64, "xavier") == approx(0.125) and wi.init_sd(64, 64, "he") == approx(0.1768, abs=5e-5)
+    assert wi.init_sd(64, 64, "zeros") == 0 and wi.init_sd(64, 64, 0.01) == 0.01
+    with pytest.raises(ValueError):
+        wi.init_sd(4, 4, "lecun")
+
+
+def test_initialisation_variance_gain():
+    assert wi.variance_gain(64, wi.init_sd(64, 64, "he"), "relu") == approx(1.0)
+    assert wi.variance_gain(64, 0.125, "relu") == approx(0.5) and wi.variance_gain(64, 0.01, "relu") == approx(0.0032)
+    assert wi.variance_gain(64, 0.125, "tanh") == approx(1.0) and wi.variance_gain(64, 1.0, "relu") == approx(32.0)
+    rng = np.random.default_rng(0)                                                             # the gain, measured
+    X = rng.normal(size=(4000, 64))
+    for act, f in (("relu", lambda z: np.maximum(z, 0)), ("tanh", np.tanh)):
+        W = rng.normal(0, 0.02, (64, 64))
+        assert np.mean(f(X @ W) ** 2) / np.mean(X ** 2) == approx(wi.variance_gain(64, 0.02, act), rel=0.1)
+
+
+def test_initialisation_median_drift():
+    assert wi.median_drift(100, 64) == approx(0.1418, abs=5e-5) and wi.median_drift(30, 8) == approx(0.0092, abs=5e-5)
+    assert wi.median_drift(0, 8) == 1.0
+    rng = np.random.default_rng(1)                                                             # simulated He layers, width 64
+    R = 2 / 64 * (np.maximum(rng.normal(size=(4000, 30, 64)), 0) ** 2).sum(-1)
+    assert np.median(np.sqrt(R.prod(1))) == approx(wi.median_drift(30, 64), rel=0.05)
+
+
+def test_initialisation_deep_init():
+    net = wi.deep_init([256, 64, 64, 1], "he", starts=3)
+    assert [W.shape for W in net["W"]] == [(3, 256, 64), (3, 64, 64), (3, 64, 1)]
+    assert sum(W[0].size + b[0].size for W, b in zip(net["W"], net["b"])) == 20_673
+    assert abs(net["W"][0].std() - 0.0884) < 0.003 and all((b == 0).all() for b in net["b"])
+    assert all((W == 0).all() for W in wi.deep_init([256, 64, 64, 1], "zeros")["W"])
+    assert abs(wi.deep_init([256, 64, 64, 1], 0.01)["W"][0].std() - 0.01) < 0.0005
+
+
+def test_initialisation_deep_forward():
+    f = wi.deep_forward(_hand_deep("relu"), [[1.0]])
+    assert f["Z"][0].ravel().tolist() == [1, -1] and f["H"][1].ravel().tolist() == [1, 0]
+    assert f["H"][2].ravel().tolist() == [1, 1] and f["logit"].item() == 2
+    t = wi.deep_forward(_hand_deep("tanh"), [[1.0]])
+    assert t["H"][1].ravel() == approx([0.7616, -0.7616], abs=5e-5) and t["H"][2].ravel() == approx([0, 0]) and t["logit"].item() == approx(0)
+
+
+def test_initialisation_deep_loss_grad():
+    out = wi.deep_loss_grad(_hand_deep("relu"), [[1.0]], [1])
+    assert out["p"].item() == approx(0.880797, abs=1e-6) and out["loss"].item() == approx(0.126928, abs=1e-6)
+    assert out["grads"]["W"][2].ravel() == approx([-0.119203] * 2, abs=1e-6)
+    assert out["grads"]["W"][0].ravel() == approx([-0.238406, 0], abs=1e-6)
+    z = wi.deep_loss_grad(wi.deep_init([3, 4, 4, 1], "zeros"), np.ones((4, 3)), [1, 1, 1, 0])
+    assert all((g == 0).all() for g in z["grads"]["W"]) and z["grads"]["b"][-1].item() == approx(0.5 - 0.75)
+    rng = np.random.default_rng(5)
+    X, y = rng.normal(size=(6, 3)), np.array([0, 1, 1, 0, 1, 0])
+    for act in ("relu", "tanh"):                                                               # against numerical slopes
+        net = wi.deep_init([3, 4, 3, 1], "he", act, starts=2, seed=7)
+        for b in net["b"]:
+            b += rng.normal(0, 0.1, b.shape)
+        P = net["W"] + net["b"]
+        num = _numeric_grad(lambda: wi.deep_loss_grad(net, X, y)["loss"].sum(), P)
+        g = wi.deep_loss_grad(net, X, y)["grads"]
+        assert all(np.allclose(a, n, atol=1e-6) for a, n in zip(g["W"] + g["b"], num))
+
+
+def test_initialisation_deep_predict_proba():
+    assert wi.deep_predict_proba(_hand_deep("relu"), [[1.0]]).item() == approx(0.880797, abs=1e-6)
+    assert wi.deep_predict_proba(_hand_deep("tanh"), [[1.0]]).item() == approx(0.5)
+    blown = _hand_deep("relu")
+    blown["W"][2][:] = np.inf                                                                  # overflowed: no prediction
+    assert np.isnan(wi.deep_predict_proba(blown, [[1.0]]).item())
+
+
+def test_initialisation_layer_signal():
+    s = wi.layer_signal(_hand_deep("relu"), [[1.0], [2.0]], [1, 1])
+    assert s["act_rms"].ravel() == approx([1.118, 1.5811], abs=5e-4) and s["cosine"].ravel() == approx([1, 1])
+    assert s["dead"].ravel().tolist() == [0.5, 0.0] and s["grad_rms"].shape == (1, 3)
+
+
+def test_initialisation_deep_fit():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(40, 3)); y = (X[:, 0] > 0).astype(int)
+    f = wi.deep_fit(X, y, hidden=(4, 4), scheme="zeros", lr=0.1, epochs=20, batch=10, every=5)
+    assert all((W == 0).all() for W in f["net"]["W"]) and all((b == 0).all() for b in f["net"]["b"][:-1])
+    p = wi.deep_predict_proba(f["net"], X)
+    assert np.ptp(p) == 0 and abs(p[0, 0] - y.mean()) < 0.05 and f["history"]["train_loss"].shape == (5, 1)
+    o = wi.deep_fit(X, y, hidden=(4, 4), scheme=1e200, epochs=1, batch=40, every=1, X_eval=X, y_eval=y)["history"]
+    assert np.isnan(o["train_error"]).all() and np.isnan(o["eval_error"]).all()                # overflowed, not a coin toss
+    Xs = rng.normal(size=(2, 40, 2)); ys = (Xs[..., 0] > 0).astype(int)                       # separable patients are learned
+    for act in ("relu", "tanh"):
+        g = wi.deep_fit(Xs, ys, hidden=(8, 8), scheme="he", activation=act, lr=0.05, epochs=100, batch=10, X_eval=Xs, y_eval=ys, every=50)
+        assert g["history"]["eval_error"][-1].max() <= 0.05 and g["net"]["W"][0].shape == (2, 2, 8)

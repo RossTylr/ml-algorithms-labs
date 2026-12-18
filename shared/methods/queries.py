@@ -240,7 +240,7 @@ def pair_rates_python(patient_rows, drug_rows, min_n: int = 20) -> dict:
 def pair_rates_without(tables: dict, exclude=CERTAIN) -> pd.DataFrame:
     """The rates stage again, over the derivation patients who hold none of the excluded pairs.
 
-    🗣️ Plain: a harmless pair can look harmful when the people taking it often take a harmful pair as well. Set those
+    🗣️ Plain: a pair with no effect of its own can look harmful when the people taking it often take a harmful pair as well. Set those
     people aside, count again, and see which pairs still come with adverse events.
     💻 Developer: drop every patient whose drug set contains a pair in exclude (default CERTAIN, the generator's three
     pairs that always give an event), then pipeline_pandas(...)['rates'] with min_n 1. Returns DataFrame(drug_a,

@@ -4,7 +4,8 @@ that filters, joins, aggregates and windows them into an adverse-event rate per 
 patient; the same pipeline in pandas; a plain-Python reference that shares no code with either; and the generator's
 own risk, the truth the score is checked against.
 
-The SQL is standard (CTEs, ROW_NUMBER, COALESCE) and runs on SQLite, which ships with Python. load_prescribing has no
+The SQL is standard (CTEs, ROW_NUMBER, COALESCE), so the same text runs on two engines: SQLite, which ships with
+Python, and DuckDB (requirements/dev.txt), imported only when connect is asked for it. load_prescribing has no
 return_truth; generator_risk is its mechanism written down from datasets/__init__.py (load_prescribing, the `ae =` line):
 nsaid+warfarin, nsaid+doac and opioid+benzodiazepine always give an event, ssri+mirtazapine gives one with chance 0.6."""
 from __future__ import annotations
@@ -15,13 +16,15 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-__all__ = ["prescribing_tables", "connect", "pipeline_sql", "stage_counts", "pipeline_pandas", "pair_rates_python",
-           "generator_risk"]
+__all__ = ["prescribing_tables", "connect", "run_query", "pipeline_sql", "stage_counts", "pipeline_pandas", "pair_rates_python",
+           "pair_rates_without", "generator_risk"]
 
 SEED = 42
 CERTAIN = (("nsaid", "warfarin"), ("doac", "nsaid"), ("benzodiazepine", "opioid"))   # always an adverse event
 CHANCE = {("mirtazapine", "ssri"): 0.6}                                            # an adverse event with this chance
-# name → (step, SELECT); each reads only the tables and the CTEs named before it. {min_n} and {o} are filled in.
+KEYS = {"patients": "patient_id", "prescriptions": "patient_id, drug"}              # what names one row of each table
+TIES = {"asc": ", h.drug_a ASC, h.drug_b ASC", "desc": ", h.drug_a DESC, h.drug_b DESC", "none": ""}
+# name → (step, SELECT); each reads only the tables and the CTEs named before it. {min_n} and {ties} are filled in.
 STAGES = {
     "drugs": ("filter", "SELECT p.patient_id, p.adverse_event, r.drug FROM patients AS p "
                         "JOIN prescriptions AS r ON r.patient_id = p.patient_id WHERE p.split = 'derivation'"),
@@ -33,7 +36,7 @@ STAGES = {
                      "JOIN prescriptions AS a ON a.patient_id = p.patient_id "
                      "JOIN prescriptions AS b ON b.patient_id = p.patient_id AND a.drug < b.drug WHERE p.split = 'held_out'"),
     "ranked": ("window", "SELECT h.patient_id, h.drug_a, h.drug_b, r.ae_rate, ROW_NUMBER() OVER (PARTITION BY h.patient_id "
-                         "ORDER BY r.ae_rate DESC, h.drug_a {o}, h.drug_b {o}) AS k FROM held AS h "
+                         "ORDER BY r.ae_rate DESC{ties}) AS k FROM held AS h "
                          "JOIN rates AS r ON r.drug_a = h.drug_a AND r.drug_b = h.drug_b"),
     "scores": ("CTE", "SELECT p.patient_id, p.age_band, p.adverse_event, COALESCE(k.ae_rate, 0.0) AS score, k.drug_a, k.drug_b "
                       "FROM patients AS p LEFT JOIN ranked AS k ON k.patient_id = p.patient_id AND k.k = 1 "
@@ -69,21 +72,56 @@ def prescribing_tables(df, held_out: float = 0.3, seed: int = SEED) -> dict:
     return {"patients": pt, "prescriptions": rx, "conditions": cx}
 
 
-def connect(tables: dict) -> sqlite3.Connection:
-    """Load the tables into a new in-memory SQLite database and return the connection.
+def connect(tables: dict, engine: str = "sqlite", keys: bool = False, threads: int | None = None):
+    """Load the tables into a new in-memory database, SQLite or DuckDB, and return the connection.
 
-    🗣️ Plain: copy the three sets of cards into a filing cabinet that answers questions written in SQL.
-    💻 Developer: con = sqlite3.connect(':memory:'); DataFrame.to_sql(name, con, index=False) for each table. Read
-    back with pd.read_sql_query(sql, con). Memory O(rows); nothing is written to disk; the database ends with con.
-    🔬 Technical: pandas maps int64 → INTEGER, float64 → REAL, str → TEXT; SQLite types are per value (type
-    affinity), and no index is built, so the planner may build automatic indexes for a join.
+    🗣️ Plain: copy the three sets of cards into a filing cabinet that answers questions written in SQL. There are two
+    makes of cabinet, SQLite and DuckDB. With keys, the cabinet also gets an index: a sorted list of patient numbers
+    that says where each patient's cards are.
+    💻 Developer: engine 'sqlite': sqlite3.connect(':memory:'), then DataFrame.to_sql(name, con, index=False) for each
+    table. Engine 'duckdb': duckdb.connect(':memory:'), then register the DataFrame and CREATE TABLE name AS SELECT *.
+    keys=True adds CREATE UNIQUE INDEX on patients(patient_id) and prescriptions(patient_id, drug), so a repeated row
+    raises. threads caps DuckDB's worker threads (None: one per core); SQLite runs a query on one thread and ignores
+    it. Memory O(rows); nothing is written to disk; the database ends with con. Query either with run_query.
+    🔬 Technical: pandas maps int64 → INTEGER / BIGINT, float64 → REAL / DOUBLE, str → TEXT / VARCHAR. SQLite types are
+    per value (type affinity) and its rows sit in B-trees; DuckDB types are per column and its tables are stored by
+    column. Without keys no index is built, and SQLite's planner may build automatic ones for the length of a query.
 
-    Hand-derived: connect({'t': DataFrame({'a': [1, 2]})}) answers SELECT COUNT(*) FROM t with 2.
+    Hand-derived: connect({'t': DataFrame({'a': [1, 2]})}) answers SELECT COUNT(*) FROM t with 2 on both engines; with
+    keys=True, a prescriptions table listing (1, 'nsaid') twice is refused.
     """
-    con = sqlite3.connect(":memory:")
-    for name, t in tables.items():
-        t.to_sql(name, con, index=False)
+    if engine == "sqlite":
+        con = sqlite3.connect(":memory:")
+        for name, t in tables.items():
+            t.to_sql(name, con, index=False)
+    elif engine == "duckdb":
+        import duckdb  # only this engine needs it
+
+        con = duckdb.connect(":memory:", config={"threads": threads} if threads else {})
+        for name, t in tables.items():
+            con.register("_frame", t)
+            con.execute(f"CREATE TABLE {name} AS SELECT * FROM _frame")
+            con.unregister("_frame")
+    else:
+        raise ValueError(f"engine must be 'sqlite' or 'duckdb', not {engine!r}")
+    for name, cols in KEYS.items():
+        if keys and name in tables:
+            con.execute(f"CREATE UNIQUE INDEX key_{name} ON {name} ({cols})")
     return con
+
+
+def run_query(con, sql: str) -> pd.DataFrame:
+    """Run one SQL query on a connection from connect, whichever engine it is, and return a DataFrame.
+
+    🗣️ Plain: hand the same written request to either cabinet and get the answer back as a table.
+    💻 Developer: pd.read_sql_query(sql, con) for SQLite; con.execute(sql).df() for DuckDB, which hands over whole
+    columns. The rows come back in no promised order unless the query ends in ORDER BY: sort before comparing.
+    🔬 Technical: NULL → NaN on both. DuckDB's SUM of BIGINT is HUGEINT, which reaches pandas as float64 where SQLite
+    gives int64: compare values, not dtypes.
+
+    Hand-derived: on t with a = 1, 2, SELECT COUNT(*), SUM(a), AVG(a), NULL gives 2, 3, 1.5 and a blank on both.
+    """
+    return pd.read_sql_query(sql, con) if isinstance(con, sqlite3.Connection) else con.execute(sql).df()
 
 
 def pipeline_sql(upto: str = "scores", min_n: int = 20, tiebreak: str = "asc") -> str:
@@ -94,8 +132,8 @@ def pipeline_sql(upto: str = "scores", min_n: int = 20, tiebreak: str = "asc") -
     adverse events (aggregate); for each patient kept back, find their riskiest pair (window); and give every kept-back
     patient a score, 0 when they hold no pair seen in at least min_n patients (CTE).
     💻 Developer: stages in STAGES order: drugs → pairs → rates → held → ranked → scores. min_n is the HAVING floor;
-    tiebreak 'asc' or 'desc' orders tied pairs by name inside ROW_NUMBER, so the pair named is reproducible. Run with
-    pd.read_sql_query(pipeline_sql(...), con). The self-join emits Σ k_i(k_i − 1)/2 rows for k_i drugs per patient.
+    tiebreak 'asc' or 'desc' orders tied pairs by name inside ROW_NUMBER, so the pair named is reproducible; 'none'
+    leaves the choice among tied pairs to the engine. Run with run_query(con, pipeline_sql(...)). The self-join emits Σ k_i(k_i − 1)/2 rows for k_i drugs per patient.
     🔬 Technical: rates = γ_{a,b; COUNT, SUM, AVG}(σ_{a<b}(D ⋈_{patient_id} D)) with D = σ_{split=derivation}(P ⋈ R);
     score_i = max over the pairs patient i holds of the derivation rate, 0 if none (LEFT JOIN and COALESCE); AVG of a
     0/1 column is the share with an event. Standard SQL; no engine-specific function.
@@ -103,22 +141,22 @@ def pipeline_sql(upto: str = "scores", min_n: int = 20, tiebreak: str = "asc") -
     Hand-derived: on the eight patients of test_queries_pipeline_sql (derivation {nsaid, warfarin} event, {doac, nsaid,
     opioid} event, {nsaid, opioid}, {nsaid, opioid, paracetamol}, {paracetamol, warfarin}; held out {doac, nsaid,
     opioid}, {nsaid, opioid}, {doac, warfarin}) with min_n 1: 7 pairs, nsaid+opioid 1 event in 3 (0.333); scores 1.0
-    (doac+nsaid; doac+opioid if tiebreak 'desc'), 0.333 and 0.0 with no pair.
+    (doac+nsaid; doac+opioid if tiebreak 'desc'; either if 'none'), 0.333 and 0.0 with no pair.
     """
     names = list(STAGES)[: list(STAGES).index(upto) + 1]
-    o = {"asc": "ASC", "desc": "DESC"}[tiebreak]
-    ctes = ",\n".join(f"{k} AS (\n  {STAGES[k][1].format(min_n=int(min_n), o=o)})" for k in names)
+    ctes = ",\n".join(f"{k} AS (\n  {STAGES[k][1].format(min_n=int(min_n), ties=TIES[tiebreak])})" for k in names)
     return f"WITH {ctes}\nSELECT * FROM {upto}"
 
 
-def stage_counts(con: sqlite3.Connection, min_n: int = 20) -> pd.DataFrame:
+def stage_counts(con, min_n: int = 20) -> pd.DataFrame:
     """Rows, and distinct patients where the stage has a patient_id, after each stage of pipeline_sql.
 
     🗣️ Plain: after each step, count the lines on the table and the different patients they belong to. A step that
     copies a patient's lines makes more lines but not more patients; a step that loses patients shows it here.
     💻 Developer: for each stage s: SELECT COUNT(*), COUNT(DISTINCT patient_id) FROM (pipeline_sql(s)). One query per
     stage, each re-running the stages before it. Returns DataFrame(stage, step, rows, patients); patients is NaN for
-    'rates', which has no patient_id.
+    'rates', which has no patient_id. con is either engine's: execute(...).fetchone() works on both (in DuckDB it is the
+    relation that con.sql(...) returns that has no fetchone).
     🔬 Technical: |σ(R)| ≤ |R|; |D ⋈ D| = Σ_i k_i² before the a < b filter; |γ(X)| = number of distinct keys; a LEFT
     JOIN keeps |left| rows when the right side has one row per key (k = 1).
 
@@ -197,6 +235,27 @@ def pair_rates_python(patient_rows, drug_rows, min_n: int = 20) -> dict:
             n, n_ae = tally.get(pair, (0, 0))
             tally[pair] = (n + 1, n_ae + int(meta[pid][0]))
     return {k: v for k, v in sorted(tally.items()) if v[0] >= min_n}
+
+
+def pair_rates_without(tables: dict, exclude=CERTAIN) -> pd.DataFrame:
+    """The rates stage again, over the derivation patients who hold none of the excluded pairs.
+
+    🗣️ Plain: a harmless pair can look harmful when the people taking it often take a harmful pair as well. Set those
+    people aside, count again, and see which pairs still come with adverse events.
+    💻 Developer: drop every patient whose drug set contains a pair in exclude (default CERTAIN, the generator's three
+    pairs that always give an event), then pipeline_pandas(...)['rates'] with min_n 1. Returns DataFrame(drug_a,
+    drug_b, n, n_ae, ae_rate); a pair nobody is left holding has no row. O(Σ k_i²) time and memory.
+    🔬 Technical: the empirical P(y = 1 | {a, b} ⊆ D, no c ∈ exclude with c ⊆ D): the pair's rate conditional on
+    having none of the excluded causes. It removes confounding by those pairs only; a pair often held with ssri +
+    mirtazapine keeps that pair's share of events.
+
+    Hand-derived: on the eight patients of test_queries_pipeline_sql, derivation patients 1 and 2 hold a certain pair;
+    without them nsaid+opioid goes from 1 event in 3 to 0 in 2, and doac+opioid has no holder left.
+    """
+    held = tables["prescriptions"].groupby("patient_id").drug.agg(set)
+    out = [i for i, d in held.items() if any(set(c) <= d for c in exclude)]
+    pt = tables["patients"]
+    return pipeline_pandas({**tables, "patients": pt[~pt.patient_id.isin(out)]}, min_n=1)["rates"]
 
 
 def generator_risk(drugs) -> float:

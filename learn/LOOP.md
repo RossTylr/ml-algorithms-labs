@@ -334,3 +334,10 @@
 - Fri 18 Dec 20:52 — 15.03.04 validate --execute: PASS 14/14, 729 method tests pass, md5 unchanged. Skeptic round 2 launched. Battery 25%, unplugged.
 - Fri 18 Dec 20:56 — 15.03.04 skeptic round 2 (a813b0e6adb7d1dce): REVISE, F1–F3 stand, saved in scratch/15.03.04/round2.txt. Next: review cell, validate, digest, ledger, commit.
 - Fri 18 Dec 20:56 — 15.03.04 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: 01.06.01 (by path: add DuckDB to Experiment 2), then 00.01.02 (fresh stub), 15.03.05, then next.py.
+- Fri 18 Dec 20:57 — 01.06.01 rebuild started: status set back to stub, builder launched on the existing notebook (Experiment 2 was abstained for lack of duckdb; duckdb 2.0.1 is now in .venv). teachback=false. Pause at 6% battery if unplugged.
+- Fri 18 Dec 21:15 — 01.06.01 attempt 1 done by builder a38fc08b010dedf78 (its gates pass; W2 warning, 1,692 words; duckdb is only in requirements/dev.txt). validate --execute running detached: scratch/01.06.01/check.log. Next: skeptic round 1.
+- Fri 18 Dec 21:17 — 01.06.01 validate --execute: PASS 14/14 (W2 warning), 733 method tests pass, md5 unchanged. Skeptic round 1 launched. Battery 15%, unplugged.
+- Fri 18 Dec 21:19 — 01.06.01 skeptic round 1 (a590960fbe1f63b44): REVISE, F1–F3, saved in scratch/01.06.01/round1.txt; pre-revision copy made (replaces the builder's own). F-lines sent to builder a38fc08b010dedf78 (attempt 2). Next: validate --execute, fresh skeptic round 2.
+- Fri 18 Dec 21:26 — 01.06.01 attempt 2 done by builder a38fc08b010dedf78 (its gates pass, W2 gone; new pair_rates_without in queries.py). validate --execute running detached: scratch/01.06.01/check.log. Next: fresh skeptic round 2.
+- Fri 18 Dec 21:28 — 01.06.01 validate --execute: PASS 14/14, no W2, 734 method tests pass, md5 unchanged. Skeptic round 2 launched. Battery 11%, unplugged.
+- Fri 18 Dec 21:31 — 01.06.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: 00.01.02 (fresh seven-part stub; the old-format notebook stays in git), then 15.03.05, then next.py.

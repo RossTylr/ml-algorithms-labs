@@ -2464,6 +2464,8 @@ def test_wrangling_cap():
 
 
 # ── queries ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+import sqlite3  # noqa: E402
+
 from shared.methods import queries as qy  # noqa: E402
 
 EIGHT = {  # patient: (split, adverse event, drugs) — the by-hand eight of 01.06.01
@@ -2491,6 +2493,41 @@ def test_queries_prescribing_tables():
 def test_queries_connect():
     con = qy.connect({"t": pd.DataFrame({"a": [1, 2]})})
     assert con.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 2
+    twice = {"prescriptions": pd.DataFrame({"patient_id": [1, 1], "drug": ["nsaid", "nsaid"]})}
+    assert len(qy.run_query(qy.connect(twice), "SELECT * FROM prescriptions")) == 2
+    with pytest.raises(sqlite3.IntegrityError):
+        qy.connect(twice, keys=True)
+    with pytest.raises(ValueError):
+        qy.connect(twice, engine="postgres")
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_queries_run_query(engine):
+    if engine == "duckdb":
+        pytest.importorskip("duckdb")
+    con = qy.connect({"t": pd.DataFrame({"a": [1, 2]})}, engine=engine)
+    r = qy.run_query(con, "SELECT COUNT(*) AS n, SUM(a) AS s, AVG(a) AS m, NULL AS z FROM t")
+    assert (r.n[0], r.s[0], r.m[0]) == (2, 3, 1.5) and pd.isna(r.z[0])
+
+
+@pytest.mark.parametrize("threads", [1, None])
+def test_queries_duckdb_pipeline(threads):
+    """The by-hand eight on DuckDB: the rows, rates, scores and named pairs worked out by hand, as on SQLite."""
+    duckdb = pytest.importorskip("duckdb")
+    con = qy.connect(_eight(), engine="duckdb", threads=threads, keys=True)
+    if threads:
+        assert con.execute("SELECT current_setting('threads')").fetchall() == [(threads,)]
+    c = qy.stage_counts(con, min_n=1).set_index("stage")
+    assert c.rows.tolist() == [12, 9, 7, 5, 4, 3] and c.patients.drop("rates").tolist() == [5, 5, 3, 2, 3]
+    r = qy.run_query(con, qy.pipeline_sql("rates", min_n=1)).set_index(["drug_a", "drug_b"])
+    assert len(r) == 7 and (r.loc[("nsaid", "opioid"), "n"], r.loc[("nsaid", "opioid"), "n_ae"]) == (3, 1)
+    named = {"asc": [("doac", "nsaid")], "desc": [("doac", "opioid")], "none": [("doac", "nsaid"), ("doac", "opioid")]}
+    for tie, allowed in named.items():
+        s = qy.run_query(con, qy.pipeline_sql(min_n=1, tiebreak=tie)).set_index("patient_id").sort_index()
+        assert s.score.tolist() == approx([1.0, 1 / 3, 0.0]) and (s.loc[6, "drug_a"], s.loc[6, "drug_b"]) in allowed
+        assert pd.isna(s.loc[8, "drug_a"])
+    with pytest.raises(duckdb.ConstraintException):
+        qy.connect({"patients": pd.DataFrame({"patient_id": [1, 1]})}, engine="duckdb", keys=True)
 
 
 def test_queries_pipeline_sql():
@@ -2524,6 +2561,13 @@ def test_queries_pair_rates_python():
     r = qy.pair_rates_python(t["patients"].itertuples(index=False), t["prescriptions"].itertuples(index=False), min_n=1)
     assert len(r) == 7 and r[("nsaid", "opioid")] == (3, 1) and r[("doac", "nsaid")] == (1, 1)
     assert qy.pair_rates_python(t["patients"].itertuples(index=False), t["prescriptions"].itertuples(index=False), min_n=2) == {("nsaid", "opioid"): (3, 1)}
+
+
+def test_queries_pair_rates_without():
+    r = qy.pair_rates_without(_eight()).set_index(["drug_a", "drug_b"])
+    assert (r.loc[("nsaid", "opioid"), "n"], r.loc[("nsaid", "opioid"), "n_ae"]) == (2, 0)
+    assert ("doac", "opioid") not in r.index and len(r) == 4
+    assert len(qy.pair_rates_without(_eight(), exclude=())) == 7
 
 
 def test_queries_generator_risk():

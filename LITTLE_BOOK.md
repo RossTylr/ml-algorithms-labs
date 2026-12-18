@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 99 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 100 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -127,6 +127,20 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *{mech}: deletion and mean × {S1.loc[(mech, *
 
 <sub>P2 · decide · `01_programming_data_foundations/05_data_wrangling/01_missing_values_outliers_coercion.ipynb`</sub>
+
+### SQL for Health Data
+
+Think of a pharmacy's records as three boxes of cards. The patient box has one card per patient: age band, whether an adverse event (harm put down to their medicines) was recorded, and which group they are in: the **derivation** group the rates are learnt from, or the **held-out** group kept back to test on. The prescription box has one card per drug a patient takes, and the condition box one card per long-term condition. **SQL** (Structured Query Language) is a way of writing a request, a **query**, to the clerk who keeps the boxes, in steps.
+
+**Filter** (`WHERE`): pull out only the cards wanted, here the derivation patients' drugs. **Join** (`JOIN`): lay together cards that share a patient number; laying the prescription box against itself lists every pair of drugs a patient takes. **Aggregate** (`GROUP BY`): sort those pairs into one pile per pair of drugs and count each pile: the patients holding the pair, and how many of them had an adverse event. That share is the pair's **rate**. **Window** (`ROW_NUMBER() OVER (PARTITION BY …)`): for each held-out patient, line their pairs up by rate and number them 1, 2, 3 without merging the cards, so pair number 1 is their riskiest. **CTE** (common table expression, `WITH`): give each step's result a name so the next step can use it, and send the whole chain as one request. A held-out patient's **score** is their riskiest pair's rate, or 0 if they hold no pair seen in enough derivation patients, and they are **flagged** when the score reaches a set cut-off.
+
+The clerk is a program, called a database **engine**, and this notebook hands the same written request to two. SQLite works through the cards one at a time. DuckDB keeps each kind of entry (all the patient numbers, all the drug names) in its own drawer, works in batches, and can share the work among several helpers, called **threads**. An **index** is a sorted list of patient numbers that says where each patient's cards are, so the clerk need not search the box. The request says what is wanted, not how to find it. If it leaves a choice open, such as which of two equal rates goes first, two clerks may choose differently; a **tie-break** is the line in the request that settles it.
+
+The trap: once cards are joined, a patient sits on as many lines as they hold drugs, so counting lines is not counting patients. pandas, Python's table library, can do the same steps, so one answer can check the other. To judge the score, **sensitivity** is the share of held-out patients with an adverse event who are flagged, **specificity** the share without one who are not, and the **AUC** the chance that a held-out patient with an event scores above one without (a coin toss scores one half, a perfect score 1). The records are made by a program, a **generator**, whose rule for adverse events is known, so the query can be checked against the truth.
+
+> 📈 *Derivation: the 3 certain pairs rated {R.ae_rate.max():.3f}; {top0.drug_a} + {top0.drug_b}\n(no effect) {top0.ae_rate:.3f}; {sm.drug_a} + {sm.drug_b} ranked {sm[*
+
+<sub>P4 · predict · `01_programming_data_foundations/06_sql/01_sql_for_health_data.ipynb`</sub>
 
 ### Git Workflows for Analysis
 

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 100 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 101 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -11,6 +11,14 @@ Think of a lab report as a set of coordinates. A patient with twelve test result
 > 📈 *Multiplying one biomarker by ten or a hundred\nlowers the AUC of both measures*
 
 <sub>P1 · predict · `00_mathematical_foundations/01_linear_algebra/01_vectors_matrices_operations.ipynb`</sub>
+
+### Eigenvalues & Decomposition
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `00_mathematical_foundations/01_linear_algebra/02_eigenvalues_decomposition.ipynb`</sub>
 
 ### SVD & Low-Rank Approximation
 

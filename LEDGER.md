@@ -2,16 +2,17 @@
 
 Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four usage fields (input, output, cache read, cache creation).
 
-**Built** 102 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 1 · **Findings standing** 187 · **Median tokens/built** 19246949 · **Median seconds/built** 2971
+**Built** 103 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 187 · **Median tokens/built** 19069254 · **Median seconds/built** 2951
 
-**pass^1** 7/103 (7%) — BUILT at the first attempt, over notebooks with any row  
-**pass@3** 102/103 (99%) — BUILT within three attempts, over the same notebooks  
-**Median usd/built** — (0 of 102 BUILT rows carry usd)
+**pass^1** 8/103 (8%) — BUILT at the first attempt, over notebooks with any row  
+**pass@3** 103/103 (100%) — BUILT within three attempts, over the same notebooks  
+**Median usd/built** — (0 of 103 BUILT rows carry usd)
 
 **Halts cleared** 1 — last 2026-12-01T19:42, by a person: verdict contract changed V9–V11; 00.01.03 reset; loop may build
 
 | ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-18T22:14 | 00.01.02 | 1 | **BUILT** | 14/14 pass | PASS | 0 | 0 | 0 | 5049507 |  | 1237 |  |
 | 2026-12-18T21:31 | 01.06.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 6583084 |  | 2028 |  |
 | 2026-12-18T20:56 | 15.03.04 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 26644292 |  | 7379 |  |
 | 2026-12-18T17:03 | 15.03.03 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 26013746 |  | 3560 |  |
@@ -120,10 +121,6 @@ Rows before 2026-10-29 record tokens under the earlier single-field definition; 
 | 2026-11-30T16:36 | 00.01.03 | 2 | **BLOCKED** | 14/14 pass | REVISE |  | 0 | 0 | 3463957 |  | 1052 |  |
 | 2026-10-28T14:23 | 00.01.02 | 2 | **BLOCKED** | 13/13 pass | REVISE |  | 0 | 0 | 261613 |  | 874 |  |
 | 2026-10-28T14:07 | 00.01.01 | 1 | **BUILT** | 13/11 pass | n/a (T0) |  | 0 | 0 | 143244 |  | 1330 |  |
-
-## Blocked — do not retry without a manifest change
-
-- `00.01.02` — F1 near-zero direction called least determined, but gap 0.817 makes it well identified;F2 eigenvalue sum 12.01 called trace of correlation (ddof mismatch, exact 12);F3 |cos| and AUC undefined in Plain/Clinical Reading
 
 ## Halts cleared — by a person; the halt window restarts after each
 

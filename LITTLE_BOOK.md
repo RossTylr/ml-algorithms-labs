@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 95 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 96 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1056,3 +1056,17 @@ More clerks can draw more complicated patterns. Take any pattern without sudden 
 > 📈 *400 patients, 1,000 sweeps: {T2.error[400, 2]:.3f} with two\nneurons, {T2.error[400, 8]:.3f} with eight*
 
 <sub>P1 · predict · `15_neural_foundations/01_neurons/01_perceptron_to_mlp_hidden_layers_universal_approximation.ipynb`</sub>
+
+### Chain Rule on a Computational Graph
+
+A network turns a patient's two marker readings into a chance of the condition through a chain of small steps. A hidden *neuron* weighs each marker, adds them up and squeezes the total into a number between 0 and 1; the output neuron does the same with the hidden neurons' answers. *Training* nudges every weight so that the network is less wrong about past patients. For that it needs, for each weight, a *slope*: if this weight goes up a little, how much does the error go up or down?
+
+Think of a referral chain: GP letter, registrar, consultant, decision. Each person knows only how strongly their own view moves when the note they were handed moves: the consultant's view moves four times as much as the registrar's note, say. To find how much the decision hangs on one line of the GP's letter, start at the decision and walk back, multiplying those strengths as you go; where a note went to two people, add the two routes. That is the *chain rule*. The chain drawn as boxes and arrows is a *computational graph*, and walking it back once, from the error to every weight at the same time, is *back-propagation*.
+
+The slopes can come from formulas someone derived on paper and typed in (*the hand formulas*), or the computer can record every box as it calculates and walk them back by itself (*automatic differentiation*, or *autograd*). If both are right, they agree. A third check uses no chain rule at all: nudge one weight up and down and watch the error (*finite differences*). It is slow, one weight at a time, but independent of the other two.
+
+Because the chain rule multiplies, long chains shrink. Each squeeze passes back at most a quarter of the slope it receives; only large weights can make up for it. In a *deep* network, one with many hidden layers, the slopes reaching the first layers can become too small to move them: the *vanishing gradient*.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `15_neural_foundations/02_backprop/01_chain_rule_on_a_computational_graph.ipynb`</sub>

@@ -5788,3 +5788,69 @@ def test_networks_mlp_fit():
     assert (two["right"][-1] == 1).mean() > 0.5
     pair = nn.mlp_fit(np.stack([X, X]), np.stack([y, 1 - y]), (2,), starts=2, n_sweeps=5)         # own patients per network
     assert pair["right"].shape == (6, 2)
+
+
+# ── autodiff (15.02.01) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import autodiff as ad  # noqa: E402
+
+
+def test_autodiff_Node():
+    a, b = ad.Node(2.0), ad.Node(3.0)
+    c = a * b + a
+    ad.backward(c)
+    assert c.value == 8 and (a.grad, b.grad) == (4.0, 2.0)                                       # two routes to a, added
+    s, lg = ad.Node(0.0).sigmoid(), ad.Node(0.5).log()
+    assert s.value == 0.5 and s.parents[0][1] == 0.25
+    assert lg.value == approx(-0.693147, abs=1e-6) and lg.parents[0][1] == 2.0
+    four = ad.Node(4.0)
+    d = 1 - four                                                                               # numbers on the left are wrapped too
+    ad.backward(d)
+    assert d.value == -3 and four.grad == -1
+
+
+def test_autodiff_backward():
+    x = ad.Node(0.5)
+    y = x * x + x
+    assert len(ad.backward(y)) == 3 and x.grad == 2.0
+    ad.backward(y)
+    assert x.grad == 2.0                                                                       # grads are reset, not added to
+    ad.backward(y, accumulate=False)
+    assert x.grad == 0.5                                                                       # the bug keeps one route
+    w = ad.Node(40.0)
+    loss = -(1 - w.sigmoid()).log()                                                            # σ(40) rounds to 1: log 0, then inf·0
+    ad.backward(loss)
+    assert loss.value == np.inf and np.isnan(w.grad)
+
+
+def test_autodiff_graph_loss():
+    zero = [[np.zeros((1, 2, 1)), np.zeros((1, 1, 1))], [np.zeros((1, 1, 1)), np.zeros((1, 1, 1))]]
+    g = ad.graph_loss(zero, *_XOR)
+    assert g["loss"].value == approx(math.log(2)) and g["p"] == approx([0.5] * 4)
+    assert [w.shape for w, _ in g["weights"]] == [(2, 1), (1, 1)]
+    with pytest.raises(ValueError):
+        ad.graph_loss(zero, *_XOR, loss="hinge")
+
+
+def test_autodiff_graph_grad():
+    one = [[np.ones((1, 1, 1)), np.zeros((1, 1, 1))], [np.ones((1, 1, 1)), np.zeros((1, 1, 1))]]
+    g = ad.graph_grad(one, [[1.0]], [1])
+    assert g["p"][0] == approx(0.675038, abs=1e-6)
+    assert (g["grads"][1][0].item(), g["grads"][0][0].item()) == approx((-0.237567, -0.063892), abs=1e-6)
+    for loss in ("log", "squared"):                                                            # the graph agrees with the hand formulas
+        net = nn.mlp_init([2, 3, 2, 1], seed=3)
+        A, M = ad.graph_grad(net, *_XOR, loss), nn.mlp_loss_grad(net, *_XOR, loss)
+        assert A["loss"] == approx(M["loss"][0], abs=1e-12)
+        assert all(a.shape == m.shape and np.allclose(a, m, atol=1e-12) for la, lm in zip(A["grads"], M["grads"]) for a, m in zip(la, lm))
+    bug = ad.graph_grad(net, *_XOR, accumulate=False)
+    assert not all(np.allclose(a, m) for la, lm in zip(bug["grads"], nn.mlp_loss_grad(net, *_XOR)["grads"]) for a, m in zip(la, lm))
+    assert g["nodes"] > 0 and g["edges"] >= g["nodes"] - 1
+
+
+def test_autodiff_graph_fit():
+    X, y = _XOR
+    g = ad.graph_fit(X, y, (2,), lr=0.5, n_sweeps=50)
+    m = nn.mlp_fit(X, y, (2,), how="momentum", lr=0.5, n_sweeps=50)
+    assert g["loss"].shape == (51,) and g["loss"] == approx(m["loss"][:, 0], abs=1e-12)
+    assert all(np.allclose(a, b, atol=1e-12) for la, lb in zip(g["layers"], m["layers"]) for a, b in zip(la, lb))
+    bug = ad.graph_fit(X, y, (2,), lr=0.5, n_sweeps=50, accumulate=False)
+    assert not np.allclose(bug["loss"], g["loss"])

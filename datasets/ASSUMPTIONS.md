@@ -130,6 +130,7 @@ Values are the defaults; a notebook may override the keyword arguments. Not list
 | prescribing | adverse event — nsaid + warfarin or nsaid + doac | 1.0 | probability | synthetic | true | 01 09 28 |
 | prescribing | adverse event — opioid + benzodiazepine | 1.0 | probability | synthetic | true | 01 09 28 |
 | prescribing | adverse event — ssri + mirtazapine | 0.6 | probability | synthetic | true | 01 09 28 |
+| prescribing | adverse event — anything else: every other pair, any drug alone, conditions, age (no rule, not evidence of safety: lmwh + nsaid and ssri + nsaid are 0 here too) | 0 | probability | synthetic | true | 01 09 28 |
 | cohort | `load_cohort` n — patients | 10000 | count | synthetic | true | 00 03 05 06 07 08 10 23 29 |
 | cohort | segment shares of n — healthy / rising_risk / chronic_stable / complex / frail (largest remainder) | 35 / 25 / 20 / 12 / 8 | % of n | synthetic | true | 00 03 05 06 07 08 10 23 29 |
 | cohort | segments | 5 | count | synthetic | true | 00 03 05 06 07 08 10 23 29 |

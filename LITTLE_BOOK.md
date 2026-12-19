@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 106 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 107 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1172,3 +1172,17 @@ To choose a place for a new post, try it in every area in turn and look at all t
 > 📈 *(central figure)*
 
 <sub>P5 · decide · `28_specialised/03_spatial/01_spatial_accessibility_to_care_2sfca.ipynb`</sub>
+
+### Recommender Systems — Collaborative Filtering to Two-Tower
+
+Think of a pharmacist who has read thousands of medicine lists. Shown a new one, she says: "People with a list like this usually take something for the stomach too. Has anyone asked?" A *recommender system* does the same by counting.
+
+There are three ways to do it here. *Neighbours* (the proper name is collaborative filtering): find the past patients whose lists look most like this one, and let them vote with what they take. *Factors*: boil each medicine down to a few numbers, so that medicines often found on the same lists get similar numbers, then suggest the ones that match the patient's. *Two towers*: a small network, a program that learns by guessing and being corrected, writes one card of numbers for the patient, from their list, conditions and age. It writes another for each medicine, from its *class*, the family it belongs to, such as pain relief. The best-matching cards are suggested.
+
+As usually built, the first two need a list to start from, and medicines somebody has already taken. Without those they are stuck, which is called a *cold start*. Two towers can still use what else is known.
+
+All three repeat what was prescribed before. None knows whether it did any good.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `28_specialised/04_recommenders/01_recommender_systems_collaborative_filtering_to_two_tower.ipynb`</sub>

@@ -6738,3 +6738,145 @@ def test_spatial_expected_left_out():
     assert area.expected_left_out(t, supply, people, 30, 1e-6) == approx(area.place_site(t, supply, people, 30, 1)["left_out"])
     with pytest.raises(ValueError):
         area.expected_left_out(t, supply, people, 30, 0)
+
+
+# ── recommenders ────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import recommenders as rc  # noqa: E402
+
+
+def test_recommenders_hide_one():
+    S, h = rc.hide_one([[0, 1, 0]])
+    assert S.tolist() == [[0, 0, 0]] and h.tolist() == [1]
+    X = np.tile([1, 0, 1, 1], (30000, 1))
+    S, h = rc.hide_one(X, 3)
+    assert (S.sum(1) == 2).all() and (S[np.arange(len(X)), h] == 0).all()
+    assert np.bincount(h, minlength=4) / len(X) == approx([1 / 3, 0, 1 / 3, 1 / 3], abs=0.01)     # each held item equally often
+    with pytest.raises(ValueError):
+        rc.hide_one([[0, 0]])
+
+
+def test_recommenders_neighbour_votes():
+    past, now = [[1, 1, 1, 0], [1, 0, 0, 1], [1, 1, 0, 0]], [[1, 1, 0, 0]]
+    c = 2 / math.sqrt(6)
+    assert rc.neighbour_votes(past, now, 2)[0] == approx([1 + c, 1 + c, c, 0])
+    assert rc.neighbour_votes(past, now, 2, useful_only=True)[0] == approx([c + 0.5, c, c, 0.5])
+    assert rc.neighbour_votes(past, now, 3, "contained")[0] == approx([2.5, 2, 1, 0.5])
+    assert rc.neighbour_votes(past, now, 3, "jaccard")[0] == approx([2 / 3 + 1 / 3 + 1, 2 / 3 + 1, 2 / 3, 1 / 3])
+    many = rc.neighbour_votes(past, now, [1, 2, 99])                                             # one sort, several k; k is capped at the past patients
+    assert many.shape == (3, 1, 4) and many[1] == approx(rc.neighbour_votes(past, now, 2)) and many[2] == approx(rc.neighbour_votes(past, now, 3))
+    assert (rc.neighbour_votes(past, [[0, 0, 0, 0]], 2) == 0).all()                              # an empty list gets no votes
+    with pytest.raises(ValueError):
+        rc.neighbour_votes(past, now, 1, "euclid")
+
+
+def test_recommenders_found_at():
+    s, none = [[3, 2, 2, 1]], [[0, 0, 0, 0]]
+    assert rc.found_at(s, none, [1], (1, 2, 3)).tolist() == [[0, 0.5, 1]]
+    assert rc.found_at(s, [[1, 0, 0, 0]], [1], (1, 2, 3)).tolist() == [[0.5, 1, 1]]
+    assert rc.found_at(np.zeros((1, 4)), [[1, 0, 0, 0]], [2], (1, 3)) == approx(np.array([[1 / 3, 1]]))   # no scores at all: a random guess
+
+
+def test_recommenders_two_tower_loss_grad():
+    rng = np.random.default_rng(0)
+    W = [rng.normal(size=(3, 5)), rng.normal(size=5), rng.normal(size=(5, 2)), rng.normal(size=(4, 2))]
+    F, D, mask, y = rng.normal(size=(6, 3)), np.eye(4), np.zeros((6, 4), bool), np.array([0, 1, 2, 3, 0, 1])
+    mask[:, 3] = y != 3
+    flat = [W[0], W[1], np.zeros((5, 2)), W[3]]
+    out = rc.two_tower_loss_grad(flat, F[y != 3], D, mask[y != 3], y[y != 3])
+    assert out["loss"] == approx(LN3) and out["prob"][0] == approx([1 / 3, 1 / 3, 1 / 3, 0])
+    g = rc.two_tower_loss_grad(W, F, D, mask, y)["grads"]
+    for w, dw in zip(W, g):                                                                      # every gradient against central differences
+        for i in np.ndindex(w.shape):
+            w[i] += 1e-6
+            up = rc.two_tower_loss_grad(W, F, D, mask, y)["loss"]
+            w[i] -= 2e-6
+            down = rc.two_tower_loss_grad(W, F, D, mask, y)["loss"]
+            w[i] += 1e-6
+            assert dw[i] == approx((up - down) / 2e-6, abs=1e-7)
+
+
+def test_recommenders_two_tower_fit():
+    side = np.repeat(np.eye(2), 50, 0)
+    fit = rc.two_tower_fit(side, side, np.eye(2), k=2, hidden=4, blank=1.0, epochs=200, batch=25)
+    assert fit["history"][0] > 0.3 and fit["history"][-1] < 0.05
+    s = rc.two_tower_scores(fit, np.zeros((2, 2)), np.eye(2), np.eye(2))
+    assert s[0, 0] > s[0, 1] and s[1, 1] > s[1, 0]
+
+
+def test_recommenders_two_tower_scores():
+    W = [np.zeros((3, 1)), np.array([math.atanh(0.5)]), np.array([[2.0]]), np.array([[1.0], [3.0]])]
+    assert rc.two_tower_scores({"W": W}, [[0, 0]], [[1]], np.eye(2))[0] == approx([1, 3])
+    assert rc.two_tower_scores({"W": W}, [[0, 0]], [[1]], [[1, 1]])[0] == approx([4])              # a medicine unseen in training needs only its features
+
+
+def _classes():
+    from datasets import DRUG_CLASSES
+    names = [d for ds in DRUG_CLASSES.values() for d in ds]
+    return names, np.array([c for c, ds in enumerate(DRUG_CLASSES.values()) for _ in ds]), list(DRUG_CLASSES)
+
+
+def test_recommenders_missing_probability():
+    names, cls, classes = _classes()
+    at, gi, pain = names.index, classes.index("gi"), classes.index("pain")
+    S, K = np.zeros((1, 28)), np.zeros((1, 7))
+    S[0, at("ppi")], K[0, gi] = 1, 1
+    p = rc.missing_probability(S, names, K)[0]
+    assert p[at("laxative")] == approx(0.5) and p[at("antiemetic")] == approx(0.5)
+    K[0, pain] = 1                                                                               # pain recorded, nothing listed for it: the gap is there
+    assert rc.missing_probability(S, names, K)[0][cls == pain] == approx([0.25] * 4)
+    from datasets import load_prescribing
+    df = load_prescribing(40000, seed=7, as_frame=True)                                          # against 40,000 generated patients
+    df = df[df.kind == "drug"]
+    X = np.zeros((40000, 28))
+    X[df.patient_id, df.item.map({d: j for j, d in enumerate(names)})] = 1
+    S, h = rc.hide_one(X, 7)
+    p = rc.missing_probability(S, names)
+    assert p.sum(1) == approx(1) and (p[S > 0] == 0).all()
+    own = p[np.arange(len(h)), h]
+    for low, high in ((0, 0.1), (0.1, 0.2), (0.2, 0.3), (0.3, 0.5)):                             # a stated chance comes true that often
+        pick = (p > low) & (p <= high)
+        assert (np.eye(28)[h][pick]).mean() == approx(p[pick].mean(), abs=0.01)
+    assert own.mean() > 0.15
+
+
+def test_recommenders_empty_list_probability():
+    names, cls, classes = _classes()
+    K = np.zeros((2, 7))
+    K[0, classes.index("gi")] = K[1, classes.index("gi")] = K[1, classes.index("anticoag")] = 1
+    p = rc.empty_list_probability(K, names)
+    assert p[0][cls == classes.index("gi")] == approx([1 / 3] * 3) and p[1][p[1] > 0] == approx([1 / 6] * 6) and p.sum(1) == approx([1, 1])
+    n_c = np.bincount(cls)
+    every = np.array([[c >> j & 1 for j in range(7)] for c in range(1, 128)])
+    p = rc.empty_list_probability(every, names)
+    for k, q in zip(every, p):                                                                   # smaller classes first, whatever the conditions
+        top = [q[cls == c][0] for c in sorted(np.flatnonzero(k), key=lambda c: n_c[c])]
+        assert all(a >= b - 1e-12 for a, b in zip(top, top[1:]))
+    with pytest.raises(ValueError):
+        rc.empty_list_probability(np.zeros((1, 7)), names)
+
+
+def test_recommenders_condition_rule():
+    M = [[1, 0], [1, 0], [0, 1]]
+    past, Kp = [[1, 0, 0], [1, 1, 1]], [[1, 0], [1, 1]]
+    assert rc.condition_rule(past, Kp, [[1, 0, 0]], [[1, 1]], M)[0] == approx([0.75, 0.75, 2])
+    assert rc.condition_rule(past, Kp, [[1, 0, 0]], [[0, 0]], M)[0] == approx([0.75, 0.75, 0])   # a listed medicine implies its condition
+    assert rc.condition_rule([[1, 0, 0]], [[1, 0]], [[0, 0, 0]], [[1, 0]], M)[0] == approx([2, 2, 0])  # b, never taken, gets its class's share
+
+
+def test_recommenders_first_k():
+    assert rc.first_k([[3, 2, 1, 4]], [[0, 0, 0, 1]], 2).tolist() == [[0, 1]]
+    tied = rc.first_k(np.zeros((30000, 4)), np.tile([1, 0, 0, 0], (30000, 1)), 1)
+    assert np.bincount(tied[:, 0], minlength=4) / 30000 == approx([0, 1 / 3, 1 / 3, 1 / 3], abs=0.01)
+    rng = np.random.default_rng(0)                                                               # on average the list shown finds what found_at says
+    s, S, h = rng.integers(0, 3, (20000, 5)), np.zeros((20000, 5)), rng.integers(0, 5, 20000)
+    assert (rc.first_k(s, S, 2) == h[:, None]).any(1).mean() == approx(rc.found_at(s, S, h, (2,)).mean(), abs=0.01)
+
+
+def test_recommenders_completes_pair():
+    out = rc.completes_pair([[1, 0, 0], [0, 0, 1], [1, 1, 0]], ["a", "b", "c"], [("a", "b")])
+    assert out.tolist() == [[False, True, False], [False] * 3, [False] * 3]
+
+
+def test_recommenders_pair_event_share():
+    E = rc.pair_event_share([[1, 1, 0], [1, 1, 0], [1, 0, 1]], [1, 0, 1])
+    assert E == approx(np.array([[0, 0.5, 1], [0.5, 0, 0], [1, 0, 0]]))

@@ -384,3 +384,10 @@
 - Sat 19 Dec 03:45 — 28.03.01 attempt 2 done by builder ac0cd87fa17513b79 (cells 2 and 12–16, evacuation_minutes in spatial.py with its test, quiz question 5; W2, 2,547 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/28.03.01/check.log.
 - Sat 19 Dec 03:45 — 28.03.01 validate --execute: PASS (W2 warning), 787 method tests pass, md5 unchanged; only cells 2 and 12–16 changed. Skeptic round 2 launched.
 - Sat 19 Dec 03:48 — 28.03.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 03:48 — 28.04.01 started: builder launched, teachback=false; told that prescribing holds no response to treatment and that a generator zero is not evidence of safety.
+- Sat 19 Dec 04:33 — 28.04.01 attempt 1 done by builder a3521bd082fdc133c (its gates pass; W2, 2,075 words; about 6 min to re-run; new shared/methods/recommenders.py; one random gap per list, codes left off and untreated conditions are ASSUMED, not in ASSUMPTIONS.md). Next: skeptic round 1. validate --execute running detached: scratch/28.04.01/check.log.
+- Sat 19 Dec 04:38 — 28.04.01 validate --execute: PASS (W2 warning), 800 method tests pass, md5 unchanged. Skeptic round 1 launched.
+- Sat 19 Dec 04:43 — 28.04.01 skeptic round 1 (ab1ac0df29fcdc546): REVISE, F1–F3, saved in scratch/28.04.01/round1.txt; pre-revision copy made. F-lines sent to builder a3521bd082fdc133c (attempt 2). Next: validate --execute (about 6 min), fresh skeptic round 2.
+- Sat 19 Dec 04:51 — 28.04.01 attempt 2 done by builder a3521bd082fdc133c (cells 9, 10, 14 and 16; W2, 2,388 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/28.04.01/check.log.
+- Sat 19 Dec 04:57 — 28.04.01 validate --execute: PASS (W2 warning), 800 method tests pass, md5 unchanged; only cells 9, 10, 14 and 16 changed. Skeptic round 2 launched.
+- Sat 19 Dec 05:02 — 28.04.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

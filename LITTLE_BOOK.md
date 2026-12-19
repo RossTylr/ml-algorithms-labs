@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 107 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 108 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1130,6 +1130,16 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `15_neural_foundations/03_training/05_loss_functions.ipynb`</sub>
+
+## 23 — Bayesian Methods
+
+### Bayesian Inference — Conjugacy, MCMC, HMC & Variational Inference
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `23_bayesian/01_inference/01_bayesian_inference_conjugacy_mcmc_hmc_variational_inference.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

@@ -6880,3 +6880,155 @@ def test_recommenders_completes_pair():
 def test_recommenders_pair_event_share():
     E = rc.pair_event_share([[1, 1, 0], [1, 1, 0], [1, 0, 1]], [1, 0, 1])
     assert E == approx(np.array([[0, 0.5, 1], [0.5, 0, 0], [1, 0, 0]]))
+
+
+# ── bayes (23.01.01) ────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import bayes as by  # noqa: E402
+
+
+def _normal_logpost(mean, cov):
+    """A normalised Normal target in the (values, gradients) form the samplers take: its log evidence is 0."""
+    mean, P = np.asarray(mean, float), np.linalg.inv(np.atleast_2d(cov))
+    const = 0.5 * np.linalg.slogdet(P)[1] - 0.5 * len(mean) * math.log(2 * math.pi)
+
+    def f(x):
+        r = np.asarray(x, float) - mean
+        return const - 0.5 * ((r @ P) * r).sum(-1), -r @ P
+    return f
+
+
+def _slope(f, x, h=1e-5):
+    """Numerical gradient of a log posterior at one point."""
+    return np.array([(f(x + h * e)[0] - f(x - h * e)[0]) / (2 * h) for e in np.eye(len(x))])
+
+
+def test_bayes_beta_log_evidence():
+    assert by.beta_log_evidence(8, 10) == approx(math.log(1 / 495)) == approx(-6.20455776)
+    from scipy.integrate import quad
+    from scipy.stats import beta
+    assert math.exp(by.beta_log_evidence(3, 7, 4, 2)) == approx(quad(lambda t: t ** 3 * (1 - t) ** 4 * beta.pdf(t, 4, 2), 0, 1)[0])
+
+
+def test_bayes_beta_elbo():
+    assert by.beta_elbo(1, 1, 8, 10) == approx(-10)
+    assert by.beta_elbo(9, 3, 8, 10) == approx(by.beta_log_evidence(8, 10))
+    c, d = np.meshgrid(np.linspace(1, 20, 39), np.linspace(1, 20, 39))
+    assert (by.beta_elbo(c, d, 8, 10) <= by.beta_log_evidence(8, 10) + 1e-12).all()             # a lower bound, met only at the posterior
+
+
+def test_bayes_beta_predictive():
+    assert by.beta_predictive(1, 1, 9, 3) == approx(0.75)
+    assert by.beta_predictive([0, 1, 2], 2, 1, 1) == approx([1 / 3] * 3)
+    from scipy.stats import betabinom
+    assert by.beta_predictive(np.arange(101), 100, 9, 3) == approx(betabinom.pmf(np.arange(101), 100, 9, 3))
+
+
+def test_bayes_beta_coverage():
+    c = by.beta_coverage(0.9, 1, m=1, level=0.9)
+    assert (c["interval"], c["predictive"], c["plugin"]) == (approx(0.9), approx(1.0), approx(0.82))
+    rng = np.random.default_rng(0)                                                               # averaged over the prior it is the stated level
+    assert np.mean([by.beta_coverage(t, 12, 4, 2)["interval"] for t in rng.beta(4, 2, 4000)]) == approx(0.95, abs=0.005)
+    assert by.beta_coverage(0.5, 10, 450, 50)["interval"] == approx(0)                           # a strong prior in the wrong place
+
+
+def test_bayes_probit_logpost():
+    v, g = by.probit_logpost([0.0], [[1.0]], [1], [0.0], [[1.0]])
+    assert v == approx(-1.61208571) and g == approx([math.sqrt(2 / math.pi)])
+    rng = np.random.default_rng(1)
+    X, y = np.column_stack([np.ones(30), rng.normal(size=30)]), rng.integers(0, 2, 30)
+    f = lambda b: by.probit_logpost(b, X, y, [0.2, -0.1], [[2.0, 0.5], [0.5, 3.0]])
+    b = np.array([0.4, -0.7])
+    assert f(b)[1] == approx(_slope(f, b), rel=1e-5)
+    v, g = f(np.array([b, 2 * b]))
+    assert v == approx([f(b)[0], f(2 * b)[0]]) and g[1] == approx(f(2 * b)[1])
+    from scipy.stats import multivariate_normal, norm
+    assert f(b)[0] == approx(norm.logcdf((2 * y - 1) * (X @ b)).sum() + multivariate_normal.logpdf(b, [0.2, -0.1], np.linalg.inv([[2.0, 0.5], [0.5, 3.0]])))
+
+
+def test_bayes_latent_class_logpost():
+    v, g = by.latent_class_logpost(np.zeros(3), [1, 1], [[0], [1]])
+    assert v == approx(2 * math.log(0.5) + 3 * math.log(0.25)) == approx(-5.54517744) and g == approx([0, 0, 0], abs=1e-12)
+    cells = np.array([[a, b, c] for a in (0, 1) for b in (0, 1) for c in (0, 1)])
+    n = np.array([5, 9, 2, 6, 5, 3, 5, 8])
+    x = np.array([-0.3, 0.5, 1.0, -0.2, 0.7, 0.1, 1.5])
+    floor = [0, 0.5, 0, 0, 0.5, 0, 0]
+    for prior in ((1, 1), ([1, 75, 1, 1, 1, 1, 1], [1, 25, 1, 1, 1, 1, 1])):
+        f = lambda q: by.latent_class_logpost(q, n, cells, floor, *prior)
+        assert f(x)[1] == approx(_slope(f, x), rel=1e-5)
+    g = lambda q: by.latent_class_logpost(q, n, cells)[0]
+    assert g(x) == approx(g(np.r_[-x[0], -x[4:], -x[1:4]]))                                      # ill and well swapped: the mirror answer, as high
+
+
+def test_bayes_grid_posterior():
+    G = by.grid_posterior(_normal_logpost([1.0], [[4.0]]), [0.0])
+    assert G["mean"] == approx([1.0], abs=1e-6) and G["cov"][0, 0] == approx(4.0, rel=1e-6) and G["log_evidence"] == approx(0, abs=1e-8)
+    S = np.array([[1.0, 0.9], [0.9, 2.0]])
+    G = by.grid_posterior(_normal_logpost([1.0, -2.0], S), [0.0, 0.0])
+    assert G["cov"] == approx(S, rel=1e-5) and G["log_evidence"] == approx(0, abs=1e-6) and G["laplace_cov"] == approx(S, rel=1e-4)
+
+
+def test_bayes_weighted_quantile():
+    assert by.weighted_quantile([3, 1, 2], [0.25, 0.25, 0.5], 0.5) == approx(2)
+    assert by.weighted_quantile([1, 2, 3], [0.25, 0.5, 0.25], 0.3125) == approx(1.5)
+
+
+def test_bayes_metropolis():
+    f = _normal_logpost([0.0], [[1.0]])
+    d, a = by.metropolis(f, [[0.5], [-2.0]], 0.0, 10)
+    assert (a == 1).all() and (d[0] == 0.5).all() and (d[1] == -2.0).all()
+    d, a = by.metropolis(f, np.zeros((200, 1)), 2.4, 2000, seed=1)
+    assert d[:, 200:].mean() == approx(0, abs=0.02) and d[:, 200:].var() == approx(1, abs=0.03) and a.mean() == approx(0.44, abs=0.02)
+
+
+def test_bayes_hmc():
+    from scipy.special import expit, log_expit
+    seen = []
+
+    def f(x):
+        seen.append(x.copy())
+        return 9 * log_expit(x[:, 0]) + 3 * log_expit(-x[:, 0]), 9 - 12 * expit(x)
+    assert f(np.zeros((1, 1)))[1] == approx(3)
+    seen.clear()
+    by.hmc(f, [[0.0]], 0.5, 1, 1, seed=3, jitter=0.0)
+    p = np.random.default_rng(3)
+    p.uniform(1, 1, (1, 1))
+    assert seen[1][0, 0] == approx(0.5 * (p.standard_normal() + 0.25 * 3))                       # x = eps·(p + eps/2·slope): 0.375 if p were 0
+    g = _normal_logpost([0.0], [[1.0]])
+    assert (by.hmc(g, np.zeros((4, 1)), 1e-6, 1, 20)[1] == 1).all()
+    d, a = by.hmc(_normal_logpost([1.0, -1.0], [[1.0, 0.9], [0.9, 1.0]]), np.zeros((100, 2)), 0.25, 12, 1000, seed=2)
+    d = d[:, 100:].reshape(-1, 2)
+    assert d.mean(0) == approx([1, -1], abs=0.03) and np.cov(d.T) == approx(np.array([[1, 0.9], [0.9, 1]]), abs=0.03) and a.mean() > 0.9
+
+
+def test_bayes_split_rhat():
+    assert by.split_rhat([[1, 2, 1, 2], [3, 4, 3, 4]]) == approx(1.77951304)
+    import arviz as az
+    x = np.random.default_rng(0).normal(size=(4, 500)) + np.arange(4)[:, None] / 5
+    assert by.split_rhat(x) == approx(float(az.rhat(x, method="split")))
+    assert by.split_rhat(np.stack([x, x + 1])) == approx([by.split_rhat(x)] * 2)
+
+
+def test_bayes_ess():
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(4, 20000))
+    assert by.ess(x) / 80000 == approx(1, abs=0.05)
+    y = x.copy()
+    for t in range(1, 20000):
+        y[:, t] = 0.5 * y[:, t - 1] + x[:, t]
+    assert by.ess(y) / 80000 == approx(1 / 3, abs=0.02)
+    import arviz as az
+    assert by.ess(y[:, :1000]) == approx(float(az.ess(y[:, :1000], method="mean")), rel=0.01)
+    assert by.ess(x, tail=0.95) / 80000 == approx(1, abs=0.05) and by.ess(y, tail=0.95) > by.ess(y)  # in an AR(1) chain the tails forget sooner
+    z = x[:, :10000].copy()
+    for t in range(1, 10000):
+        z[:, t] = -0.5 * z[:, t - 1] + x[:, t]                                                   # swings from side to side: the mean is easy, the limits are not
+    assert by.ess(z) > 40000 > by.ess(z, tail=0.95)
+
+
+def test_bayes_gaussian_vi():
+    f = _normal_logpost([1.0, -1.0], [[1.0, 0.9], [0.9, 1.0]])
+    mf, fr = by.gaussian_vi(f, [0.0, 0.0]), by.gaussian_vi(f, [0.0, 0.0], full_rank=True)
+    assert mf["sd"] == approx([math.sqrt(0.19)] * 2, rel=0.03) and mf["mean"] == approx([1, -1], abs=0.05)
+    assert mf["elbo"] == approx(0.5 * math.log(0.19), abs=0.03) and mf["cov"][0, 1] == 0
+    assert fr["cov"] == approx(np.array([[1, 0.9], [0.9, 1]]), abs=0.05) and fr["elbo"] == approx(0, abs=0.02)
+    assert len(mf["trace"]) == 2000 and mf["trace"][0] < mf["trace"][-500:].mean()

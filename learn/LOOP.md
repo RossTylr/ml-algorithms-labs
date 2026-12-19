@@ -391,3 +391,10 @@
 - Sat 19 Dec 04:51 — 28.04.01 attempt 2 done by builder a3521bd082fdc133c (cells 9, 10, 14 and 16; W2, 2,388 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/28.04.01/check.log.
 - Sat 19 Dec 04:57 — 28.04.01 validate --execute: PASS (W2 warning), 800 method tests pass, md5 unchanged; only cells 9, 10, 14 and 16 changed. Skeptic round 2 launched.
 - Sat 19 Dec 05:02 — 28.04.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 05:02 — 23.01.01 started: builder launched, teachback=true; told which Bayesian packages are installed (pymc, numpyro, arviz; no CmdStan, no Graphviz).
+- Sat 19 Dec 05:42 — 23.01.01 attempt 1 done by builder addb7f63a47415595 (its gates pass; W2, 2,151 words; about 4 min to re-run; new shared/methods/bayes.py; the 0.5 cut-off, priors and 0.02 prevalence are ASSUMED, not in ASSUMPTIONS.md). Next: skeptic round 1. validate --execute running detached: scratch/23.01.01/check.log.
+- Sat 19 Dec 05:46 — 23.01.01 validate --execute: PASS (W2 warning), 814 method tests pass, md5 unchanged. Skeptic round 1 launched.
+- Sat 19 Dec 05:53 — 23.01.01 skeptic round 1 (a2d4271f5abf1807b): REVISE, F1–F3 (F3 is the W2 length warning), saved in scratch/23.01.01/round1.txt; pre-revision copy made. F-lines sent to builder addb7f63a47415595 (attempt 2). Next: validate --execute (about 4 min), fresh skeptic round 2.
+- Sat 19 Dec 06:11 — 23.01.01 attempt 2 done by builder addb7f63a47415595 (cells 3, 4, 9, 10, 13 and one sentence in 16; quiz Q1 and Q3; W2, 2,285 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.01.01/check.log.
+- Sat 19 Dec 06:15 — 23.01.01 validate --execute: PASS (W2 warning), 814 method tests pass, md5 unchanged. Skeptic round 2 launched.
+- Sat 19 Dec 06:21 — 23.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

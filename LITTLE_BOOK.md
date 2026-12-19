@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 102 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 103 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1130,3 +1130,13 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `15_neural_foundations/03_training/05_loss_functions.ipynb`</sub>
+
+## 28 — Specialised & Emerging
+
+### Survival Analysis — Kaplan-Meier, Cox, RSF & DeepSurv
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Control, day 180: KM {one[0][0, 0]:.3f}; truth {one[0][3, 0]:.3f} if the lost fared like the rest,\n{other[0]:.3f} if each was readmitted the day they left*
+
+<sub>P3 · explain · `28_specialised/01_survival/01_survival_analysis_kaplan_meier_cox_rsf_deepsurv.ipynb`</sub>

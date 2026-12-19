@@ -6298,3 +6298,138 @@ def test_pruning_lottery_rounds():
     assert set(kept) == set(np.argsort(-np.abs(r["ticket"][0]["net"]["W"][0][0, :, 0]))[:2])   # the two largest after training
     s = lo.loss_fit(X, y, net=wi.deep_init([4, 1], "he", "relu", 2), masks=r["masks"][1], epochs=0)["net"]["W"][0]
     assert np.allclose(s, wi.deep_init([4, 1], "he", "relu", 2)["W"][0] * r["masks"][1][0])    # rewound to the first weights
+
+
+# ── survival (28.01.01) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import survival as su  # noqa: E402
+
+FIVE, FIVE_E = [1, 2, 2, 3, 4], [1, 1, 0, 1, 0]                                                # the Kaplan-Meier example
+FOUR, FOUR_X = [1, 2, 3, 4], [1, 0, 1, 0]                                                      # the Cox example: everybody has the event
+THETA = (1 + math.sqrt(17)) / 2
+
+
+def _trial_like(n=300, seed=0):
+    rng = np.random.default_rng(seed)
+    X = np.c_[rng.integers(0, 2, n), rng.normal(size=n)]
+    t = np.ceil(rng.exponential(60 * np.exp(0.5 * X[:, 0] - 0.4 * X[:, 1])))                    # whole days, so there are ties
+    c = np.ceil(rng.exponential(120, n))
+    return X, np.minimum(t, c), (t <= c).astype(int)
+
+
+def test_survival_km_curve():
+    c = su.km_curve(FIVE, FIVE_E)
+    assert c["time"].tolist() == [1, 2, 3] and c["at_risk"].tolist() == [5, 4, 2] and c["events"].tolist() == [1, 1, 1]
+    assert c["surv"] == approx([0.8, 0.6, 0.3]) and c["se"][1] ** 2 == approx(0.048) and c["median"] == 3
+    assert (c["lo"] < c["surv"]).all() and (c["surv"] < c["hi"]).all() and (c["hi"] < 1).all()
+    assert su.km_curve([1, 2, 3], [1, 0, 0])["median"] == np.inf
+    with pytest.raises(ValueError):
+        su.km_curve([1, 2], [1])
+    lifelines = pytest.importorskip("lifelines")
+    X, t, e = _trial_like()
+    k = lifelines.KaplanMeierFitter().fit(t, e)
+    c = su.km_curve(t, e)
+    assert np.allclose(c["surv"], k.predict(c["time"])) and np.allclose(np.c_[c["lo"], c["hi"]], k.confidence_interval_.loc[c["time"]].to_numpy())
+
+
+def test_survival_km_at():
+    c = su.km_curve(FIVE, FIVE_E)
+    assert su.km_at(c, [0.5, 2, 2.9]) == approx([1, 0.6, 0.6]) and su.km_at(c, 0.5, "se") == 0
+
+
+def test_survival_restricted_mean():
+    area, se = su.restricted_mean(su.km_curve(FIVE, FIVE_E), 4)
+    assert area == approx(2.7) and se**2 == approx(1.7**2 / 20 + 0.9**2 / 12 + 0.3**2 / 2)
+    assert su.restricted_mean(su.km_curve(FIVE, FIVE_E), 1.5)[0] == approx(1 + 0.5 * 0.8)
+
+
+def test_survival_logrank():
+    r = su.logrank(FOUR, [1, 1, 1, 1], FOUR_X)
+    assert r["observed"] == 2 and r["expected"] == approx(4 / 3) and r["stat"] == approx(8 / 13)
+    X, t, e = _trial_like()
+    from lifelines.statistics import logrank_test
+    g = X[:, 0] == 1
+    assert su.logrank(t, e, g)["stat"] == approx(logrank_test(t[g], t[~g], e[g], e[~g]).test_statistic)
+
+
+def test_survival_cox_fit():
+    f = su.cox_fit(FOUR_X, FOUR, [1, 1, 1, 1])
+    assert f["hr"][0] == approx(THETA) and f["score_stat"] == approx(8 / 13)                    # the score test is the log-rank test
+    X, t, e = _trial_like()
+    import pandas as pd
+    from lifelines import CoxPHFitter
+    k = CoxPHFitter().fit(pd.DataFrame(X).assign(t=t, e=e), "t", "e")
+    f = su.cox_fit(X, t, e)
+    assert np.allclose(f["beta"], k.params_, atol=1e-5) and np.allclose(f["se"], k.standard_errors_, atol=1e-5)
+    assert f["loglik"] == approx(k.log_likelihood_, abs=1e-6)
+
+
+def test_survival_ph_test():
+    f = su.cox_fit(FOUR_X, FOUR, [1, 1, 1, 1])
+    r = su.ph_test(f, FOUR_X, FOUR, [1, 1, 1, 1])
+    resid = (r["scaled"][:, 0] - f["beta"][0]) / (4 * f["cov"][0, 0])
+    assert resid == approx([1 - THETA / (1 + THETA), -THETA / (2 + THETA), 1 - THETA / (1 + THETA), 0], abs=1e-7)
+    assert r["stat"][0] == approx(0, abs=1e-9) and r["p"][0] == approx(1, abs=1e-4)
+    X, t, e = _trial_like()
+    import pandas as pd
+    from lifelines import CoxPHFitter
+    from lifelines.statistics import proportional_hazard_test
+    d = pd.DataFrame(X).assign(t=t, e=e)
+    k = CoxPHFitter().fit(d, "t", "e")
+    f4, f2 = f, su.cox_fit(X, t, e)
+    for how in ("identity", "rank"):
+        assert np.allclose(su.ph_test(f2, X, t, e, how)["stat"], proportional_hazard_test(k, d, time_transform=how).test_statistic, rtol=1e-4), how
+    km = proportional_hazard_test(k, d, time_transform=lambda T, c, w: 1 - np.r_[1.0, su.km_curve(T, c)["surv"]][np.searchsorted(su.km_curve(T, c)["time"], T)] + 0 * T)
+    assert np.allclose(su.ph_test(f2, X, t, e, "km")["stat"], km.test_statistic, rtol=1e-4)       # KM read just before each event, as in R
+    with pytest.raises(ValueError):
+        su.ph_test(f4, FOUR_X, FOUR, [1, 1, 1, 1], "log")
+
+
+def test_survival_breslow_hazard():
+    assert su.breslow_hazard(FIVE, FIVE_E, np.zeros(5), [0, 1, 4]) == approx([0, 0.2, 0.95])
+    assert su.breslow_hazard([1, 2], [1, 1], [math.log(3), 0], [1, 2]) == approx([0.25, 1.25])
+
+
+def test_survival_concordance():
+    assert su.concordance([1, 2, 3], [1, 1, 1], [3, 1, 2]) == approx(2 / 3)
+    assert su.concordance([1, 2, 3], [0, 1, 1], [3, 1, 2]) == 0 and su.concordance([1, 2], [1, 1], [1, 1]) == 0.5
+
+
+def test_survival_rsf_fit():
+    f = su.rsf_fit([0, 0, 1, 1], FOUR, [1, 1, 1, 1], trees=1, min_leaf=2, bootstrap=False)
+    feature, cut, left, right, hazard = f["trees"][0]
+    assert feature.tolist() == [0, -1, -1] and cut[0] == 0.5 and hazard[left[0]][-1] == hazard[right[0]][-1] == approx(1.5)
+    G = np.array([[1.0], [0], [1], [0]])
+    assert su._split_stats(G, np.arange(1.0, 5), np.ones(4)) ** 2 == approx(8 / 13)             # the split is scored by the log-rank test
+
+
+def test_survival_rsf_hazard():
+    f = su.rsf_fit([0, 0, 1, 1], FOUR, [1, 1, 1, 1], trees=1, min_leaf=2, bootstrap=False)
+    assert np.allclose(su.rsf_hazard(f, [0, 1], [2, 4]), [[1.5, 1.5], [0, 1.5]])
+    X, t, e = _trial_like(600)
+    g = su.rsf_fit(X, t, e, trees=30)
+    assert su.concordance(t, e, su.rsf_hazard(g, X, 60)[:, 0]) > 0.6
+    assert np.allclose(su.rsf_hazard(g, X, 60), su.rsf_hazard(su.rsf_fit(X, t, e, trees=30), X, 60))
+
+
+def test_survival_cox_loss_grad():
+    loss, g = su.cox_loss_grad(np.zeros(3), [1, 2, 3], [1, 1, 1])
+    assert loss == approx((math.log(3) + math.log(2)) / 3) and g == approx([-2 / 9, -1 / 18, 5 / 18])
+    X, t, e = _trial_like(40)
+    s = X @ [0.3, -0.2]
+    num = [(su.cox_loss_grad(s + h, t, e)[0] - su.cox_loss_grad(s - h, t, e)[0]) / 2e-5 for h in 1e-5 * np.eye(40)]
+    assert np.allclose(num, su.cox_loss_grad(s, t, e)[1], atol=1e-8)
+
+
+def test_survival_neural_cox_fit():
+    f = su.neural_cox_fit(FOUR_X, FOUR, [1, 1, 1, 1], hidden=(), lr=0.02, epochs=1500, weight_decay=0)
+    assert f["W"][0].item() == approx(math.log(THETA), abs=1e-4)
+    X, t, e = _trial_like(400)
+    g = su.neural_cox_fit(X[:300], t[:300], e[:300], hidden=(8,), epochs=200, X_held=X[300:], time_held=t[300:], event_held=e[300:])
+    assert g["best"] == g["held"].argmin() + 1 and g["loss"][-1] < g["loss"][0]
+    assert su.cox_loss_grad(su.neural_cox_score(g, X[300:]), t[300:], e[300:])[0] == approx(g["held"].min())
+
+
+def test_survival_neural_cox_score():
+    assert su.neural_cox_score({"W": [np.array([[2.0]])], "b": [np.zeros(1)]}, [3.0]).tolist() == [6]
+    two = {"W": [np.array([[1.0]]), np.array([[2.0]])], "b": [np.zeros(1), np.zeros(1)]}
+    assert su.neural_cox_score(two, [0.0, 50.0]) == approx([0, 2])

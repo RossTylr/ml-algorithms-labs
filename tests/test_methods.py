@@ -7032,3 +7032,78 @@ def test_bayes_gaussian_vi():
     assert mf["elbo"] == approx(0.5 * math.log(0.19), abs=0.03) and mf["cov"][0, 1] == 0
     assert fr["cov"] == approx(np.array([[1, 0.9], [0.9, 1]]), abs=0.05) and fr["elbo"] == approx(0, abs=0.02)
     assert len(mf["trace"]) == 2000 and mf["trace"][0] < mf["trace"][-500:].mean()
+
+
+# ── a network's posterior and its doubt (23.02.01) ──────────────────────────────────────────────────────────────────
+def test_bayes_bnn_logits():
+    z = np.array([[1.0, 0, 1, 0]])
+    assert by.bnn_logits(z, [[1.0], [-1.0]], 1) == approx(np.array([[1.0, 0.0]]))
+    assert by.bnn_logits(z, [[1.0]], 1, width=2.0) == approx(np.array([[4.0]]))
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(1, 3))
+    x *= math.sqrt(3) / np.linalg.norm(x)                                    # ‖x‖²/d = 1: variance s² + s⁴
+    for h, s in ((2, 1.0), (16, 1.5)):
+        f = by.bnn_logits(rng.standard_normal((200_000, 3 * h + 2 * h + 1)), x, h, s)
+        assert f.mean() == approx(0, abs=0.03) and f.var() == approx(s ** 2 + s ** 4, rel=0.03)
+    Z, X = rng.standard_normal((4, 11)), rng.normal(size=(4, 5, 3))          # a set of patients for each network
+    assert by.bnn_logits(Z, X, 2)[2] == approx(by.bnn_logits(Z[2:3], X[2], 2)[0])
+
+
+def test_bayes_bnn_logpost():
+    v, g = by.bnn_logpost(np.array([[1.0, 0, 1, 0]]), [[1.0]], [1], 1)
+    assert v[0] == approx(-4.98901582) and g[0] == approx([-0.73105858, 0.26894142, -0.73105858, 0.26894142])
+    rng = np.random.default_rng(1)
+    X, y, Z = rng.normal(size=(7, 3)), rng.integers(0, 2, 7), rng.standard_normal((2, 11))
+    v, g = by.bnn_logpost(Z, X, y, 2, 1.7)
+    one = lambda z: tuple(np.asarray(a)[0] for a in by.bnn_logpost(z[None], X, y, 2, 1.7))
+    assert g[1] == approx(_slope(one, Z[1]), abs=1e-6)
+    own = by.bnn_logpost(Z, np.stack([X, 2 * X]), np.stack([y, 1 - y]), 2, 1.7)   # each network its own patients
+    other = by.bnn_logpost(Z[1:], 2 * X, 1 - y, 2, 1.7)
+    assert own[0][0] == approx(v[0]) and own[0][1] == approx(other[0][0]) and own[1][1] == approx(other[1][0])
+
+
+def test_bayes_bnn_fit():
+    prior = by.bnn_fit(np.zeros((6, 0, 1)), np.zeros((6, 0)), hidden=4, width=1.0, step=0.3, leaps=5, draws=1500, burn=50, keep=300)
+    f = by.bnn_predict_proba(prior, [[1.0]], logit=True)                     # no patients: the prior
+    assert f.shape == (1200, 6, 1) and f.mean() == approx(0, abs=0.08) and f.var() == approx(2, rel=0.1)
+    X, y, new = np.array([[-1.0], [-0.5], [0.5], [1.5]]), np.array([0, 0, 1, 1]), np.array([[-2.0], [0.0], [1.0]])
+    fit = by.bnn_fit(X, y, hidden=2, width=2.0, step=0.15, leaps=15, draws=4000, burn=300, chains=8, keep=1000)
+    Z = np.random.default_rng(0).standard_normal((400_000, 7))               # the same posterior by weighting prior draws
+    F = by.bnn_logits(Z, np.concatenate([X, new]), 2, 2.0)
+    w = np.exp((y * F[:, :4] - np.logaddexp(0, F[:, :4])).sum(1))
+    exact = (w[:, None] / (1 + np.exp(-F[:, 4:]))).sum(0) / w.sum()
+    assert by.bnn_predict_proba(fit, new).mean(0)[0] == approx(exact, abs=0.015)
+    assert fit["accept"].min() > 0.6 and (by.bnn_rhat(fit, new) < 1.02).all()
+
+
+def test_bayes_bnn_predict_proba():
+    fit = {"Z": np.array([[[0.0, 0, 0, 1]], [[0, 0, 0, -1]]]), "hidden": 1, "width": 1.0}
+    p = by.bnn_predict_proba(fit, [[3.0], [-3.0]])
+    assert p.shape == (2, 1, 2) and p[:, 0, 0] == approx([0.73105858, 0.26894142]) and p.mean(0) == approx(0.5)
+    assert by.bnn_predict_proba(fit, [[3.0]], logit=True).ravel() == approx([1, -1])
+
+
+def test_bayes_bnn_rhat():
+    Z = np.random.default_rng(0).standard_normal((1, 4, 2000, 4))
+    fit = {"chains": Z, "hidden": 1, "width": 1.0}
+    r = by.bnn_rhat(fit, [[1.0], [0.5]])
+    assert r.shape == (1, 2) and r == approx(1, abs=0.03)
+    Z[0, 0, :, 3] += 5
+    assert (by.bnn_rhat(fit, [[1.0], [0.5]]) > 1.5).all()
+
+
+def test_bayes_doubt_split():
+    d = by.doubt_split(np.array([[0.5, 0.0, 0.25], [0.5, 1.0, 0.75]]))
+    assert d["mean"] == approx(0.5) and d["total"] == approx([1, 1, 1]) and d["sd"] == approx([0, 0.5, 0.25])
+    assert d["within"] == approx([1, 0, 0.81127812]) and d["between"] == approx([0, 1, 0.18872188])
+    w = by.doubt_split(np.array([0.0, 1.0]), weights=[3, 1])
+    assert w["mean"] == approx(0.25) and w["total"] == approx(0.81127812) and w["between"] == approx(0.81127812)
+
+
+def test_evaluation_referral():
+    w, d = [1, 0, 0, 1, 0], [0.9, 0.8, 0.1, 0.2, 0.3]
+    r = ev.referral(w, d, [0, 0.2, 0.6, 0.8])
+    assert r["left"] == approx([0.4, 0.2, 0.2, 0]) and r["caught"] == approx([0, 0.5, 0.5, 1])
+    two = ev.referral([w, [0] * 5], [d, d], [0.2])
+    assert two["left"][0] == approx([0.2, 0]) and np.isnan(two["caught"][0, 1])
+    assert ev.referral(w, np.exp(d), [0.6])["left"] == approx(ev.referral(w, d, [0.6])["left"])

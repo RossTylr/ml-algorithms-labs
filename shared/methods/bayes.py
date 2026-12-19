@@ -1,6 +1,7 @@
 """shared.methods.bayes — posteriors in closed form, by walking (Metropolis, Hamiltonian Monte Carlo) and by fitting
 (variational inference) (module 23, Inference, 23.01.01), with the two checks on a set of chains (split R-hat, effective
-sample size) and a grid that gives the exact answer in two dimensions to check them all against.
+sample size) and a grid that gives the exact answer in two dimensions to check them all against. Then the same walk over
+every weight of a small neural network, and a split of its doubt into two kinds (Models, 23.02.01).
 
 Conventions. A log posterior is a function of an array of shape (C, d), one row per chain or draw, that returns
 (values, gradients) of shapes (C,) and (C, d). It is log p(data, parameters), constants included, so that its integral is
@@ -16,7 +17,8 @@ import numpy as np
 from scipy.special import betaincinv, betaln, expit, gammaln, log_expit, log_ndtr, psi
 
 __all__ = ["beta_log_evidence", "beta_elbo", "beta_predictive", "beta_coverage", "probit_logpost", "latent_class_logpost",
-           "grid_posterior", "weighted_quantile", "metropolis", "hmc", "split_rhat", "ess", "gaussian_vi"]
+           "grid_posterior", "weighted_quantile", "metropolis", "hmc", "split_rhat", "ess", "gaussian_vi", "bnn_logits",
+           "bnn_logpost", "bnn_fit", "bnn_predict_proba", "bnn_rhat", "doubt_split"]
 
 LOG2PI = math.log(2 * math.pi)
 
@@ -403,3 +405,151 @@ def gaussian_vi(logp, start, full_rank: bool = False, steps: int = 2000, lr: flo
     cov = L @ L.T
     return {"mean": mu, "L": L, "cov": cov, "sd": np.sqrt(np.diag(cov)), "trace": trace,
             "elbo": float(v.mean() + avg[d:2 * d].sum() + ent), "elbo_se": float(v.std(ddof=1) / math.sqrt(final))}
+
+
+# ── a neural network with a posterior over every weight (23.02.01) ──────────────────────────────────────────────────
+def _bnn_parts(Z, d: int, hidden: int, width: float):
+    """Draws (C, D) as weights W (C, d, h), biases b (C, 1, h), output weights v (C, h, 1), bias c (C, 1), and the scales."""
+    a = d * hidden
+    scale = np.concatenate([np.full(a, width / math.sqrt(d)), np.full(hidden, width), np.full(hidden, width / math.sqrt(hidden)), [width]])
+    T = Z * scale
+    return T[:, :a].reshape(len(T), d, hidden), T[:, None, a:a + hidden], T[:, a + hidden:a + 2 * hidden, None], T[:, -1:], scale
+
+
+def bnn_logits(Z, X, hidden: int = 8, width: float = 1.0) -> np.ndarray:
+    """The score (log-odds of diagnosis 1) that each drawn network gives each patient.
+
+    🗣️ Plain: a draw is one complete network, every weight filled in. This asks each of them for its opinion of each
+    patient, on the log-odds scale: 0 is fifty-fifty, above 0 leans to yes, below 0 to no.
+    💻 Developer: Z (C, D) holds C networks of D = d·h + 2h + 1 numbers in units of the prior's SD; X is (n, d), or (C, n, d)
+    with patients of its own for each network. W = width/√d·z, b = width·z, v = width/√h·z, c = width·z;
+    returns relu(XW + b)v + c, shape (C, n). O(C·n·d·h).
+    🔬 Technical: f(x) = c + Σⱼ vⱼ max(0, wⱼᵀx + bⱼ) with independent Normal priors of SD width/√fan-in on weights and width
+    on biases, so that Var f(x) = s² + s⁴(‖x‖²/d + 1)/2 under the prior, whatever the number of hidden neurons (Neal 1996).
+
+    Hand-derived: one input, one hidden neuron, width 1, z = (1, 0, 1, 0): x = 1 scores 1 and x = −1 scores 0; with
+    width 2 every weight doubles and x = 1 scores 4. Over prior draws at ‖x‖²/d = 1 and width 1 the variance is 2.
+    """
+    X = np.asarray(X, float)
+    W, b, v, c, _ = _bnn_parts(np.atleast_2d(np.asarray(Z, float)), X.shape[-1], hidden, width)
+    return (np.maximum(X @ W + b, 0.0) @ v)[..., 0] + c
+
+
+def bnn_logpost(Z, X, y, hidden: int = 8, width: float = 1.0):
+    """Log posterior and its slope over all the weights of a network with one hidden layer, for yes/no diagnoses.
+
+    🗣️ Plain: gives any complete set of weights a height: how well that network explains the past patients, less a charge
+    for weights the prior finds unlikely. It also gives the uphill direction, which is what a sampler needs to walk.
+    💻 Developer: Z, X, hidden and width as in bnn_logits; y is (n,) or (C, n) of 0/1. Back-propagation by hand: e = y − σ(f);
+    dv = Hᵀe, D = e·vᵀ·1[XW + b > 0], dW = XᵀD; times the scales, less Z. Returns (values (C,), gradients (C, D)), the form
+    metropolis and hmc take. About twice the cost of bnn_logits.
+    🔬 Technical: log p(y, z) = Σᵢ[yᵢfᵢ − log(1 + e^fᵢ)] − ½‖z‖² − (D/2) log 2π, in whitened weights z ~ N(0, I), which puts
+    every direction the patients leave open on a scale of 1. Not log-concave, and unchanged when hidden neurons swap
+    places: at least h! equal peaks, so judge convergence on predictions, not on weights. ReLU makes it piecewise smooth.
+
+    Hand-derived: one input, one hidden neuron, width 1, z = (1, 0, 1, 0), x = 1, y = 1: f = 1, value log σ(1) − 1 −
+    2 log 2π = −4.98901582; slope (−0.73105858, 0.26894142, −0.73105858, 0.26894142).
+    """
+    Z, X, y = np.asarray(Z, float), np.asarray(X, float), np.asarray(y, float)
+    W, b, v, c, scale = _bnn_parts(Z, X.shape[-1], hidden, width)
+    A = X @ W + b
+    H = np.maximum(A, 0.0)
+    f = (H @ v)[..., 0] + c
+    e = y - expit(f)
+    D = e[..., None] * (A > 0) * v[:, None, :, 0]
+    dW = np.swapaxes(np.broadcast_to(X, A.shape[:-1] + X.shape[-1:]), -1, -2) @ D
+    grad = np.concatenate([dW.reshape(len(Z), -1), D.sum(1), (e[:, None] @ H)[:, 0], e.sum(1, keepdims=True)], 1)
+    val = (y * f - np.logaddexp(0.0, f)).sum(1) - 0.5 * (Z ** 2).sum(1) - 0.5 * Z.shape[1] * LOG2PI
+    return val, grad * scale - Z
+
+
+def bnn_fit(X, y, hidden: int = 8, width: float = 8.0, step: float = 0.015, leaps: int = 80, draws: int = 400, burn: int = 200,
+            chains: int = 4, keep: int = 50, seed: int = 42) -> dict:
+    """A Bayesian neural network: many networks drawn in proportion to how well each explains the past patients.
+
+    🗣️ Plain: ordinary training ends with one network. This walks among all the networks that fit the past patients, and
+    keeps a few hundred of them. Where they agree about a new patient the past settled the matter; where they differ it did not.
+    💻 Developer: hmc on bnn_logpost, every chain of every data set side by side. X (K, n, d) and y (K, n) train K separate
+    posteriors, (n, d) one. Starts are prior draws; the first `burn` draws go; `keep` evenly spaced draws per chain stay.
+    Returns {"Z" (chains·keep, K, D) for predicting, "chains" (K, chains, draws, D) for bnn_rhat, "accept" (K, chains),
+    "hidden", "width"}. O((burn + draws)·leaps·K·chains·n·d·h); the step must shrink as width grows.
+    🔬 Technical: full-batch HMC (Neal 1996; Izmailov et al. 2021) targets the exact posterior of this model, up to Monte
+    Carlo error and whatever modes the chains miss. Exact for the model means for its prior and its likelihood: the chances
+    are right on average over truths drawn from the prior, not for any one truth.
+
+    Hand-derived: with no patients (n = 0) the posterior is the prior, and the kept networks' scores at ‖x‖²/d = 1 and
+    width 1 have mean 0 and variance 2.
+    """
+    X, y = np.asarray(X, float), np.asarray(y, float)
+    X, y = (X[None], y[None]) if X.ndim == 2 else (X, y)
+    K, d = len(X), X.shape[-1]
+    Xs, ys = np.repeat(X, chains, 0), np.repeat(y, chains, 0)
+    start = np.random.default_rng(seed).standard_normal((K * chains, d * hidden + 2 * hidden + 1))
+    Z, acc = hmc(lambda z: bnn_logpost(z, Xs, ys, hidden, width), start, step, leaps, burn + draws, seed=seed + 1)
+    Z = Z[:, burn:].reshape(K, chains, draws, -1)
+    pick = np.linspace(0, draws - 1, keep).round().astype(int)
+    return {"Z": np.moveaxis(Z[:, :, pick].reshape(K, chains * keep, -1), 1, 0), "chains": Z, "accept": acc.reshape(K, chains),
+            "hidden": hidden, "width": width}
+
+
+def bnn_predict_proba(fit: dict, X, logit: bool = False) -> np.ndarray:
+    """The chance of diagnosis 1 that each kept network gives each patient: average them for the prediction.
+
+    🗣️ Plain: every kept network gives its chance for every patient. The average is the Bayesian answer; how far the
+    networks differ shows how much of the doubt comes from not knowing which of them is right.
+    💻 Developer: returns (networks, K, n), the shape regularisation.reg_predict_proba gives for dropout passes, so the two can
+    be scored alike; average over axis 0. X is (n, d) for all K data sets or (K, n, d); logit=True returns the scores before
+    the squeeze into 0 to 1. O(networks·K·n·d·h), one network at a time.
+    🔬 Technical: p(y* = 1 | x*, data) = ∫ σ(f(x*; z)) p(z | data) dz ≈ the mean over draws. Averaging chances is not
+    averaging scores: the mean of σ(f) is nearer ½ than σ of the mean f whenever the draws differ symmetrically.
+
+    Hand-derived: two networks of one input and one hidden neuron, width 1, z = (0, 0, 0, 1) and (0, 0, 0, −1): chances
+    0.73105858 and 0.26894142 for any patient, 0.5 on average.
+    """
+    out = np.stack([bnn_logits(z, X, fit["hidden"], fit["width"]) for z in fit["Z"]])
+    return out if logit else expit(out)
+
+
+def bnn_rhat(fit: dict, X) -> np.ndarray:
+    """Split R-hat of every patient's score: do the chains of one data set agree about this patient?
+
+    🗣️ Plain: walkers that started from different random networks should end up giving a patient the same spread of scores.
+    This compares them patient by patient, as two walkers may hold different weights and still say the same.
+    💻 Developer: scores of all draws in order, then split_rhat over the chains; X as in bnn_predict_proba; returns (K, n).
+    O(K·chains·draws·n·d·h): give it a few hundred patients.
+    🔬 Technical: weights are not identified (hidden neurons can swap places), so R-hat on weights can be large for chains
+    that define the same predictive distribution; it is computed on f(x), the quantity used.
+
+    Hand-derived: four chains of independent prior draws give values within 0.03 of 1; shift one chain's output bias by 5 and it
+    passes 1.5.
+    """
+    K, C, n, D = fit["chains"].shape
+    X = np.asarray(X, float)
+    f = np.stack([[bnn_logits(fit["chains"][k, c], X if X.ndim == 2 else X[k], fit["hidden"], fit["width"]) for c in range(C)] for k in range(K)])
+    return split_rhat(np.moveaxis(f, -1, 1))
+
+
+def doubt_split(p, weights=None, base: float = 2) -> dict:
+    """How unsure the average of several networks is about a patient, and how much of that is the networks disagreeing.
+
+    🗣️ Plain: an average chance of one half can come about in two ways. Every network says one half: the patient is a close
+    call, and more networks like these will not help. Or half of them say yes and half say no: each is sure, and they
+    contradict one another. The second part is the doubt that more past patients could remove.
+    💻 Developer: p (networks, …) of chances, weights (networks,) if they do not count equally. Returns {"mean", "total" =
+    H(mean), "within" = mean of H(p), "between" = total − within, "sd" of the chances}; H is probability.binary_entropy, so
+    1 bit is complete doubt. O(size of p).
+    🔬 Technical: H[E_w p] = E_w H[p] + I(y; w | x, data): expected data ("aleatoric") entropy plus the mutual information
+    between the diagnosis and the weights ("epistemic"; BALD, Houlsby et al. 2011). Both depend on the model: "between" is
+    small wherever every network the prior and the past patients allow gives the same answer, right or wrong.
+
+    Hand-derived: chances 0.5 and 0.5: total 1, within 1, between 0. Chances 0 and 1: total 1, within 0, between 1. Chances ¼
+    and ¾: total 1, within 0.81127812, between 0.18872188, SD 0.25. Weights (3, 1) on 0 and 1: mean ¼, total 0.81127812.
+    """
+    from .probability import binary_entropy
+    p = np.asarray(p, float)
+    w = np.full(len(p), 1.0 / len(p)) if weights is None else np.asarray(weights, float) / np.sum(weights)
+    avg = lambda a: np.tensordot(w, a, 1)
+    mean = avg(p)
+    total, within = np.asarray(binary_entropy(np.clip(mean, 0, 1), base)), avg(np.asarray(binary_entropy(p, base)))
+    return {"mean": mean, "total": total, "within": within, "between": np.maximum(total - within, 0.0),
+            "sd": np.sqrt(np.maximum(avg((p - mean) ** 2), 0.0))}

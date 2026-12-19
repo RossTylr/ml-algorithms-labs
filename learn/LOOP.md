@@ -398,3 +398,10 @@
 - Sat 19 Dec 06:11 — 23.01.01 attempt 2 done by builder addb7f63a47415595 (cells 3, 4, 9, 10, 13 and one sentence in 16; quiz Q1 and Q3; W2, 2,285 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.01.01/check.log.
 - Sat 19 Dec 06:15 — 23.01.01 validate --execute: PASS (W2 warning), 814 method tests pass, md5 unchanged. Skeptic round 2 launched.
 - Sat 19 Dec 06:21 — 23.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 06:21 — 23.02.01 started: builder launched, teachback=false; gal2016 already has a brief.
+- Sat 19 Dec 07:37 — 23.02.01 attempt 1 done by builder aaea59c9d4095122f (its gates pass; W2, 1,720 words; about 4 min to re-run; clinic sizes, 16 block averages, seven odd patches and a referee who is always right are ASSUMED, not in ASSUMPTIONS.md). Next: skeptic round 1. validate --execute running detached: scratch/23.02.01/check.log.
+- Sat 19 Dec 07:41 — 23.02.01 validate --execute: PASS (W2 warning), 821 method tests pass, md5 unchanged. Skeptic round 1 launched.
+- Sat 19 Dec 07:57 — 23.02.01 skeptic round 1 (a68ced8f1a2ee6273): REVISE, F1–F3, saved in scratch/23.02.01/round1.txt; pre-revision copy made. F-lines sent to builder aaea59c9d4095122f (attempt 2). Next: validate --execute (about 4 min), fresh skeptic round 2.
+- Sat 19 Dec 07:59 — 23.02.01 attempt 2 done by builder aaea59c9d4095122f (text only, cells 10 and 13; one word in quiz answer 4; W2, 1,941 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.02.01/check.log.
+- Sat 19 Dec 08:03 — 23.02.01 validate --execute: PASS (W2 warning), 821 method tests pass, md5 unchanged. Skeptic round 2 launched.
+- Sat 19 Dec 08:07 — 23.02.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

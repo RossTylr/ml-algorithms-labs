@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 108 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 109 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1140,6 +1140,20 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `23_bayesian/01_inference/01_bayesian_inference_conjugacy_mcmc_hmc_variational_inference.ipynb`</sub>
+
+### Bayesian Neural Networks
+
+Train one reader on 100 patches and you get one opinion. Now picture a panel of 200 readers who all learnt from the same 100 patches, and all read those well, but came away with different rules. Show the panel a new patch. If they all say "lesion", the past patches settled the question. If half say yes and half say no, the past patches did not settle it, and a person should look.
+
+That panel is a Bayesian neural network. Each reader is one complete network. A network's *weights* are the multipliers that training sets; ordinary training keeps one set of them. The Bayesian version starts from a *prior*, which says which weights were plausible before any patch was seen. It then keeps many sets, favouring those the prior finds plausible and that explain the past patches well. That collection is called the *posterior*. Its answer is the panel's average chance of a lesion. Its doubt is how close that average is to a half, and how far the readers differ.
+
+*Dropout* is a cheap imitation: train one network, then ask it many times with a random set of its units switched off each time.
+
+The catch is in the word "same". All the readers learnt from the same 100 patches. If those patches taught them all one bad habit, the panel will be unanimous, sure, and wrong.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `23_bayesian/02_models/01_bayesian_neural_networks.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

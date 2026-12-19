@@ -12,7 +12,8 @@ __all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points",
            "normalised_mutual_information", "ndcg", "ranked_average_precision", "mean_average_precision",
            "stratified_kfold_indices", "group_kfold_indices", "temporal_kfold_indices", "cv_select", "nested_cv",
            "paired_cv_t", "five_by_two_t", "calibration_measures", "platt_fit", "platt_predict", "group_audit",
-           "fairness_gaps", "group_cutoffs", "equalised_odds_fit", "equalised_odds_flag"]
+           "fairness_gaps", "group_cutoffs", "equalised_odds_fit", "equalised_odds_flag",
+           "referral"]
 
 
 def confusion(y_true, y_pred) -> tuple[int, int, int, int]:
@@ -1035,3 +1036,30 @@ def equalised_odds_flag(model: dict, risk, groups) -> np.ndarray:
         by_risk = (1 - u["mix"]) * (r[k] >= u["high"]) + u["mix"] * (r[k] >= u["low"])
         q[k] = u["use_risk"] * by_risk + (1 - u["use_risk"]) * model["fpr"]
     return q
+
+
+# ── sending the doubtful to a person (23.02.01) ─────────────────────────────────────────────────────────────────────
+def referral(wrong, doubt, shares) -> dict:
+    """Send the most doubtful patients to a person: how many of the model's mistakes go with them, and how many stay?
+
+    🗣️ Plain: line the patients up from most to least doubtful and hand the first 5%, say, to a clinician. A useful measure of
+    doubt puts the model's mistakes at the front of the line. What matters to patients is what stays behind: answers that
+    are wrong, and that nobody will look at again.
+    💻 Developer: wrong (…, n) of 0/1 and doubt (…, n), one row per model; for each share q the round(q·n) highest doubts go
+    (ties in row order). Returns {"left" (shares, …): mistakes kept, as a share of all n patients, "caught" (shares, …):
+    share of that row's mistakes referred, NaN where it made none}. O(n log n) per row.
+    🔬 Technical: "left" at share q, over 1 − q, is the selective risk at coverage 1 − q (El-Yaniv and Wiener 2010). Compare models
+    on "left": "caught" is relative to each model's own number of mistakes. It depends on doubt only through its order, so
+    any increasing transformation of the doubt gives the same curve. The person is taken to be right.
+
+    Hand-derived: five patients, wrong = [1, 0, 0, 1, 0], doubt = [0.9, 0.8, 0.1, 0.2, 0.3]: referring 0.2 takes the first, so
+    one of two mistakes is caught and 0.2 of patients are left wrong; referring 0.6 still leaves it; 0.8 catches both.
+    """
+    w, d = np.asarray(wrong, float), np.asarray(doubt, float)
+    n = w.shape[-1]
+    gone = np.cumsum(np.take_along_axis(w, np.argsort(-d, axis=-1, kind="stable"), -1), -1)
+    gone = np.concatenate([np.zeros(gone.shape[:-1] + (1,)), gone], -1)
+    k = [int(round(float(q) * n)) for q in np.atleast_1d(shares)]
+    took, total = np.moveaxis(gone[..., k], -1, 0), gone[..., -1]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return {"left": (total - took) / n, "caught": np.where(total > 0, took / total, np.nan)}

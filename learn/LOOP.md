@@ -412,3 +412,10 @@
 - Sat 19 Dec 08:51 — 23.02.02 attempt 2 done by builder a250c9f07d9503a56 (cells 6, 7, 9, 10 and 13; quiz Q3; W2, 2,442 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.02.02/check.log.
 - Sat 19 Dec 08:52 — 23.02.02 validate --execute: PASS (W2 warning), 827 method tests pass, md5 unchanged. Skeptic round 2 launched.
 - Sat 19 Dec 08:57 — 23.02.02 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 08:57 — 23.02.03 started: builder launched, teachback=true; told that 26.01.01 compares the search methods later, and to reuse the GP code.
+- Sat 19 Dec 09:38 — 23.02.03 attempt 1 done by builder afccd63b1c626e83e (its gates pass; W2, 2,270 words; about 4 min to re-run; new shared/methods/search.py; hospitals, tries, ranges, the phoned share and the larger scatters are ASSUMED, not in ASSUMPTIONS.md). Next: skeptic round 1. validate --execute running detached: scratch/23.02.03/check.log.
+- Sat 19 Dec 09:42 — 23.02.03 validate --execute: PASS (W2 warning), 833 method tests pass, md5 unchanged. 6 figures, over the five in AGENTS.md: cut one at the next revision. Mac on battery from about 09:42 (100%); pause at 6%. Skeptic round 1 launched.
+- Sat 19 Dec 09:46 — 23.02.03 skeptic round 1 (ab155a6c3f8d927ae): REVISE, F1–F3, saved in scratch/23.02.03/round1.txt; pre-revision copy made. F-lines and the request to go from 6 figures to 5 sent to builder afccd63b1c626e83e (attempt 2). Next: validate --execute (about 4 min), fresh skeptic round 2.
+- Sat 19 Dec 09:53 — 23.02.03 attempt 2 done by builder afccd63b1c626e83e (cells 2–7, 10 and 13; five figures; quiz Q3; W2, 2,737 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.02.03/check.log.
+- Sat 19 Dec 09:58 — 23.02.03 validate --execute: PASS (W2 warning), 833 method tests pass, md5 unchanged; five figures. Skeptic round 2 launched.
+- Sat 19 Dec 10:02 — 23.02.03 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

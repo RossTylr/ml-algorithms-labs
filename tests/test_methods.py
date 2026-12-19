@@ -20,6 +20,7 @@ from shared.methods import numerics as nu  # noqa: E402
 from shared.methods import optimisation as op  # noqa: E402
 from shared.methods import probability as pr  # noqa: E402
 from shared.methods import regression as rg  # noqa: E402
+from shared.methods import search as se  # noqa: E402
 from shared.methods import statistics as st  # noqa: E402
 
 approx = pytest.approx
@@ -7168,3 +7169,57 @@ def test_evaluation_onset_alarms():
     assert r["false"] == approx(0.4) and r["ever"] == 1 and ev.onset_alarms(s, o, 5)["delay"][0] == np.inf
     late = ev.onset_alarms(s, o, 2, first=2)                              # the ring at index 1 is ignored
     assert late["false"] == approx(1 / 3) and late["delay"] == approx([3])
+
+
+# ── search (23.02.03) ───────────────────────────────────────────────────────────────────────────────────────────────
+def test_search_expected_improvement():
+    assert se.expected_improvement([0, 1, 3, 0], [1, 2, 0, 0], 0) == approx([0.39894228, 1.39559312, 3, 0])
+    assert se.expected_improvement(3, 0, 1) == approx(2)
+    z = np.random.default_rng(0).standard_normal(400_000)                 # the average gain, by drawing
+    assert se.expected_improvement(0.4, 0.7, 1.0) == approx(np.maximum(0.4 + 0.7 * z - 1.0, 0).mean(), abs=2e-3)
+
+
+def test_search_surrogate_condition():
+    one = se.surrogate_condition([0.0], [2.0], 1, 1, 1, 0)
+    assert one["alpha"] == approx([1]) and one["lml"] == approx(-2.26551212)
+    two = se.surrogate_condition([[0, 0], [1, 2]], [0, 0], 2, (1, 2), 1)
+    assert (two["L"] @ two["L"].T)[0, 1] == approx(1.47151776) and (two["L"] @ two["L"].T)[0, 0] == approx(5)
+    x, y = [0.0, 1.5, 4.0], [1.0, 3.0, 2.0]
+    assert se.surrogate_condition(x, y, 1.3, 2, 0.4, 1)["lml"] == approx(rg.gp_condition(x, y, "rbf", {"sd": 1.3, "ell": 2}, 0.4, 1)["lml"])
+
+
+def test_search_surrogate_fit():
+    four = se.surrogate_fit([0, 100, 200, 300], [1, -1, 1, -1], ell=(0.5, 1))
+    assert four["lml"] == approx(-5.67575413) and four["sd"] ** 2 + four["noise_sd"] ** 2 == approx(1, rel=1e-3)
+    r = np.random.default_rng(0)                                          # one setting: the same peak as regression.gp_fit
+    x = np.sort(r.uniform(0, 1, 25))
+    y = np.sin(6 * x) + r.normal(0, 0.1, 25)
+    s = float(np.std(y))
+    old = rg.gp_fit(x, y, "rbf", bounds={"sd": (0.1 * s, 10 * s), "ell": (0.05, 2), "noise_sd": (1e-3 * s, s)})
+    assert se.surrogate_fit(x, y, n_starts=8)["lml"] == approx(old["lml"], abs=1e-4)
+    X = r.uniform(0, 1, (80, 2))                                          # the second setting does nothing: a long length scale
+    f = se.surrogate_fit(X, np.sin(6 * X[:, 0]) + r.normal(0, 0.05, 80))
+    assert f["ell"][1] > 3 * f["ell"][0] and f["noise_sd"] == approx(0.05, rel=0.3)
+
+
+def test_search_surrogate_predict():
+    p = se.surrogate_predict(se.surrogate_condition([0.0], [2.0], 1, 1, 1, 0), [1.0])
+    assert (p["mean"][0], p["sd_f"][0], p["sd_y"][0]) == approx((0.60653066, 0.90336055, 1.34761281))
+    x, y, new = [0.0, 1.5, 4.0], [1.0, 3.0, 2.0], [0.7, 9.0]
+    a = se.surrogate_predict(se.surrogate_condition(x, y, 1.3, 2, 0.4, 1), new)
+    b = rg.gp_predict(rg.gp_condition(x, y, "rbf", {"sd": 1.3, "ell": 2}, 0.4, 1), new)
+    assert all(a[k] == approx(b[k]) for k in ("mean", "sd_f", "sd_y"))
+
+
+def test_search_bayes_search():
+    S = {"sd": 1, "ell": 0.5, "noise_sd": 0.1}
+    for rule in ("ei", "mean", "sd"):
+        assert se.bayes_search([0, 5, 0].__getitem__, [0, 0.5, 1], [0, 2], 3, rule, settings=S)["tried"].tolist() == [0, 2, 1]
+    near = {r: se.bayes_search([1, 1, 1].__getitem__, [0, 0.1, 1], [0], 2, r, settings={**S, "mean": 0})["tried"][1] for r in ("sd", "mean")}
+    assert near == {"sd": 2, "mean": 1}
+    x = np.linspace(0, 1, 101)                                            # a smooth hill: 10 tries land on its top
+    hill = -(x - 0.62) ** 2
+    r = se.bayes_search(hill.__getitem__, x, [5, 50, 95], 10)
+    assert len(set(r["tried"])) == 10 and abs(x[r["tried"][r["scores"].argmax()]] - 0.62) <= 0.011
+    again = se.bayes_search(lambda i: 0.0, [0, 1], [0], 5, "sd", repeat=True, settings=S)
+    assert len(again["tried"]) == 5 and set(again["tried"]) == {0, 1}     # options may be tried twice

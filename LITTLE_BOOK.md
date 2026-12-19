@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 110 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 111 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1162,6 +1162,14 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Two priors, band meant to hold 0.95, at 1 h and 24 h ahead: held {say(*
 
 <sub>P4 · predict · `23_bayesian/02_models/02_gaussian_processes_deep_dive.ipynb`</sub>
+
+### Bayesian Optimisation
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `23_bayesian/02_models/03_bayesian_optimisation.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

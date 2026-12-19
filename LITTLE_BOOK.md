@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 111 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 112 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1170,6 +1170,18 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `23_bayesian/02_models/03_bayesian_optimisation.ipynb`</sub>
+
+### PyMC, Stan & NumPyro
+
+A section commander writes a route card: the length of each leg, the pace he expects, and how far out that guess might be. Read forwards, the card says when the section should arrive. When the section comes in late, he reads it backwards: which paces would have brought them in at that time?
+
+*Probabilistic programming* does this for a trial. We write a short program for how a patient's symptom score comes out, with one line for each thing it may go with: the treatment, how ill they were at the start, their age, their sex, their hospital. Each line starts with a belief, written before any score is seen, about how big a difference to expect between patients who differ in that one thing: the *prior*. The computer then reads the program backwards from the real scores and returns, for every line, which sizes of difference are still believable and how much: the *posterior*. Only the treatment was handed out at random, so only its line can be read as what something *does*. The other lines say how patients differ, not what would happen if we changed them.
+
+Two things follow. The answer belongs to the line as written: "what being prescribed the tablets does" and "what taking every tablet does" are different questions, and one extra line can swap the first for the second. And the computer checks its sums, not our card. If the card leaves out a river, the sums still come out neatly. Someone has to hold the answer up against the ground.
+
+> 📈 *One line added, another question answered: with the share taken in the model, 95% ranges held the effect of every dose in 0.946 of trials, not 0.660*
+
+<sub>P3 · explain · `23_bayesian/03_programming/01_pymc_stan_numpyro.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

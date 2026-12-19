@@ -419,3 +419,10 @@
 - Sat 19 Dec 09:53 — 23.02.03 attempt 2 done by builder afccd63b1c626e83e (cells 2–7, 10 and 13; five figures; quiz Q3; W2, 2,737 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.02.03/check.log.
 - Sat 19 Dec 09:58 — 23.02.03 validate --execute: PASS (W2 warning), 833 method tests pass, md5 unchanged; five figures. Skeptic round 2 launched.
 - Sat 19 Dec 10:02 — 23.02.03 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 10:03 — 23.03.01 started: builder launched, teachback=false; told that there is no CmdStan, so no Stan model can be run. Mac on battery (96%); pause at 6%.
+- Sat 19 Dec 11:10 — 23.03.01 attempt 1 done by builder a2d3c8f2fe251f21a (its gates pass; W2, 2,175 words; about 7 min to re-run; every prior and the failure cell's link strengths are ASSUMED, not in ASSUMPTIONS.md; Stan stated as not run). Next: skeptic round 1. validate --execute running detached: scratch/23.03.01/check.log.
+- Sat 19 Dec 11:15 — 23.03.01 validate --execute: PASS (W2 warning), 833 method tests pass, md5 unchanged. Battery 54%. Skeptic round 1 launched.
+- Sat 19 Dec 11:18 — 23.03.01 skeptic round 1 (a1b58c864344d4b3e): REVISE, F1–F3, saved in scratch/23.03.01/round1.txt; pre-revision copy made. F-lines sent to builder a2d3c8f2fe251f21a (attempt 2). Next: validate --execute (about 5 min), fresh skeptic round 2.
+- Sat 19 Dec 11:31 — 23.03.01 attempt 2 done by builder a2d3c8f2fe251f21a (cells 2 and 9–13; quiz Q1, Q4, Q5; W2, 2,629 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.03.01/check.log.
+- Sat 19 Dec 11:36 — 23.03.01 validate --execute: PASS (W2 warning), 833 method tests pass, md5 unchanged. Battery 45%. Skeptic round 2 launched.
+- Sat 19 Dec 11:39 — 23.03.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

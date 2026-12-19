@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 104 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 105 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1152,3 +1152,11 @@ Patients brought in by ambulance do worse than patients who walk in. Nobody blam
 > 📈 *This record, severity missing: weights {one[*
 
 <sub>P3 · explain · `28_specialised/02_causal/01_propensity_scores_instrumental_variables.ipynb`</sub>
+
+### Diff-in-Diff, DoWhy & Double ML
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Three worlds, one answer of about -0.6 days;\nthe pathway worked in only one*
+
+<sub>P3 · explain · `28_specialised/02_causal/02_diff_in_diff_dowhy_double_ml.ipynb`</sub>

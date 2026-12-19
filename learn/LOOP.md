@@ -370,3 +370,10 @@
 - Sat 19 Dec 01:44 — 28.02.01 attempt 2 done by builder ada8e7a92b5892b14 (its gates pass; W2, 1,785 words; new instrument_check in causal.py). Next: fresh skeptic round 2. validate --execute running detached: scratch/28.02.01/check.log.
 - Sat 19 Dec 01:48 — 28.02.01 validate --execute: PASS (W2 warning), 773 method tests pass, md5 unchanged. Skeptic round 2 launched.
 - Sat 19 Dec 01:51 — 28.02.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 01:51 — 28.02.02 started: builder launched, teachback=true; told that dowhy and econml have no build here, so the refutation checks are written by hand.
+- Sat 19 Dec 02:55 — 28.02.02 attempt 1 done by builder af5acf29d2c8297b1 (its gates pass; W2, 1,840 words; about 9 min to re-run; invents 20 hospitals and a discharge pathway, labelled ASSUMED, not in ASSUMPTIONS.md). Next: skeptic round 1. validate --execute running detached: scratch/28.02.02/check.log.
+- Sat 19 Dec 03:04 — 28.02.02 validate --execute: PASS (W2 warning), 781 method tests pass, md5 unchanged. Skeptic round 1 launched.
+- Sat 19 Dec 03:06 — 28.02.02 skeptic round 1 (ab1d01179f739a606): REVISE, F1–F2, saved in scratch/28.02.02/round1.txt; pre-revision copy made. F-lines sent to builder af5acf29d2c8297b1 (attempt 2). Next: validate --execute (about 10 min), fresh skeptic round 2.
+- Sat 19 Dec 03:08 — 28.02.02 attempt 2 done by builder af5acf29d2c8297b1 (text only, cells 2 and 16; the quiz answer 5 and two causal.py docstrings repeated the same errors and were corrected too). Next: fresh skeptic round 2. validate --execute running detached: scratch/28.02.02/check.log.
+- Sat 19 Dec 03:16 — 28.02.02 validate --execute: PASS (W2 warning), 781 method tests pass, md5 unchanged. Skeptic round 2 launched.
+- Sat 19 Dec 03:19 — 28.02.02 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

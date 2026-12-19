@@ -6531,3 +6531,127 @@ def test_causal_instrument_check():
     fired = lambda direct: np.mean([cs.instrument_check(y + direct * (1 - z), t, z, [-2, 0, 2])["flag"]                         # noqa: E731
                                     for _, z, t, y in (_confounded(2000, s) for s in range(200))])
     assert fired(0.0) <= 0.05 and fired(1.5) > 0.9                                              # a fair instrument, then one that moves the outcome itself
+
+
+# ── causal: a policy change across units, graphs, refutation, double ML (28.02.02) ─────────────────────────────────────
+def _policy(seed, true=-1.0, slope=0.0, units=12, per=60):
+    """Units with their own levels and a shared trend; half adopt at time 6 of 12; stays fall by `true` there afterwards."""
+    rng = np.random.default_rng(seed)
+    unit, time = np.repeat(np.arange(units), per), np.tile(np.arange(12), units * per // 12)
+    adopt, post = (unit < units // 2) * 1, (time >= 6) * 1
+    x = rng.normal(size=len(unit))
+    y = (rng.normal(size=units) + 2 * (np.arange(units) < units // 2))[unit] + 0.1 * time + slope * adopt * time
+    return y + 1.5 * x + true * adopt * post + rng.normal(size=len(unit)), unit, adopt, post, time, x
+
+
+def test_causal_diff_in_diff():
+    unit, post = np.repeat([0, 1, 2, 3], 2), np.tile([0, 1], 4)
+    r = cs.diff_in_diff([10, 9, 8, 6, 6, 8, 7, 8], unit, (unit < 2) * 1, post)
+    assert r["changes"].tolist() == [-1, -2, 2, 1] and (r["effect"], r["se"], r["df"]) == approx((-3, math.sqrt(0.5), 2))
+    from statsmodels.api import OLS
+    y, unit, adopt, post, _, x = _policy(0)
+    W = np.c_[np.eye(12)[unit], np.eye(12)[unit] * post[:, None], x]                             # one mean per unit before and one change per unit, plus x
+    fit, ours = OLS(y, W).fit(), cs.diff_in_diff(y, unit, adopt, post, x)
+    assert ours["changes"] == approx(fit.params[12:24])
+    flat = OLS(ours["changes"], np.c_[np.ones(12), np.arange(12) < 6]).fit()
+    assert (ours["effect"], ours["se"], ours["lo"]) == approx((flat.params[1], flat.bse[1], flat.conf_int()[1][0]))
+    assert cs.diff_in_diff(y, unit, adopt, post, x)["se"] < cs.diff_in_diff(y, unit, adopt, post)["se"]
+    hit = np.mean([(f := cs.diff_in_diff(*_policy(s)[:4]))["lo"] <= -1 <= f["hi"] for s in range(400)])
+    assert 0.92 < hit < 0.98
+    with pytest.raises(ValueError):
+        cs.diff_in_diff(y, unit, (np.arange(len(y)) % 2), post)                                  # units part treated
+
+
+def test_causal_event_study():
+    y, unit, period = [5, 5, 4, 7, 7, 6, 4, 5, 5, 5, 6, 6], np.repeat([0, 1, 2, 3], 3), np.tile([0, 1, 2], 4)
+    r = cs.event_study(y, unit, (unit < 2) * 1, period, base=1)
+    assert r["effect"] == approx([1, 0, -1]) and r["period"].tolist() == [0, 1, 2]
+    y, unit, adopt, _, time, _ = _policy(1)
+    r, two = cs.event_study(y, unit, adopt, time, base=5), np.isin(time, (5, 9))
+    assert r["effect"][9] == approx(cs.diff_in_diff(y[two], unit[two], adopt[two], (time[two] == 9) * 1)["effect"])
+
+
+def test_causal_trend_gap():
+    y, unit, time = [6, 5, 4, 9, 8, 7, 4, 4, 4, 5, 6, 7], np.repeat([0, 1, 2, 3], 3), np.tile([0, 1, 2], 4)
+    r = cs.trend_gap(y, unit, (unit < 2) * 1, time)
+    assert r["slopes"] == approx([-1, -1, 0, 1]) and (r["effect"], r["se"]) == approx((-1.5, 0.5))
+    from statsmodels.api import OLS
+    y, unit, adopt, post, time, x = _policy(2)
+    b = post == 0
+    D = np.eye(12)[unit[b]]
+    assert cs.trend_gap(y[b], unit[b], adopt[b], time[b], x[b])["slopes"] == approx(OLS(y[b], np.c_[D, D * time[b][:, None], x[b]]).fit().params[12:24])
+    off = np.mean([cs.diff_in_diff(*_policy(s, 0.0, -0.2)[:4])["effect"] for s in range(200)])   # an unchanged drift of −0.2 a step over 6 steps
+    assert off == approx(-1.2, abs=0.05)
+
+
+def test_causal_d_separated():
+    fork, meet = [("illness", "treatment"), ("illness", "stay")], [("treatment", "bed"), ("stay", "bed"), ("bed", "bill")]
+    assert not cs.d_separated(fork, "treatment", "stay") and cs.d_separated(fork, "treatment", "stay", ["illness"])
+    assert cs.d_separated(meet, "treatment", "stay")
+    assert not cs.d_separated(meet, "treatment", "stay", ["bed"]) and not cs.d_separated(meet, "treatment", "stay", ["bill"])
+    import networkx as nx
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        edges = [(i, j) for i in range(6) for j in range(i + 1, 6) if rng.uniform() < 0.35]
+        g = nx.DiGraph(edges)
+        g.add_nodes_from(range(6))
+        given = {k for k in range(1, 5) if rng.uniform() < 0.4}
+        assert cs.d_separated(edges, 0, 5, given) == nx.is_d_separator(g, {0}, {5}, given)
+
+
+def test_causal_backdoor_sets():
+    edges = [("illness", "treatment"), ("illness", "stay"), ("treatment", "stay")]
+    assert cs.backdoor_sets(edges, "treatment", "stay", ["illness"]) == [("illness",)] and cs.backdoor_sets(edges, "treatment", "stay", []) == []
+    edges += [("treatment", "complication"), ("complication", "stay"), ("ward", "treatment")]
+    assert cs.backdoor_sets(edges, "treatment", "stay", ["illness", "complication", "ward"]) == [("illness",)]
+
+
+def test_causal_refute():
+    unit, post = np.repeat([0, 1, 2, 3], 2), np.tile([0, 1], 4)
+    data = dict(y=[10, 9, 8, 6, 6, 8, 7, 8], unit=unit, treated=(unit < 2) * 1, post=post)
+    r = cs.refute(cs.diff_in_diff, data, "placebo treatment", draws=600)
+    assert sorted(set(np.round(r["runs"], 6))) == [-3, -1, 0, 1, 3] and r["effect"] == -3 and abs(r["mean"]) < 0.3 and not r["flag"]
+    fake = iter([7.0, -1.0, 1.0, 2.0])
+    r = cs.refute(lambda **d: {"effect": next(fake)}, data, "random outcome", draws=3)
+    assert r["p"] == approx(2 / 3) and r["effect"] == 7 and r["expected"] == 0
+    y, unit, adopt, post, _, x = _policy(3)
+    data = dict(y=y, unit=unit, treated=adopt, post=post)
+    for how in ("random common cause", "data subset"):
+        r = cs.refute(cs.diff_in_diff, data, how)
+        assert r["expected"] == r["effect"] and r["lo"] < r["effect"] < r["hi"] and not r["flag"], how
+    broken = lambda y, **d: {"effect": float(np.mean(y))}                                        # noqa: E731
+    assert cs.refute(broken, data, "random outcome")["flag"]                                     # an "effect" that ignores the treatment is caught
+    with pytest.raises(ValueError):
+        cs.refute(cs.diff_in_diff, data, "placebo")
+
+
+def test_causal_cross_fit():
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+    from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
+    x, y, t = np.r_[1, 2, 3, 4, 2.5, 3.5], np.r_[2, 4, 6, 8, 0, 0], np.r_[0, 0, 0, 0, 1, 1]
+    copy = (KNeighborsRegressor(1), KNeighborsClassifier(1))
+    assert cs.cross_fit(x, y, t, *copy, folds=None)[0][:4] == approx([2, 4, 6, 8])
+    assert abs(cs.cross_fit(x, y, t, *copy, folds=6)[0][:4] - y[:4]) == approx([2, 2, 2, 2])
+    X, _, t, y = _confounded(500)
+    guess, score = cs.cross_fit(X, y, t, LinearRegression(), LogisticRegression(), seed=1)
+    fold = np.random.default_rng(1).permutation(np.arange(500) % 5) == 2
+    byhand = LinearRegression().fit(X[~fold & (t == 0)], y[~fold & (t == 0)]).predict(X[fold])
+    assert guess[fold] == approx(byhand) and 0.01 <= score.min() and score.max() <= 0.99
+
+
+def test_causal_effect_on_treated():
+    r = cs.effect_on_treated([4, 6, 8, 5], [1, 1, 0, 0], [7, 7, 7, 7], [0.5, 0.5, 0.5, 0.75])
+    assert (r["plug_in"], r["correction"], r["effect"]) == approx((-2, -1.25, -0.75))
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+    X, _, t, y = _confounded()
+    e = cs.propensity_scores(X, t)
+    nothing = cs.effect_on_treated(y, t, np.zeros(len(y)), e)                                    # no outcome model: propensity weighting
+    assert nothing["effect"] == approx(cs.weighted_effect(y, t, e, "treated")["effect"])
+    guess = X @ [1.0, 1.0]
+    assert cs.effect_on_treated(y, t, guess, np.full(len(y), 0.5))["effect"] == approx(-2, abs=0.1)   # right outcome model, useless scores
+    hit = 0
+    for s in range(300):
+        X, _, t, y = _confounded(600, s)
+        f = cs.effect_on_treated(y, t, *cs.cross_fit(X, y, t, LinearRegression(), LogisticRegression(C=1e6), seed=s))
+        hit += f["lo"] <= -2 <= f["hi"]
+    assert 0.91 < hit / 300 < 0.985

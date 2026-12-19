@@ -1,18 +1,26 @@
 """shared.methods.causal — did a treatment work when nobody randomised it? Propensity scores (weights, balance, effective
 numbers) for when what drove the choice was recorded, and instrumental variables for when it was not (module 28, Causal
-Inference, 28.02.01).
+Inference, 28.02.01). Difference-in-differences with its trend checks, causal graphs and what they say to adjust for,
+refutation by re-running, and double machine learning with cross-fitting (28.02.02).
 
 Conventions: `y` is the outcome, `t` is 1 if treated and 0 if not, `e` is a propensity score (the chance of treatment given
 the recorded facts), `z` is an instrument. Covariates X are (patients, features) with no intercept column; it is added here.
 Effects are treated minus untreated, in the units of y. Intervals are normal, from influence functions or sandwich variances,
-and treat rows as independent patients."""
+and treat rows as independent patients, except those of `diff_in_diff`, `event_study` and `trend_gap`, which count units
+(hospitals), not patients.
+
+The graph and refutation functions follow the four steps of the DoWhy library (model, identify, estimate, refute; Sharma and
+Kiciman 2020), written by hand from memory: DoWhy has no build for this Python, so the library itself was not run."""
 from __future__ import annotations
 
+from itertools import combinations
+
 import numpy as np
-from scipy.stats import norm
+from scipy.stats import norm, t as student
 
 __all__ = ["propensity_scores", "propensity_weights", "weighted_effect", "standardised_difference", "effective_n", "iv_estimate",
-           "instrument_check"]
+           "instrument_check", "diff_in_diff", "event_study", "trend_gap", "d_separated", "backdoor_sets", "refute", "cross_fit",
+           "effect_on_treated"]
 
 
 def _cols(X, n):
@@ -216,3 +224,305 @@ def instrument_check(y, t, z, cuts, signs=SIGNS, level: float = 0.95) -> dict:
     critical = float(norm.ppf(1 - (1 - level) / ratio.size))
     return {"gap": gap, "se": se, "stat": float(ratio[i, j]), "critical": critical, "flag": bool(ratio[i, j] > critical),
             "worst": (signs[i], float(cuts[j]))}
+
+
+# ── a policy change across units (28.02.02) ─────────────────────────────────────────────────────────────────────────────
+def _units(unit, treated):
+    """codes 0..U−1 per row, and one treated flag per unit; a unit is wholly treated or wholly not."""
+    names, code = np.unique(np.asarray(unit), return_inverse=True)
+    treated = _flag(treated, "treated")
+    flag = np.zeros(len(names))
+    flag[code] = treated
+    if (flag[code] != treated).any():
+        raise ValueError("each unit must be wholly treated or wholly untreated")
+    if min(flag.sum(), len(flag) - flag.sum()) < 1 or len(flag) < 3:
+        raise ValueError("needs treated and untreated units, three or more in all")
+    return names, code, flag
+
+
+def _without(y, X, cell):
+    """y with the part explained by X taken off, the slopes learned inside the cells only."""
+    if X is None:
+        return y
+    X = np.asarray(X, float)
+    X = X[:, None] if X.ndim == 1 else X
+    size = np.maximum(np.bincount(cell), 1)
+    inside = lambda v: v - (np.bincount(cell, v) / size)[cell]                                   # noqa: E731
+    D = np.column_stack([inside(x) for x in X.T])
+    return y - (X - X.mean(0)) @ np.linalg.lstsq(D, inside(y), rcond=None)[0]
+
+
+def _two_groups(value, flag, level) -> dict:
+    """Mean of the flagged units' values minus the rest's, with the pooled two-sample t interval."""
+    a, b = value[flag == 1], value[flag == 0]
+    est, df = float(a.mean() - b.mean()), len(value) - 2
+    se = float(np.sqrt((((a - a.mean()) ** 2).sum() + ((b - b.mean()) ** 2).sum()) / df * (1 / len(a) + 1 / len(b))))
+    half = float(student.ppf(0.5 + level / 2, df)) * se
+    return {"effect": est, "se": se, "lo": est - half, "hi": est + half, "df": df}
+
+
+def diff_in_diff(y, unit, treated, post, X=None, level: float = 0.95) -> dict:
+    """What a policy did, from units that took it up and units that did not, before and after: the difference in differences.
+
+    🗣️ Plain: the hospitals that changed were different to start with, and everything drifts with time. So take each hospital's
+    own change, after minus before, which removes what is fixed about it. Then take the changes of the hospitals that did not
+    adopt away from the changes of those that did, which removes the drift they share. What is left is the policy's, if the two
+    groups would otherwise have changed alike.
+    💻 Developer: mean of y in each (unit, post) cell, changes = after − before, one per unit; effect = mean change of treated
+    units − mean change of the rest, with a two-sample t interval on U − 2 degrees of freedom. With X, its pooled
+    within-cell straight-line part is taken off y first. Returns {'effect', 'se', 'lo', 'hi', 'df', 'units', 'treated',
+    'changes'}. O(n·d²) time, O(n·d) memory.
+    🔬 Technical: estimates E[Y(1) − Y(0) | treated unit, after], units weighted equally, under no anticipation and parallel
+    trends: E[Y(0)_after − Y(0)_before] equal in both groups, an assumption about the scale y is measured on. Equal to the
+    two-way fixed-effects coefficient for one adoption date. Reducing each unit to one change makes the interval valid under
+    any correlation within a unit (Bertrand, Duflo and Mullainathan 2004; Donald and Lang 2007); it needs independent
+    units, changes of equal variance, and near-normal changes when units are few.
+
+    Hand-derived: adopters 10 → 9 and 8 → 6, others 6 → 8 and 7 → 8: changes −1, −2, +2, +1; effect −1.5 − 1.5 = −3; pooled
+    variance 0.5, se √(0.5·(1/2 + 1/2)) = 0.7071.
+    """
+    y, post = np.asarray(y, float), _flag(post, "post").astype(int)
+    names, code, flag = _units(unit, treated)
+    cell = 2 * code + post
+    size = np.bincount(cell, minlength=2 * len(names))
+    if (size == 0).any():
+        raise ValueError("every unit needs patients before and after")
+    mean = (np.bincount(cell, _without(y, X, cell), 2 * len(names)) / size).reshape(-1, 2)
+    changes = mean[:, 1] - mean[:, 0]
+    return {**_two_groups(changes, flag, level), "units": names, "treated": flag, "changes": changes}
+
+
+def event_study(y, unit, treated, period, base, X=None, level: float = 0.95) -> dict:
+    """The gap between the two groups of units, period by period, measured from its size in one base period.
+
+    🗣️ Plain: if the two groups of hospitals were moving together before the change, the gap between them in each earlier quarter
+    should be the same as in the last one, apart from chance. Points that march away from zero before the change are a warning.
+    💻 Developer: for each period p ≠ base, diff_in_diff on the rows of p (post = 1) and base (post = 0). Returns {'period',
+    'effect', 'se', 'lo', 'hi'}, one entry per period in order, base entry 0. O(periods · n·d²) at worst.
+    🔬 Technical: the leads and lags β_p of the two-way fixed-effects event study with one adoption date. β_p for p < base are 0
+    if trends are parallel in every period; the pointwise intervals share the base period's noise, so they are correlated, and looking at many
+    of them is many looks.
+
+    Hand-derived: adopters 5, 5, 4 and 7, 7, 6 over periods 0, 1, 2, others 4, 5, 5 and 5, 6, 6; base 1: the gap (adopters minus
+    others) is 1.5, 0.5, −0.5, so the study reads +1, 0, −1.
+    """
+    y, unit, treated, period = np.asarray(y, float), np.asarray(unit), np.asarray(treated), np.asarray(period)
+    X = None if X is None else np.asarray(X, float)
+    out = {k: [] for k in ("period", "effect", "se", "lo", "hi")}
+    for p in np.unique(period):
+        keep = (period == p) | (period == base)
+        r = {"effect": 0.0, "se": 0.0, "lo": 0.0, "hi": 0.0} if p == base else diff_in_diff(
+            y[keep], unit[keep], treated[keep], (period[keep] == p) * 1, None if X is None else X[keep], level)
+        for k in out:
+            out[k].append(p if k == "period" else r[k])
+    return {k: np.array(v) for k, v in out.items()}
+
+
+def trend_gap(y, unit, treated, time, X=None, level: float = 0.95) -> dict:
+    """How much faster the treated units' outcome was already rising, per unit of time, in records from before the change.
+
+    🗣️ Plain: draw a straight line through each hospital's own stays before anything changed, and compare the slopes. If the
+    adopters' stays were already falling faster, part of any later "effect" was coming anyway. The interval says how big a
+    difference in slope the old records still allow, which matters more than whether it includes zero.
+    💻 Developer: pass rows from before the change only. Slope of y on time within each unit by least squares; then the two-sample t
+    of diff_in_diff on the slopes. Returns {'effect', 'se', 'lo', 'hi', 'df', 'units', 'treated', 'slopes'}. O(n·d²).
+    🔬 Technical: tests one departure from trends parallel in every period, a linear one. If it ran on unchanged, diff_in_diff would be off by the
+    gap times (mean time after − mean time before). Its power is limited by the number of units, and analysing only records
+    that pass it distorts what follows (Roth 2022).
+
+    Hand-derived: adopters 6, 5, 4 and 9, 8, 7 at times 0, 1, 2 (slopes −1, −1), others 4, 4, 4 and 5, 6, 7 (0, 1): gap −1 − 0.5 =
+    −1.5; pooled variance 0.25, se 0.5.
+    """
+    y, time = np.asarray(y, float), np.asarray(time, float)
+    names, code, flag = _units(unit, treated)
+    if X is not None:
+        X = np.asarray(X, float)
+        X = X[:, None] if X.ndim == 1 else X
+        own = np.eye(len(names))[code]                                                           # each unit's own level and slope
+        D = np.column_stack([own, time[:, None] * own, X - X.mean(0)])
+        y = y - (X - X.mean(0)) @ np.linalg.lstsq(D, y, rcond=None)[0][2 * len(names):]
+    size = np.bincount(code)
+    mid = lambda v: np.bincount(code, v) / size                                                  # noqa: E731
+    dt = time - mid(time)[code]
+    slopes = np.bincount(code, dt * y) / np.bincount(code, dt * dt)
+    return {**_two_groups(slopes, flag, level), "units": names, "treated": flag, "slopes": slopes}
+
+
+# ── causal graphs: what to adjust for (28.02.02) ────────────────────────────────────────────────────────────────────────
+def d_separated(edges, a, b, given=()) -> bool:
+    """Does a causal graph say that a and b carry no information about each other once `given` is known?
+
+    🗣️ Plain: follow the arrows like pipes. Two things are connected if one leads to the other or a third thing leads to both;
+    knowing the thing in the middle shuts that pipe. Where two arrows meet head on the pipe is shut already, and knowing
+    what they meet at opens it.
+    💻 Developer: edges is a list of (cause, effect). Keep only a, b, given and their ancestors; join every pair of nodes with a
+    common child; drop the arrowheads; delete `given`; a and b are separated if no path is left. O(nodes² + edges).
+    🔬 Technical: d-separation (Pearl) by the moralised ancestral graph (Lauritzen et al. 1990). Under the Markov condition
+    it implies conditional independence a ⊥ b | given in every distribution the graph allows.
+
+    Hand-derived: illness → treatment, illness → stay: connected, and separated given illness. treatment → bed ← stay:
+    separated, and connected given bed.
+    """
+    given, parents = set(given), {}
+    for cause, effect in edges:
+        parents.setdefault(effect, set()).add(cause)
+    keep, todo = set(), [a, b, *given]
+    while todo:
+        node = todo.pop()
+        if node not in keep:
+            keep.add(node)
+            todo += parents.get(node, ())
+    near = {k: set() for k in keep}
+    for child in keep:
+        family = [child, *parents.get(child, ())]
+        for u, v in combinations(family, 2):
+            near[u].add(v)
+            near[v].add(u)
+    seen, todo = set(), [a]
+    while todo:
+        node = todo.pop()
+        if node == b:
+            return False
+        if node not in seen and node not in given:
+            seen.add(node)
+            todo += near[node]
+    return True
+
+
+def backdoor_sets(edges, t, y, recorded) -> list[tuple]:
+    """Which recorded facts, held fixed, leave only the treatment's own effect between treatment and outcome?
+
+    🗣️ Plain: draw what causes what, then ask which facts you would have to compare like with like on. The answer comes from
+    the drawing, so it is only as good as the drawing. An empty list means no set of recorded facts will do.
+    💻 Developer: tries every subset of `recorded` that holds no effect of t, smallest first, and keeps those that separate t from y
+    once t's outgoing arrows are cut, skipping any that contains one already kept. Returns sorted tuples. O(2^recorded).
+    🔬 Technical: Pearl's backdoor criterion; minimal sets only. It identifies E[Y | do(T)] = Σ_x E[Y | T, x]P(x) only where
+    0 < P(T | x) < 1. A graph says nothing of overlap, nor of whether effects add or multiply.
+
+    Hand-derived: illness → treatment, illness → stay, treatment → stay: [('illness',)]; with illness unrecorded: [].
+    """
+    children = {}
+    for cause, effect in edges:
+        children.setdefault(cause, set()).add(effect)
+    below, todo = set(), [t]
+    while todo:
+        for c in children.get(todo.pop(), ()):
+            if c not in below:
+                below.add(c)
+                todo.append(c)
+    cut = [e for e in edges if e[0] != t]
+    usable, found = sorted(set(recorded) - below - {t, y}), []
+    for size in range(len(usable) + 1):
+        for s in combinations(usable, size):
+            if not any(set(f) <= set(s) for f in found) and d_separated(cut, t, y, s):
+                found.append(s)
+    return found
+
+
+REFUTERS = ("placebo treatment", "random outcome", "random common cause", "data subset")
+
+
+def refute(fit, data: dict, how: str, draws: int = 100, share: float = 0.8, seed: int = 0, level: float = 0.95) -> dict:
+    """Re-run an analysis many times with something spoilt, and see whether the answer does what a sound one should.
+
+    🗣️ Plain: shuffle who got the treatment, or swap the outcome for random numbers, and the effect should vanish. Add a made-up
+    fact, or drop a fifth of the patients, and it should hardly move. An analysis that fails is broken. One that passes has
+    shown that its sums work, not that its assumptions hold.
+    💻 Developer: fit(**data) returns {'effect': …}. data holds y and treated, and may hold unit, post and X. 'placebo treatment'
+    shuffles treated, whole units at a time if unit is given; 'random outcome' draws y from a normal with y's mean and sd; both
+    expect 0. 'random common cause' adds a column of normal noise to X; 'data subset' keeps `share` of the rows; both expect
+    the original effect. Returns {'effect', 'expected', 'mean', 'lo', 'hi' (middle `level` of the re-runs), 'p', 'flag', 'runs'}.
+    Costs `draws` fits.
+    🔬 Technical: p = 2·min(share of re-runs ≤ expected, share ≥ expected), capped at 1, and flag is p < 1 − level: the rule of
+    DoWhy's refuters as we recall it, not a run of that library. Every re-run keeps the identifying assumption of the
+    original, so none of the four has power against its failure.
+
+    Hand-derived: four units with changes −1, −2, +2, +1, the first two treated: the six ways to choose two give −3, 0, −1, +1,
+    0, +3, which average 0. With re-runs −1, 1, 2 and 0 expected, p = 2·min(1/3, 2/3) = 2/3.
+    """
+    if how not in REFUTERS:
+        raise ValueError(f"how is one of {REFUTERS}")
+    rng, y, n = np.random.default_rng(seed), np.asarray(data["y"], float), len(data["y"])
+    effect = float(fit(**data)["effect"])
+    runs = np.empty(draws)
+    for k in range(draws):
+        new = dict(data)
+        if how == "placebo treatment":
+            if data.get("unit") is None:
+                new["treated"] = rng.permutation(np.asarray(data["treated"]))
+            else:
+                _, code, flag = _units(data["unit"], data["treated"])
+                new["treated"] = rng.permutation(flag)[code]
+        elif how == "random outcome":
+            new["y"] = rng.normal(y.mean(), y.std(), n)
+        elif how == "random common cause":
+            noise = rng.normal(size=n)
+            new["X"] = noise[:, None] if data.get("X") is None else np.column_stack([data["X"], noise])
+        else:
+            keep = rng.permutation(n) < round(share * n)
+            new = {k2: v if v is None else np.asarray(v)[keep] for k2, v in data.items()}
+        runs[k] = fit(**new)["effect"]
+    expected = 0.0 if how in REFUTERS[:2] else effect
+    p = min(1.0, 2 * min(np.mean(runs <= expected), np.mean(runs >= expected)))
+    lo, hi = np.percentile(runs, [50 - 50 * level, 50 + 50 * level])
+    return {"effect": effect, "expected": expected, "mean": float(runs.mean()), "lo": float(lo), "hi": float(hi), "p": float(p),
+            "flag": bool(p < 1 - level), "runs": runs}
+
+
+# ── double machine learning (28.02.02) ──────────────────────────────────────────────────────────────────────────────────
+def cross_fit(X, y, t, outcome_model, choice_model, folds: int | None = 5, seed: int = 0, clip: float = 0.01):
+    """Two guesses for each patient, from models that never saw them: the untreated outcome, and the chance of treatment.
+
+    🗣️ Plain: nobody marks their own homework. Split the patients into five groups. For each group, train on the other four and
+    guess for this one. A model that guesses for a patient it was trained on half remembers the answer, so it looks better
+    than it is.
+    💻 Developer: models follow scikit-learn (fit, predict, predict_proba) and are cloned for each fold. outcome_model learns y from
+    X on untreated patients, choice_model learns t from X on everybody. folds=None trains and guesses on the same patients, to
+    show what goes wrong. Scores are kept inside [clip, 1 − clip]. Returns (guess, score). Costs 2 · folds fits.
+    🔬 Technical: cross-fitting (Chernozhukov et al. 2018). Guess i depends on the other folds only, so given them the score
+    function's terms are independent and the empirical-process remainder vanishes without limiting the model's complexity.
+    It does not shrink the models' own bias.
+
+    Hand-derived: one fact, stays 2, 4, 6, 8 untreated at x = 1, 2, 3, 4, a model that copies the nearest patient: trained on itself
+    it guesses 2, 4, 6, 8, missing by 0; each patient left out, the nearest is 2 days away, so every miss is 2.
+    """
+    from sklearn.base import clone
+    X, y, t = np.asarray(X, float), np.asarray(y, float), _flag(t).astype(int)
+    X = X[:, None] if X.ndim == 1 else X
+    n, guess, score = len(y), np.empty(len(y)), np.empty(len(y))
+    fold = np.zeros(n, int) if folds is None else np.random.default_rng(seed).permutation(np.arange(n) % folds)
+    for k in np.unique(fold):
+        here = fold == k
+        learn = here if folds is None else ~here
+        if np.unique(t[learn]).size < 2:
+            raise ValueError("a training group holds only treated or only untreated patients")
+        guess[here] = clone(outcome_model).fit(X[learn & (t == 0)], y[learn & (t == 0)]).predict(X[here])
+        score[here] = clone(choice_model).fit(X[learn], t[learn]).predict_proba(X[here])[:, 1]
+    return guess, np.clip(score, clip, 1 - clip)
+
+
+def effect_on_treated(y, t, guess, score, level: float = 0.95) -> dict:
+    """What the treatment did for the patients who got it: their outcome minus the guess, corrected for how far off guesses run.
+
+    🗣️ Plain: guess how each treated patient would have done without the treatment, and take the guess from what happened. The
+    guesses may lean one way, so check them on untreated patients, whose real outcomes are known, counting most those who
+    look like treated ones. Whatever they miss by there is taken off.
+    💻 Developer: miss = y − guess; effect = mean miss of the treated − weighted mean miss of the untreated, weights
+    score/(1 − score). 'plug_in' is the first mean alone. Returns {'effect', 'se', 'lo', 'hi', 'plug_in', 'correction'}. Pass a
+    subgroup's rows for the effect in that subgroup. O(n).
+    🔬 Technical: the doubly robust (augmented inverse-probability weighted) estimator of the effect on the treated, E[Y(1) − Y(0) |
+    T = 1], weights normalised. Needs Y(0) ⊥ T | X and score < 1. Its score is Neyman orthogonal: the bias is of the order of the
+    product of the two models' errors, so each may converge as slowly as n^(−1/4) if guesses are cross-fitted (Chernozhukov
+    et al. 2018). Variance from the influence function.
+
+    Hand-derived: treated 4 and 6, guesses 7 and 7: misses −3, −1, mean −2. Untreated 8 and 5, guesses 7 and 7, scores 0.5 and
+    0.75: misses +1, −2, weights 1 and 3, mean −5/4. Effect −2 + 1.25 = −0.75.
+    """
+    y, t, score = np.asarray(y, float), _flag(t), np.asarray(score, float)
+    miss, n = y - np.asarray(guess, float), len(y)
+    w = (1 - t) * score / (1 - score)
+    plug, off = float(t @ miss / t.sum()), float(w @ miss / w.sum())
+    phi = n * (t * (miss - plug) / t.sum() - w * (miss - off) / w.sum())
+    se, est = float(np.sqrt(phi @ phi) / n), plug - off
+    half = float(norm.ppf(0.5 + level / 2)) * se
+    return {"effect": est, "se": se, "lo": est - half, "hi": est + half, "plug_in": plug, "correction": off}

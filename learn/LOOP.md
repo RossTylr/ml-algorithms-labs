@@ -363,3 +363,10 @@
 - Sat 19 Dec 00:55 — 28.01.01 revision complete (cells 15 and 16 too; gates pass; W2, 1,696 words). validate --execute running detached: scratch/28.01.01/check.log. Next: fresh skeptic round 2.
 - Sat 19 Dec 00:57 — 28.01.01 validate --execute: PASS (W2 warning), 765 method tests pass, md5 unchanged. Skeptic round 2 launched.
 - Sat 19 Dec 01:01 — 28.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 01:01 — 28.02.01 started: builder launched, teachback=false. Recording helper: /private/tmp/claude-501/s/511187165038/scratchpad/finish.py (needs scratch/<id>/head.txt, round1.txt, round2.txt).
+- Sat 19 Dec 01:23 — 28.02.01 attempt 1 done by builder ada8e7a92b5892b14 (its gates pass; W2, 1,558 words; it invents the treatment, a first-day review, in the setup cell because load_admissions has none — labelled ASSUMED, not in datasets/ASSUMPTIONS.md). Next: skeptic round 1. validate --execute running detached: scratch/28.02.01/check.log.
+- Sat 19 Dec 01:27 — 28.02.01 validate --execute: PASS (W2 warning), 772 method tests pass, md5 unchanged. Skeptic round 1 launched.
+- Sat 19 Dec 01:31 — 28.02.01 skeptic round 1 (a28160349f8861c28): REVISE, F1–F3, saved in scratch/28.02.01/round1.txt; pre-revision copy made. F-lines sent to builder ada8e7a92b5892b14 (attempt 2). Next: validate --execute, fresh skeptic round 2.
+- Sat 19 Dec 01:44 — 28.02.01 attempt 2 done by builder ada8e7a92b5892b14 (its gates pass; W2, 1,785 words; new instrument_check in causal.py). Next: fresh skeptic round 2. validate --execute running detached: scratch/28.02.01/check.log.
+- Sat 19 Dec 01:48 — 28.02.01 validate --execute: PASS (W2 warning), 773 method tests pass, md5 unchanged. Skeptic round 2 launched.
+- Sat 19 Dec 01:51 — 28.02.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

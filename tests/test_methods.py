@@ -6433,3 +6433,101 @@ def test_survival_neural_cox_score():
     assert su.neural_cox_score({"W": [np.array([[2.0]])], "b": [np.zeros(1)]}, [3.0]).tolist() == [6]
     two = {"W": [np.array([[1.0]]), np.array([[2.0]])], "b": [np.zeros(1), np.zeros(1)]}
     assert su.neural_cox_score(two, [0.0, 50.0]) == approx([0, 2])
+
+
+# ── causal (28.02.01) ───────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import causal as cs  # noqa: E402
+
+SEVERE, TREAT8 = np.repeat([0, 1], 4), np.array([1, 0, 0, 0, 1, 1, 1, 0])                      # 1 of 4 mild and 3 of 4 severe treated
+STAY8 = np.where(SEVERE == 1, 10, 4) - 2.0 * TREAT8
+
+
+def _confounded(n=4000, seed=0):
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(n, 2))
+    z = rng.integers(0, 2, n)
+    t = (rng.uniform(size=n) < cl.sigmoid(X @ [0.8, -0.4] + 1.2 * z - 0.6)).astype(int)
+    return X, z, t, X @ [1.0, 1.0] - 2 * t + rng.normal(size=n)
+
+
+def test_causal_propensity_scores():
+    assert cs.propensity_scores(SEVERE[:, None], TREAT8) == approx(np.where(SEVERE == 1, 0.75, 0.25))
+    with pytest.raises(ValueError):
+        cs.propensity_scores([[0], [0], [1], [1]], [0, 0, 1, 1])                                # the fact decides treatment
+    X, _, t, _ = _confounded()
+    e = cs.propensity_scores(X, t)
+    assert np.allclose((t - e) @ np.c_[np.ones(len(t)), X], 0, atol=1e-6)
+
+
+def test_causal_propensity_weights():
+    two = lambda target: cs.propensity_weights([1, 0], [0.25, 0.25], target)                    # noqa: E731
+    assert two("all") == approx([4, 4 / 3]) and two("treated") == approx([1, 1 / 3]) and two("overlap") == approx([0.75, 0.25])
+    with pytest.raises(ValueError):
+        cs.propensity_weights([1, 0], [1.0, 0.5])
+
+
+def test_causal_weighted_effect():
+    e = cs.propensity_scores(SEVERE[:, None], TREAT8)
+    r = cs.weighted_effect(STAY8, TREAT8, e, X=SEVERE[:, None])
+    assert STAY8[TREAT8 == 1].mean() - STAY8[TREAT8 == 0].mean() == approx(1)
+    assert (r["treated"], r["untreated"], r["effect"]) == approx((5, 7, -2)) and r["se"] == approx(0, abs=1e-8)
+    from statsmodels.regression.linear_model import OLS
+    from statsmodels.discrete.discrete_model import Logit
+    from statsmodels.treatment.treatment_effects import TreatmentEffect
+    X, _, t, y = _confounded()
+    A = np.c_[np.ones(len(t)), X]
+    sm = TreatmentEffect(OLS(y, A), t, results_select=Logit(t, A).fit(disp=0)).ipw(return_results=True)
+    ours = cs.weighted_effect(y, t, cs.propensity_scores(X, t), X=X)
+    assert ours["effect"] == approx(float(np.ravel(sm.effect)[0]), rel=1e-5)
+    assert ours["se"] == approx(float(np.ravel(sm.results_gmm.bse)[0]), rel=1e-2)
+    for target in ("treated", "overlap"):                                                       # the interval covers about as often as it says
+        hit = 0
+        for s in range(300):
+            X, _, t, y = _confounded(600, s)
+            f = cs.weighted_effect(y, t, cs.propensity_scores(X, t), target, X)
+            hit += f["lo"] <= -2 <= f["hi"]
+        assert 0.91 < hit / 300 < 0.985, target
+
+
+def test_causal_standardised_difference():
+    assert cs.standardised_difference([1, 3, 0, 2], [1, 1, 0, 0]) == approx([1 / math.sqrt(2)])
+    assert cs.standardised_difference([1, 3, 0, 2], [1, 1, 0, 0], [3, 1, 1, 1]) == approx([0.5 / math.sqrt(2)])
+
+
+def test_causal_effective_n():
+    assert cs.effective_n([1, 1, 2]) == approx(16 / 6) and cs.effective_n(np.full(7, 3.0)) == approx(7)
+
+
+def test_causal_iv_estimate():
+    z, t = np.repeat([0, 1], 4), np.array([1, 0, 0, 0, 0, 1, 1, 1])
+    r = cs.iv_estimate(8 - 2.0 * t, t, z)
+    assert (r["effect"], r["first_stage"], r["reduced_form"]) == approx((-2, 0.5, -1)) and r["se"] == approx(0, abs=1e-8)
+    from statsmodels.api import OLS
+    from statsmodels.sandbox.regression.gmm import IV2SLS
+    X, z, t, y = _confounded()
+    A, B = np.c_[np.ones(len(t)), X, t], np.c_[np.ones(len(t)), X, z]
+    assert cs.iv_estimate(y, t, z, X)["effect"] == approx(IV2SLS(y, A, B).fit().params[-1])
+    ols, ours = OLS(y, A).fit(cov_type="HC0"), cs.iv_estimate(y, t, t, X)                       # the treatment as its own instrument: ordinary regression
+    assert (ours["effect"], ours["se"]) == approx((ols.params[-1], ols.bse[-1]))
+    assert cs.iv_estimate(y, t, z, X)["F"] == approx(OLS(t, B).fit(cov_type="HC0").tvalues[-1] ** 2)
+    hit = 0
+    for s in range(300):
+        X, z, t, y = _confounded(600, s)
+        f = cs.iv_estimate(y, t, z)
+        hit += f["lo"] <= -2 <= f["hi"]
+    assert 0.91 < hit / 300 < 0.985
+
+
+def test_causal_instrument_check():
+    z = np.repeat([1, 0], 10)
+    t = np.r_[np.zeros(4), np.ones(6), np.zeros(9), 1]
+    y = np.r_[np.ones(4), np.full(6, 5.0), 1, np.full(8, 5.0), 5]                                # untreated and home by day 2: 4 of 10, 1 of 10
+    one = cs.instrument_check(y, t, z, [2], ["untreated short"])
+    assert (one["gap"][0, 0], one["se"][0, 0], one["stat"], one["critical"]) == approx((0.3, math.sqrt(0.033), 0.3 / math.sqrt(0.033), 1.6448536))
+    four = cs.instrument_check(y, t, z, [2])
+    assert one["flag"] and not four["flag"] and four["critical"] == approx(2.2414027) and four["worst"] == ("untreated short", 2)
+    with pytest.raises(ValueError):
+        cs.instrument_check(y, t, z, [2], ["short"])
+    fired = lambda direct: np.mean([cs.instrument_check(y + direct * (1 - z), t, z, [-2, 0, 2])["flag"]                         # noqa: E731
+                                    for _, z, t, y in (_confounded(2000, s) for s in range(200))])
+    assert fired(0.0) <= 0.05 and fired(1.5) > 0.9                                              # a fair instrument, then one that moves the outcome itself

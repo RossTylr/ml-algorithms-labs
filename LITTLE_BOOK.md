@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 103 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 104 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1140,3 +1140,15 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Control, day 180: KM {one[0][0, 0]:.3f}; truth {one[0][3, 0]:.3f} if the lost fared like the rest,\n{other[0]:.3f} if each was readmitted the day they left*
 
 <sub>P3 · explain · `28_specialised/01_survival/01_survival_analysis_kaplan_meier_cox_rsf_deepsurv.ipynb`</sub>
+
+### Propensity Scores & Instrumental Variables
+
+Patients brought in by ambulance do worse than patients who walk in. Nobody blames the ambulance: it is sent to the sickest. Any treatment that staff choose for their patients has the same problem, called *confounding*: what made them choose it also affects how the patient does.
+
+**The first fix is the propensity score**: each patient's chance of getting the treatment, judged from the facts in the notes. Suppose one in four patients of a certain kind came by ambulance. The one who did counts for all four, and the other three count for the same four between them. With everybody counted that way, the two groups hold the same mix of patients, on the facts in the notes, and can be compared. This needs *overlap*: patients of every kind who went each way. If nearly all the sickest came by ambulance, the few who walked in must stand for a crowd, and the answer hangs on them. And it cannot correct for anything nobody wrote down.
+
+**The second fix is an instrument** (an *instrumental variable*), for when something that mattered was never written down. Suppose on some nights the station is short of crews, for reasons that have nothing to do with who falls ill. Compare the nights, not the patients. If the night changes nothing else, any difference in how patients did, beyond chance, comes from the missing ambulances. Divide it by the difference in the share carried, and you have the effect on the patients whose ride depended on the night. If the hospital is short-staffed on those nights too, the missing ambulances get the blame. The record sometimes gives that away, but a record that looks clean does not prove it did not happen.
+
+> 📈 *This record, severity missing: weights {one[*
+
+<sub>P3 · explain · `28_specialised/02_causal/01_propensity_scores_instrumental_variables.ipynb`</sub>

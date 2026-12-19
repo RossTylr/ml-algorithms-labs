@@ -6129,3 +6129,172 @@ def test_initialisation_deep_fit():
     for act in ("relu", "tanh"):
         g = wi.deep_fit(Xs, ys, hidden=(8, 8), scheme="he", activation=act, lr=0.05, epochs=100, batch=10, X_eval=Xs, y_eval=ys, every=50)
         assert g["history"]["eval_error"][-1].max() <= 0.05 and g["net"]["W"][0].shape == (2, 2, 8)
+
+
+# ── evaluation, added for 15.03.05 ──────────────────────────────────────────────────────────────────────────────────
+def test_evaluation_cut_at_specificity():
+    y, s = [0, 0, 0, 0, 0, 1], np.array([1.0, 2, 3, 4, 5, 4.5])
+    assert ev.cut_at_specificity(y, s, 0.8) == 4 and ev.cut_at_specificity(y, s, 0.5) == 3
+    assert ev.cut_at_specificity(y, np.stack([s, -s]), [0.5, 0.5]).tolist() == [3, -3]
+    rng = np.random.default_rng(2)
+    y = rng.integers(0, 2, 2001); s = rng.normal(size=2001) + y
+    c = ev.cut_at_specificity(y, s, 0.9)
+    assert np.mean(s[y == 0] > c) <= 0.1 and np.mean(s[y == 1] > c) == approx(ev.sensitivity_at_specificity(y, s, 0.9))
+
+
+def test_evaluation_chance_bins():
+    b = ev.chance_bins([0, 1, 1, 1], [0.1, 0.2, 0.8, 0.9], [0, 0.5, 1])
+    assert b["said"] == approx([0.15, 0.85]) and b["real"] == approx([0.5, 1]) and b["share"] == approx([0.5, 0.5])
+    b = ev.chance_bins([0, 1, 1, 1], [0.1, 0.2, 0.8, 0.9], [0, 0.5, 1], weights=[3, 1, 1, 1])
+    assert b["said"][0] == approx(0.125) and b["real"][0] == approx(0.25)
+
+
+# ── losses (15.03.05) ───────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import losses as lo  # noqa: E402
+
+
+def _one_weight(w, b=0.0):
+    """No hidden layer, one input: weights w (a list, one per output) and bias b."""
+    net = wi.deep_init([1, len(w)], "zeros")
+    net["W"][0][:] = np.array([w], float)
+    net["b"][0][:] = b
+    return net
+
+
+def test_losses_point_loss():
+    assert [float(v) for v in lo.point_loss(0.0, 1, "ce")] == approx([0.693147, -0.5], abs=1e-6)
+    assert [float(v) for v in lo.point_loss(0.0, 1, "focal")] == approx([0.173287, -0.298287], abs=1e-6)
+    assert [float(v) for v in lo.point_loss(0.0, 1, "hinge")] == [1, -1]
+    assert [float(v) for v in lo.point_loss(2.0, 0, "hinge")] == [3, 1] and [float(v) for v in lo.point_loss(2.0, 1, "hinge")] == [0, 0]
+    z, y = np.linspace(-6, 6, 41) + 0.01, np.tile([0, 1], 21)[:41]
+    assert np.allclose(lo.point_loss(z, y, "focal", gamma=0.0), lo.point_loss(z, y, "ce"))
+    for loss in ("ce", "focal", "hinge"):                                                      # against numerical slopes
+        up, down = (lo.point_loss(z + h, y, loss, weights=(1, 3))[0] for h in (1e-6, -1e-6))
+        c, p = lo.point_loss(z, y, loss, weights=(1, 3))
+        assert np.allclose(p, (up - down) / 2e-6, atol=1e-5)
+        assert np.allclose(c, lo.point_loss(z, y, loss)[0] * np.where(y == 1, 3, 1))
+    steep = np.abs(lo.point_loss(np.linspace(-12, 12, 2001), 1, "focal")[1])
+    assert steep.max() == approx(1.13, abs=0.005) and steep[0] == approx(1, abs=0.01)         # not convex: steepest inside
+    with pytest.raises(ValueError):
+        lo.point_loss(0.0, 1, "dice")
+
+
+def test_losses_focal_true_chance():
+    assert lo.focal_true_chance([0.3, 0.5, 0.7]) == approx([0.093562, 0.5, 0.906438], abs=1e-5)
+    assert lo.focal_true_chance([0.1, 0.8], gamma=0.0) == approx([0.1, 0.8]) and lo.focal_true_chance(0.5, 0.0, (1, 4)) == approx(0.2)
+    for eta, g, w in ((0.02, 2.0, (1, 1)), (0.3, 2.0, (1, 1)), (0.3, 5.0, (0.5, 2.0))):        # the cheapest stated chance, by search
+        z = np.linspace(-9, 9, 180_001)
+        cost = eta * lo.point_loss(z, 1, "focal", g, w)[0] + (1 - eta) * lo.point_loss(z, 0, "focal", g, w)[0]
+        best = z[cost.argmin()]
+        assert float(lo.focal_true_chance(1 / (1 + np.exp(-best)), g, w)) == approx(eta, abs=1e-3)
+
+
+def test_losses_triplet_loss():
+    far = lo.triplet_loss(np.array([[0.0], [1.0], [3.0]]), [1, 1, 0])
+    assert far["loss"][0] == 0 and far["active"][0] == 0 and (far["grad"] == 0).all()
+    near = lo.triplet_loss(np.array([[0.0], [1.0], [1.5]]), [1, 1, 0])
+    assert near["loss"][0] == approx(0.95) and near["active"][0] == 0.5 and near["grad"].ravel() == approx([-2, 3, -1])
+    same = lo.triplet_loss(np.ones((3, 2)), [1, 1, 0])
+    assert same["loss"][0] == approx(0.2) and same["active"][0] == 1 and np.allclose(same["grad"], 0)
+    E, y = np.random.default_rng(3).normal(size=(2, 7, 3)), np.array([0, 1, 1, 0, 1, 0, 0])    # against numerical slopes
+    num = _numeric_grad(lambda: lo.triplet_loss(E, y, 0.5)["loss"].sum(), [E])[0]
+    assert np.allclose(lo.triplet_loss(E, y, 0.5)["grad"], num, atol=1e-6)
+
+
+def test_losses_loss_grad():
+    for loss, value, slope in (("ce", 0.693147, -0.5), ("focal", 0.173287, -0.298287), ("hinge", 1, -1)):
+        g = lo.loss_grad(_one_weight([0.0]), [[1.0]], [1], loss)
+        assert g["loss"].item() == approx(value, abs=1e-6) and g["grads"]["W"][0].item() == approx(slope, abs=1e-6)
+        assert g["grads"]["b"][0].item() == approx(slope, abs=1e-6)
+    rng = np.random.default_rng(5)
+    X, y = rng.normal(size=(8, 3)), np.array([0, 1, 1, 0, 1, 0, 0, 1])
+    for loss in ("ce", "focal", "hinge", "triplet"):                                           # against numerical slopes
+        net = wi.deep_init([3, 5, 4, 3 if loss == "triplet" else 1], "he", "relu", 2, seed=7)
+        for b in net["b"]:
+            b += rng.normal(0, 0.1, b.shape)
+        num = _numeric_grad(lambda: lo.loss_grad(net, X, y, loss, weights=(1, 2), margin=0.5)["loss"].sum(), net["W"] + net["b"])
+        g = lo.loss_grad(net, X, y, loss, weights=(1, 2), margin=0.5)["grads"]
+        assert all(np.allclose(a, n, atol=1e-6) for a, n in zip(g["W"] + g["b"], num))
+
+
+def test_losses_loss_score():
+    assert lo.loss_score(_one_weight([2.0], 1.0), [[3.0]]).item() == 7
+    net, centres = _one_weight([1.0, 0.0]), (np.array([[[1.0, 0.0]]]), np.array([[[0.0, 1.0]]]))
+    assert lo.loss_score(net, [[3.0]], centres).item() == approx(-2)                           # the place (1, 0): 0 − 2
+
+
+def test_losses_loss_fit():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(2, 60, 2)); y = (X[..., 0] > 0).astype(int)
+    start = wi.deep_init([2, 8, 1], "he", "relu", 2, seed=3)
+    assert all((a == b).all() for a, b in zip(lo.loss_fit(X, y, hidden=(8,), epochs=0, seed=3)["net"]["W"], start["W"]))
+    a, b = (lo.loss_fit(X, y, hidden=(8,), loss=k, gamma=0.0, epochs=5)["net"]["W"] for k in ("ce", "focal"))
+    assert all(np.allclose(p, q) for p, q in zip(a, b))
+    m = [np.ones_like(W) for W in start["W"]]; m[0][:, 0, :3] = 0
+    f = lo.loss_fit(X, y, net=start, masks=m, epochs=5)["net"]["W"][0]
+    assert (f[:, 0, :3] == 0).all() and (start["W"][0][:, 0, :3] != 0).all()                   # pruned, and the start is not touched
+    for loss in ("ce", "focal", "hinge", "triplet"):                                           # separable patients are separated
+        f = lo.loss_fit(X, y, hidden=(8,), loss=loss, lr=0.05, epochs=100, batch=10, X_eval=X, every=50)
+        s = f["history"]["score"]
+        assert s.shape == (3, 2, 60) and ((s[-1] > 0) == (y == 1)).mean() >= 0.95
+        assert np.allclose(s[-1], lo.loss_score(f["net"], X, f["centres"]))
+        g = lo.loss_fit(X, y, hidden=(8,), loss=loss, starts=2, epochs=5)                      # two starts per group, scored group by group
+        assert np.allclose(lo.loss_score(g["net"], X, g["centres"]), lo.loss_score(g["net"], np.repeat(X, 2, 0), g["centres"]))
+
+
+def test_losses_choose_step():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(2, 60, 2)); y = (X[..., 0] > 0).astype(int)
+    with np.errstate(all="ignore"):
+        c = lo.choose_step(X, y, X, y, (0.0, 0.05, 1e200), starts=3, hidden=(8,), epochs=50, batch=10)
+    assert c["step"] == 0.05 and c["held"][0.05].shape == (6,) and c["failed"][1e200] == 6 and c["failed"][0.05] == 0
+    assert np.allclose(c["held"][0.05], [ev.auc_midrank(y[i // 3], s) for i, s in enumerate(lo.loss_score(c["fit"]["net"], X))])
+
+
+def test_losses_mix_nets():
+    a, b = _one_weight([2.0]), _one_weight([6.0], 4.0)
+    m = lo.mix_nets([a, b], (0.25, 0.75))
+    assert m["W"][0].item() == 5 and m["b"][0].item() == 3 and lo.mix_nets([a, b], (1, 0))["W"][0].item() == 2
+
+
+def test_losses_net_distance():
+    a, b = _one_weight([3.0, 0.0]), _one_weight([0.0, 4.0])
+    assert lo.net_distance(a, b).tolist() == [5.0] and lo.net_distance(a, a).tolist() == [0.0]
+
+
+def test_losses_loss_plane():
+    o, p, q = _one_weight([0.0]), _one_weight([3.0]), _one_weight([1.0], 2.0)
+    M = lo.loss_plane(o, p, q, [[1.0]], [1], xs=[0.0, 1.0, 3.0], ys=[0.0, 2.0])
+    assert M["along"] == approx(3) and M["aside"] == approx((1, 2))
+    assert M["height"][0] == approx([0.693147, np.log1p(np.exp(-1)), 0.048587], abs=1e-6)
+    assert M["height"][1, 1] == approx(np.log1p(np.exp(-3.0)))                                 # the third network itself
+
+
+# ── pruning (15.03.05) ──────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import pruning as pn  # noqa: E402
+
+
+def test_pruning_magnitude_masks():
+    net = {"W": [np.array([[[3.0, -1.0, 0.5, 2.0]]])]}
+    m = pn.magnitude_masks(net, rate=0.5)
+    assert m[0].ravel().tolist() == [1, 0, 0, 1] and pn.magnitude_masks(net, m, rate=0.5)[0].ravel().tolist() == [1, 0, 0, 0]
+    two = pn.magnitude_masks({"W": [np.arange(1.0, 11)[None, None], np.arange(1.0, 11)[None, None]]}, rate=0.4)
+    assert [int(k.sum()) for k in two] == [6, 8]                                               # the output layer at half the rate
+
+
+def test_pruning_shuffle_masks():
+    m = pn.shuffle_masks([np.array([[[1.0, 0, 0, 1]]] * 50)])[0]
+    assert (m.sum(axis=(1, 2)) == 2).all() and len({tuple(r.ravel()) for r in m}) > 1
+    assert (pn.shuffle_masks([np.ones((1, 2, 3))])[0] == 1).all()
+
+
+def test_pruning_lottery_rounds():
+    X = np.random.default_rng(1).normal(size=(2, 40, 4)); y = (X[..., 0] > 0).astype(int)
+    r = pn.lottery_rounds(X, y, hidden=(), rounds=2, rate=0.5, epochs=3, lr=0.05, every=3)
+    assert r["kept"].tolist() == [1, 0.5, 0.25] and [len(r[k]) for k in ("ticket", "reinit", "random")] == [3, 3, 3]
+    for k in ("ticket", "reinit"):
+        assert all((f["net"]["W"][0][m[0] == 0] == 0).all() for f, m in zip(r[k], r["masks"]))
+    kept = np.flatnonzero(r["masks"][1][0][0, :, 0])
+    assert set(kept) == set(np.argsort(-np.abs(r["ticket"][0]["net"]["W"][0][0, :, 0]))[:2])   # the two largest after training
+    s = lo.loss_fit(X, y, net=wi.deep_init([4, 1], "he", "relu", 2), masks=r["masks"][1], epochs=0)["net"]["W"][0]
+    assert np.allclose(s, wi.deep_init([4, 1], "he", "relu", 2)["W"][0] * r["masks"][1][0])    # rewound to the first weights

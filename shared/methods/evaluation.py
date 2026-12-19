@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 
-__all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "auc_trapezoid", "auc_rank", "auc_midrank", "auc_at_risk", "mcc",
+__all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points", "sensitivity_at_specificity", "cut_at_specificity", "chance_bins", "auc_trapezoid", "auc_rank", "auc_midrank", "auc_at_risk", "mcc",
            "cohens_kappa", "brier_score", "kfold_indices", "pr_points", "average_precision", "calibration_bins",
            "regression_metrics", "lognormal_best_point", "silhouette_values", "adjusted_rand_index",
            "normalised_mutual_information", "ndcg", "ranked_average_precision", "mean_average_precision",
@@ -94,6 +94,49 @@ def sensitivity_at_specificity(y_true, score, specificity: float = 0.9) -> float
     """
     fpr, tpr, _ = roc_points(y_true, score)
     return float(tpr[fpr <= 1 - specificity + 1e-12].max())
+
+
+def cut_at_specificity(y_true, score, specificity=0.9) -> np.ndarray:
+    """The lowest observed cut-off that leaves at least this share of the well patients unflagged, for many scores at once.
+
+    🗣️ Plain: line up the well patients by score and put the line where the wanted share of them sits at or below it.
+    Anyone above the line is flagged. The same line can then be used to count how many ill patients it catches.
+    💻 Developer: sort the n₀ well patients' scores and take the ⌈specificity·n₀⌉-th; score may be (…, patients), and
+    specificity a number or an array shaped like score without its last axis. Flag score > cut. Returns that shape.
+    O(n log n) per score, against O(n·T) for sensitivity_at_specificity.
+    🔬 Technical: the empirical quantile inf{c : F̂₀(c) ≥ s} of the score given y = 0, so FPR(score > cut) ≤ 1 − s, and
+    mean(score > cut | y = 1) equals sensitivity_at_specificity, ties included.
+
+    Hand-derived: well patients scored 1, 2, 3, 4, 5 and specificity 0.8: ⌈4⌉ = the 4th → 4, one of the five above it;
+    specificity 0.5: ⌈2.5⌉ = the 3rd → 3, two of the five above it.
+    """
+    s, y = np.asarray(score, float), np.asarray(y_true).astype(bool)
+    well = np.sort(s[..., ~y], axis=-1)
+    at = np.maximum(np.ceil(np.asarray(specificity, float) * well.shape[-1] - 1e-9).astype(int) - 1, 0)
+    return np.take_along_axis(well, np.broadcast_to(at, well.shape[:-1])[..., None], axis=-1)[..., 0]
+
+
+def chance_bins(y_true, p, edges, weights=None) -> dict:
+    """Group patients by the chance they were given, and set the average stated chance beside the share who were ill.
+
+    🗣️ Plain: take everyone who was told "between 1 and 5 in 100". How many of them turned out to be ill? If the answer
+    is 18 in 100, the stated chance cannot be taken at its word.
+    💻 Developer: edges are the inner and outer bin limits; p may be (…, patients), pooled over the leading axes; weights
+    (patients,) count a patient more or less, for instance to give a study sample the clinic's share of ill patients.
+    Returns {'said', 'real', 'share'} per bin (NaN in an empty bin), lower limit included. O(size).
+    🔬 Technical: estimates E[p | bin] and P(y = 1 | bin) under the weighted law; with weights π₁/π̂₁ for y = 1 and
+    (1 − π₁)/(1 − π̂₁) for y = 0 this is the prevalence-π₁ population, valid if p(x | y) is the same in both.
+
+    Hand-derived: p = [0.1, 0.2, 0.8, 0.9], y = [0, 1, 1, 1], edges [0, 0.5, 1]: said 0.15 and 0.85, real 0.5 and 1,
+    share 0.5 and 0.5. With weights [3, 1, 1, 1] the first bin says (0.3 + 0.2)/4 = 0.125 and holds 1/4 ill.
+    """
+    p, edges = np.asarray(p, float), np.asarray(edges, float)
+    y = np.broadcast_to(np.asarray(y_true, float), p.shape)
+    w = np.broadcast_to(np.ones(p.shape[-1]) if weights is None else np.asarray(weights, float), p.shape)
+    b = np.digitize(p, edges[1:-1]).ravel()
+    tot, said, real = (np.bincount(b, (w * v).ravel(), len(edges) - 1) for v in (np.ones_like(p), p, y))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return {"said": said / tot, "real": real / tot, "share": tot / tot.sum()}
 
 
 def auc_trapezoid(fpr, tpr) -> float:

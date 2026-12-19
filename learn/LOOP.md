@@ -348,3 +348,10 @@
 - Fri 18 Dec 22:10 — 00.01.02 attempt 1 done by builder a69c81975279003bf (its gates pass, no W2). validate --execute running detached: scratch/00.01.02/check.log. Next: skeptic round 1.
 - Fri 18 Dec 22:11 — 00.01.02 validate --execute: PASS, no W2, 734 method tests pass, md5 unchanged. Skeptic round 1 launched. On mains power, 8% and charging.
 - Fri 18 Dec 22:14 — 00.01.02 BUILT attempts=1 skeptic=PASS standing=0; committed. Both blocked notebooks are now built. Next: 15.03.05, then next.py (module 28).
+- Fri 18 Dec 22:14 — 15.03.05 started: builder launched, teachback=true. Scratch helper: /private/tmp/claude-501/s/511187165038/scratchpad/start.sh ID PATH; detached check: .venv/bin/python scratch/<id>/run_check.py.
+- Fri 18 Dec 23:32 — 15.03.05 attempt 1 done by builder a977f16d1657959f4 (its gates pass, no W2; two omissions it reported are in scratch/15.03.05/builder-notes.txt). validate --execute running detached (about 6 min): scratch/15.03.05/check.log. Next: skeptic round 1.
+- Fri 18 Dec 23:38 — 15.03.05 validate --execute: PASS, no W2, 751 method tests pass, md5 unchanged. Skeptic round 1 launched.
+- Fri 18 Dec 23:41 — 15.03.05 skeptic round 1 (aa0dde5f2b4655b96): REVISE, F1–F3, saved in scratch/15.03.05/round1.txt; pre-revision copy made. F-lines, plus the builder's own two omissions, sent to builder a977f16d1657959f4 (attempt 2). Next: validate --execute, fresh skeptic round 2.
+- Fri 18 Dec 23:52 — 15.03.05 attempt 2 done by builder a977f16d1657959f4 (its gates pass; W2 warning, 1,628 words). validate --execute running detached: scratch/15.03.05/check.log. Next: fresh skeptic round 2.
+- Fri 18 Dec 23:58 — 15.03.05 validate --execute: PASS (W2 warning), 751 method tests pass, md5 unchanged. Skeptic round 2 launched.
+- Sat 19 Dec 00:09 — 15.03.05 BUILT attempts=2 skeptic=REVISE standing=3; committed. Stage 1 (gaps) is finished. Next: next.py (28.01.01). For the user's morning list: 15.03.05 F1 (a rule-out safety claim in the clinical cell).

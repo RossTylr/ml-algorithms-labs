@@ -7292,3 +7292,66 @@ def test_nonparametric_dp_assign():
                   for z, w in zip(last["labels"], last["prob"]))
     total = sum(w * math.exp(npb.dp_assign(x[:3], z, x[3:], 1.3, base)[1][0]) for z, w in zip(last["labels"], last["prob"]))
     assert by_hand / total == approx(truth["together"][2, 3])
+
+
+# ── spatial, disease mapping (23.03.03) ─────────────────────────────────────────────────────────────────────────────
+PAIR = [[0, 1], [1, 0]]
+ONE_SETTING = {"sigma": np.array([1.0]), "phi": np.array([0.5]), "weight": np.array([1.0])}
+
+
+def test_spatial_icar_network():
+    net = area.icar_network(PAIR)
+    assert net["scale"] == approx(0.25) and net["variance"] == approx([0, 2]) and net["per_area"] == approx([1, 1])
+    row = area.icar_network([[0, 1, 0], [1, 0, 1], [0, 1, 0]])            # three in a row: variances 5/9, 2/9, 5/9 before scaling
+    assert row["scale"] == approx((50 / 729) ** (1 / 3)) and row["per_area"] * row["scale"] == approx([5 / 9, 2 / 9, 5 / 9])
+    for bad in ([[0, 1], [0, 0]], [[1, 1], [1, 0]], np.zeros((2, 2))):     # one-way, its own neighbour, two islands
+        with pytest.raises(ValueError):
+            area.icar_network(bad)
+
+
+def test_spatial_bym2_grid():
+    g = area.bym2_grid(0.5, (1, 1), sigmas=3, shares=2)
+    assert g["phi"] == approx([0.25, 0.75] * 3) and g["weight"].sum() == approx(1) and g["sigma"][[0, -1]] == approx([0.02, 2])
+    assert set(area.bym2_grid(share=0.0)["phi"]) == {0.0}
+    fine = area.bym2_grid(0.5, (2, 3), sigmas=400, shares=400)            # prior means: a half-normal above 0.02, and 2/5
+    tail = math.erfc(0.02 / 0.5 / math.sqrt(2))
+    assert fine["weight"] @ fine["sigma"] == approx(0.5 * math.sqrt(2 / math.pi) * math.exp(-0.04 ** 2 / 2) / tail, abs=2e-3)
+    assert fine["weight"] @ fine["phi"] == approx(0.4, abs=1e-3)
+
+
+def test_spatial_bym2_fit():
+    f = area.bym2_fit([4, 4], [4, 4], area.icar_network(PAIR), ONE_SETTING)
+    assert f["mode"][0] == approx([0, 0], abs=1e-9) and f["sd"][0] ** 2 == approx([17 / 77] * 2)
+    assert f["mean"][0] == approx([-0.10035419] * 2) and f["rr"] == approx([1.01008594] * 2)
+    x = np.linspace(-6, 4, 1001)                                          # against brute force over both log risks
+    a, b = np.meshgrid(x, x, indexing="ij")
+    lp = 11 * a - 7 * np.exp(a) + 20 * b - 20 * np.exp(b) - 0.5 * (2 * a * a - a * b + 2 * b * b) / 3.75
+    p = np.exp(lp - lp.max())
+    f = area.bym2_fit([11, 20], [7, 20], area.icar_network(PAIR), ONE_SETTING)
+    assert f["rr"] == approx([(p * np.exp(a)).sum() / p.sum(), (p * np.exp(b)).sum() / p.sum()], abs=2e-3)
+    whole = p.sum() * 0.01 ** 2 * math.exp(lp.max()) / (2 * math.pi * math.sqrt(3.75))
+    whole *= math.exp(11 * math.log(7) + 20 * math.log(20) - math.lgamma(12) - math.lgamma(21))
+    assert math.exp(f["evidence"][0]) == approx(whole, rel=0.02)
+    with pytest.raises(ValueError):
+        area.bym2_fit([1, 1], [0, 1], area.icar_network(PAIR), ONE_SETTING)
+
+
+def test_spatial_bym2_above():
+    f = {"weight": np.array([0.25, 0.75]), "mean": np.zeros((2, 1)), "sd": np.array([[1.0], [9.0]])}
+    assert area.bym2_above(f, 1.0) == approx([0.5])
+    assert area.bym2_above(f, math.e) == approx([0.25 * 0.15865525 + 0.75 * 0.45576412])
+
+
+def test_spatial_bym2_draws():
+    net = area.icar_network([[0, 1, 1, 0], [1, 0, 1, 1], [1, 1, 0, 1], [0, 1, 1, 0]])
+    O, E = [9, 14, 12, 30], [10, 10, 10, 20]
+    for share, answer in ((1.0, 1.0), (0.0, 0.0)):
+        assert area.bym2_draws(area.bym2_fit(O, E, net, area.bym2_grid(share=share)), 50)["share"] == approx([answer] * 50, abs=1e-9)
+    f = area.bym2_fit(O, E, net, area.bym2_grid())
+    d = area.bym2_draws(f, 40_000)
+    assert np.exp(d["log_rr"]).mean(0) == approx(f["rr"], abs=0.01)
+    assert (d["log_rr"] > math.log(1.2)).mean(0) == approx(area.bym2_above(f, 1.2), abs=0.01)
+    assert d["log_rr"] == approx(d["level"][:, None] + d["spatial"] + d["unstructured"])
+    prior = area.bym2_draws(area.bym2_fit(np.zeros(4), np.full(4, 1e-9), net, area.bym2_grid(share=0.5)), 40_000)
+    u = prior["spatial"] / (prior["sigma"] * math.sqrt(0.5))[:, None]     # no data: the spatial half is its prior
+    assert u.var(0) == approx(net["per_area"], rel=0.03)

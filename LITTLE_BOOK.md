@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 113 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 114 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1190,6 +1190,14 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *1,000 patients, all settings of the three choices: likeliest count of groups of 1% or more was {say(6)} with six readings and {say(4)} with four*
 
 <sub>P1 · predict · `23_bayesian/03_programming/02_bayesian_nonparametrics.ipynb`</sub>
+
+### Bayesian Disease Mapping — BYM / CAR
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · explain · `23_bayesian/03_programming/03_bayesian_disease_mapping_bym_car.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

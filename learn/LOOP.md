@@ -433,3 +433,11 @@
 - Sat 19 Dec 12:23 — 23.03.02 attempt 2 done by builder a1b75ffe09203af45 (cells 0, 1, 12, 13 and 16; quiz Q5; W2, 2,945 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.03.02/check.log.
 - Sat 19 Dec 12:28 — 23.03.02 validate --execute: PASS (W2 warning), 840 method tests pass, md5 unchanged. Battery 19%. Skeptic round 2 launched.
 - Sat 19 Dec 12:38 — 23.03.02 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 12:38 — 23.03.03 started (P1, teachback=true, study macnab2022: first contact, brief to be written). Battery 16%, unplugged; pause at 6%. Builder launched.
+- Sat 19 Dec 13:07 — 23.03.03 attempt 1 done by builder a691866240a1bdcd8 (all gates pass on its own run; 845 method tests; W2, 2,311 words); not committed, copy in scratch/23.03.03/final.ipynb. Battery 7%, unplugged: stopped before the re-run. Next, once on mains: check.sh 23.03.03, then skeptic round 1. PAUSED
+- Sat 19 Dec 13:38 — 23.03.03 resumed on mains; attempt 1 by builder a691866240a1bdcd8 (W2, 2,311 words). Next: skeptic round 1. validate --execute running detached: scratch/23.03.03/check.log.
+- Sat 19 Dec 13:43 — 23.03.03 validate --execute: PASS (W2 warning), 845 method tests pass, md5 unchanged. On mains, battery 11% and charging. Skeptic round 1 launched.
+- Sat 19 Dec 13:47 — 23.03.03 skeptic round 1 (aaace64f5569652aa): REVISE, F1–F3, saved in scratch/23.03.03/round1.txt; pre-revision copy made. F-lines sent to builder a691866240a1bdcd8 (attempt 2). Next: validate --execute (about 4 min), fresh skeptic round 2. Battery 16%.
+- Sat 19 Dec 14:07 — 23.03.03 attempt 2 done by builder a691866240a1bdcd8 (cells 3, 6, 7, 12–16; quiz Q3, Q5; W2, 2,924 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.03.03/check.log.
+- Sat 19 Dec 14:11 — 23.03.03 validate --execute: PASS (W2 warning), 845 method tests pass, md5 unchanged. On mains, battery 47%. Skeptic round 2 launched.
+- Sat 19 Dec 14:14 — 23.03.03 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

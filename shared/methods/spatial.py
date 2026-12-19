@@ -4,14 +4,20 @@ floating catchment score, the effect of one more site, and an evacuation clock (
 Conventions: `minutes` is an (areas, places) table of one-way travel times; in this module every area is also a possible
 place for a site, so it is square. `people` is residents per area, `supply` is clinicians per area (0 where there is no
 site), `reach` is the longest time that still counts, in the units of `minutes`; a time equal to it counts. Scores are
-clinicians per person."""
+clinicians per person.
+
+The second half is disease mapping (module 23, 23.03.03): which areas carry more illness than their people's ages predict?
+There `observed` and `expected` are counts per area, a relative risk is true cases per expected case, and `W` is a symmetric
+0/1 table with a 1 where two areas are neighbours. Logs are natural."""
 from __future__ import annotations
 
 import numpy as np
 from scipy.sparse.csgraph import shortest_path
-from scipy.stats import norm
+from scipy.special import gammaln
+from scipy.stats import beta, norm
 
-__all__ = ["travel_minutes", "evacuation_minutes", "floating_catchment", "place_site", "expected_left_out"]
+__all__ = ["travel_minutes", "evacuation_minutes", "floating_catchment", "place_site", "expected_left_out",
+           "icar_network", "bym2_grid", "bym2_fit", "bym2_above", "bym2_draws"]
 
 _TOL = 1e-9     # a time that equals the reach, give or take rounding, is within it
 
@@ -132,3 +138,153 @@ def expected_left_out(minutes, supply, people, reach: float, error: float) -> np
         raise ValueError("error must be above 0 minutes")
     miss = norm.cdf((np.asarray(minutes, float) - reach) / error)
     return (np.asarray(people, float) * miss[:, supply > 0].prod(1)) @ miss[:, supply == 0]
+
+
+# ── disease mapping: the Besag–York–Mollié model ─────────────────────────────────────────────────────────────────────
+def icar_network(W) -> dict:
+    """The smooth half of the model: how a map with these neighbours varies when each area sits near its neighbours' average.
+
+    🗣️ Plain: hang a net with a knot for each area and a string between neighbours, and shake it. Knots with many strings
+    move less than a corner knot with few. The shaking is then turned up or down until a typical knot moves by one unit, so
+    that "how much the risk varies" means the same thing on every map.
+    💻 Developer: L = diag(W.sum(1)) − W; eigh; variance 1/λ along each eigenvector, 0 along the flat one; divide by the
+    geometric mean of the areas' variances. O(n³) time, O(n²) memory. Returns vectors (columns), variance, scale, per_area.
+    🔬 Technical: the intrinsic CAR has precision L/σ² of rank n − 1 (one connected map), E(s_i | rest) the mean of i's
+    neighbours and Var(s_i | rest) = σ²/(number of neighbours). On the space where the s sum to 0 its covariance is
+    σ²·L⁺. Dividing by the geometric mean of diag(L⁺) makes the marginal variances average 1 on the log scale (BYM2).
+
+    Hand-derived: two areas joined: L = [[1, −1], [−1, 1]] has λ = 2 along (1, −1)/√2, so each area's variance is 1/4; scaled
+    by 1/4, the variance along (1, −1)/√2 is 2 and each area's is 1.
+    """
+    W = np.asarray(W, float)
+    if W.ndim != 2 or W.shape[0] != W.shape[1] or (W != W.T).any() or np.diag(W).any():
+        raise ValueError("W must be square and symmetric, with no area its own neighbour")
+    lam, V = np.linalg.eigh(np.diag(W.sum(1)) - W)
+    if (lam < 1e-9).sum() != 1:
+        raise ValueError("every area must be reachable from every other through neighbours")
+    variance = np.r_[0.0, 1 / lam[1:]]
+    per_area = V ** 2 @ variance
+    scale = float(np.exp(np.log(per_area).mean()))
+    return {"vectors": V, "variance": variance / scale, "scale": scale, "per_area": per_area / scale}
+
+
+def bym2_grid(spread: float = 0.5, share=(1.0, 1.0), sigmas: int = 20, shares: int = 24) -> dict:
+    """The prior for the model's two dials, laid out as a grid of settings, each with its weight.
+
+    🗣️ Plain: two dials set the model: how much risk varies over the map, and how much of that is shared with neighbours.
+    Nobody knows either, so try a few hundred pairs of settings, and say beforehand how believable each pair is.
+    💻 Developer: σ on `sigmas` points evenly spaced in log σ from 0.02 to 4·spread, weight ∝ HalfNormal(spread) density × σ;
+    φ at the mid-quantiles of Beta(*share), equal weights; `share` may be one number, which fixes φ. O(sigmas·shares).
+    🔬 Technical: p(σ, φ) = 2·N(σ; 0, spread²)·Beta(φ; a, b) as a product rule: equal steps in log σ (the factor σ is the
+    Jacobian) and equal-probability nodes in φ. With many nodes it tends to that prior with σ cut off below 0.02, where a map
+    is flat to within 2%, and above 4·spread.
+
+    Hand-derived: share (1, 1) and 2 nodes put φ at 1/4 and 3/4, half the weight each.
+    """
+    s = np.geomspace(0.02, 4 * spread, sigmas)
+    w = np.exp(-0.5 * (s / spread) ** 2) * s
+    f = np.atleast_1d(float(share)) if np.ndim(share) == 0 else beta.ppf((np.arange(shares) + 0.5) / shares, *share)
+    return {"sigma": np.repeat(s, len(f)), "phi": np.tile(f, sigmas), "weight": np.repeat(w / w.sum(), len(f)) / len(f)}
+
+
+def bym2_fit(observed, expected, net: dict, grid: dict, level: float = 1.0, tol: float = 1e-9) -> dict:
+    """The smoothed map: every area's relative risk, given its own count, its neighbours' and the doubt about the two dials.
+
+    🗣️ Plain: at each setting of the dials, find the map of risks that best balances two wishes: to match the counts, and to
+    look like the maps that setting calls likely. Score each setting by how well it foretold the counts, then average the
+    maps by score.
+    💻 Developer: Newton on all grid settings at once, then weights = prior × Laplace evidence. O(G·n³) time per step, O(G·n²)
+    memory. `net` from icar_network, `grid` from bym2_grid. Returns weight, mode, mean, sd and cov of the log risks per
+    setting, and over all settings rr (posterior mean relative risk), sigma and phi.
+    🔬 Technical: O_i ~ Poisson(E_i e^{η_i}), η = β₀ + σ(√φ·u + √(1−φ)·v), u the scaled intrinsic CAR, v ~ N(0, I),
+    β₀ ~ N(0, level²). In u's eigenbasis the prior of η is diagonal with variances σ²(1 − φ + φ·d_k), plus n·level² along the
+    flat vector. p(η | O, θ) is log-concave, so Newton finds its one mode m_θ. With μ = E e^{m_θ} and C_θ = (Q_θ + diag μ)⁻¹,
+    p(O | θ) ≈ p(O | m_θ)·N(m_θ; 0, Q_θ⁻¹)·(2π)^{n/2}|C_θ|^{1/2} and p(η | O, θ) ≈ N(a_θ, C_θ), where
+    a_θ = m_θ − ½C_θ(μ ∘ diag C_θ) is the first-order step from the mode to the mean of a skewed posterior. Then
+    E(e^{η_i} | O) = Σ_θ w_θ exp(a_θi + C_θii/2).
+
+    Hand-derived: two joined areas, 4 observed and 4 expected in each, σ = 1, φ = 1/2, level = 1: the mode is 0 by symmetry.
+    The variances are 0.5 + 2 = 2.5 for the level and 0.5 + 0.5·2 = 1.5 for the difference, so with 4 cases each 1/(1/2.5 + 4)
+    = 5/22 and 1/(1/1.5 + 4) = 3/14, and each area's variance is their mean, 17/77. The mean is ½·(5/22)·4·(17/77) = 0.10035419
+    below the mode, so rr = exp(−0.10035419 + 0.11038961) = 1.01008594 (1.0101 by brute force).
+    """
+    O, E = np.asarray(observed, float), np.asarray(expected, float)
+    V, d, n = net["vectors"], net["variance"], len(O)
+    if E.min() <= 0 or O.min() < 0:
+        raise ValueError("expected counts must be above 0 and observed counts not below it")
+    s2, phi = np.asarray(grid["sigma"], float) ** 2, np.asarray(grid["phi"], float)
+    lam = s2[:, None] * (1 - phi[:, None] + phi[:, None] * d)
+    lam[:, 0] += n * level ** 2
+    Q = (V / lam[:, None, :]) @ V.T
+    eta, eye = np.tile(np.log((O + 0.5) / (E + 0.5)), (len(lam), 1)), np.eye(n)
+    for _ in range(100):
+        mu = E * np.exp(eta)
+        step = np.linalg.solve(Q + mu[:, :, None] * eye, (O - mu - np.einsum("gij,gj->gi", Q, eta))[:, :, None])[:, :, 0]
+        eta = eta + np.clip(step, -2, 2)
+        if np.abs(step).max() < tol:
+            break
+    else:
+        raise RuntimeError("Newton did not settle")
+    mu = E * np.exp(eta)
+    H = Q + mu[:, :, None] * eye
+    cov = np.linalg.inv(H)
+    var = np.einsum("gii->gi", cov)
+    mean = eta - 0.5 * np.einsum("gij,gj->gi", cov, mu * var)
+    quad = np.einsum("gi,gij,gj->g", eta, Q, eta)
+    evidence = ((O * (np.log(E) + eta) - mu - gammaln(O + 1)).sum(1) - 0.5 * quad
+                - 0.5 * np.log(lam).sum(1) - np.log(np.einsum("gii->gi", np.linalg.cholesky(H))).sum(1))
+    w = np.log(grid["weight"]) + evidence
+    w = np.exp(w - w.max())
+    w /= w.sum()
+    return {"weight": w, "evidence": evidence, "mode": eta, "mean": mean, "sd": np.sqrt(var), "cov": cov, "grid": grid,
+            "net": net, "rr": w @ np.exp(mean + var / 2), "sigma": float(w @ grid["sigma"]), "phi": float(w @ phi)}
+
+
+def bym2_above(fit: dict, cut: float) -> np.ndarray:
+    """For each area, the chance that its true relative risk is above a line.
+
+    🗣️ Plain: "risk 1.3" from 4 cases and "risk 1.3" from 400 look alike on a map. This says how sure the model is that the
+    real figure is past the line you care about.
+    💻 Developer: Σ_θ weight_θ·Φ((mean_θi − log cut)/sd_θi). O(G·n) time.
+    🔬 Technical: Pr(e^{η_i} > c | O) under the mixture of Gaussians from bym2_fit: the average of the tail areas over the
+    posterior of θ, not the tail area at the average θ.
+
+    Hand-derived: a log risk with mean 0 is above a line at 1 with chance 1/2, whatever its doubt.
+    """
+    return fit["weight"] @ norm.cdf((fit["mean"] - np.log(cut)) / fit["sd"])
+
+
+def bym2_draws(fit: dict, n: int = 2000, seed: int = 42) -> dict:
+    """Whole maps drawn from the posterior, each split into its smooth half and its area-by-area half.
+
+    🗣️ Plain: deal out a few thousand complete maps, each one a map the counts allow. Any question about the map (how much of
+    it is shared with neighbours, which area is highest) is answered on each, and the spread of the answers is the doubt.
+    💻 Developer: pick a setting by weight, draw η from its Gaussian, then split η in the eigenbasis; O(n·areas²) time. Returns
+    log_rr, spatial, unstructured (draws × areas; both halves centred on 0 in every draw), level, sigma, phi, and share =
+    var(spatial)/(var(spatial) + var(unstructured)) over the areas.
+    🔬 Technical: with c = Vᵀη and κ_k = φd_k/(1 − φ + φd_k), the spatial coefficient given η and θ is
+    N(κ_k c_k, σ²(1 − φ)κ_k), independently over k ≥ 1, and the unstructured one is the rest. The flat direction cannot be split
+    between β₀ and the mean of v, so it is reported as `level` and left out of both. `share` is for this set of areas; φ is
+    the model's setting for maps of this kind. The two need not agree.
+
+    Hand-derived: φ = 1 leaves nothing to the unstructured half, so every share is 1; φ = 0 gives 0.
+    """
+    rng = np.random.default_rng(seed)
+    g = np.sort(rng.choice(len(fit["weight"]), n, p=fit["weight"]))
+    z = rng.standard_normal((n, fit["mean"].shape[1]))
+    eta = np.empty_like(z)
+    for j in np.unique(g):
+        eta[g == j] = fit["mean"][j] + z[g == j] @ np.linalg.cholesky(fit["cov"][j]).T
+    V, d = fit["net"]["vectors"], fit["net"]["variance"]
+    sigma, phi = fit["grid"]["sigma"][g], fit["grid"]["phi"][g]
+    total = 1 - phi[:, None] + phi[:, None] * d
+    kappa = phi[:, None] * d / np.where(total > 0, total, 1.0)
+    c = eta @ V
+    s = kappa * c + sigma[:, None] * np.sqrt((1 - phi[:, None]) * kappa) * rng.standard_normal(c.shape)
+    s[:, 0] = 0.0
+    h = c - s
+    h[:, 0] = 0.0
+    spatial, own = s @ V.T, h @ V.T
+    vs, vo = spatial.var(1), own.var(1)
+    return {"log_rr": eta, "spatial": spatial, "unstructured": own, "level": eta.mean(1), "sigma": sigma, "phi": phi,
+            "share": vs / (vs + vo)}

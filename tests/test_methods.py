@@ -6655,3 +6655,86 @@ def test_causal_effect_on_treated():
         f = cs.effect_on_treated(y, t, *cs.cross_fit(X, y, t, LinearRegression(), LogisticRegression(C=1e6), seed=s))
         hit += f["lo"] <= -2 <= f["hi"]
     assert 0.91 < hit / 300 < 0.985
+
+
+# ── spatial (28.03.01) ──────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import spatial as area  # noqa: E402
+
+
+def _grid7():
+    return np.divmod(np.arange(49), 7)
+
+
+def test_spatial_travel_minutes():
+    t = area.travel_minutes([0, 0, 0], [0, 1, 2])
+    assert t[0] == approx([2, 9, 18])                                                            # own area is the floor, not 0
+    assert area.travel_minutes([0, 0, 0], [0, 1, 2], slow=[1, 2, 1])[0, 2] == approx(27)
+    r, c = _grid7()
+    t = area.travel_minutes(r, c)
+    assert t[0, 8] == approx(9 * math.sqrt(2)) and (t == t.T).all()
+    assert area.travel_minutes(r, c, slow=np.ones(49)) == approx(t)                                # open ground: no detour beats the straight line
+    mud = area.travel_minutes(r, c, slow=np.where(r == 3, 3, 1))
+    assert mud == approx(mud.T) and (mud >= t - 1e-9).all() and mud[0, 1] == approx(9)
+    r, c = np.divmod(np.arange(6), 3)                                                            # two rows of three; a very slow middle square is driven round
+    assert area.travel_minutes(r, c, slow=[1, 20, 1, 1, 1, 1])[0, 2] == approx(18 * math.sqrt(2))
+    with pytest.raises(ValueError):
+        area.travel_minutes([0, 0], [0, 1], slow=[1, 0])
+
+
+def test_spatial_evacuation_minutes():
+    assert area.evacuation_minutes(15) == 50 and area.evacuation_minutes(15, earlier=(5,)) == 70
+    assert area.evacuation_minutes(4, 3, 2, earlier=(1, 6)) == 3 + (2 + 2) + (12 + 2) + (8 + 2)
+    t = area.travel_minutes(*_grid7())
+    for earlier, reach in (((), 20), ((2,), 13), ((5,), 10), ((7.5,), 7.5)):                     # two drives must total 15 minutes on a 60-minute clock
+        assert ((area.evacuation_minutes(t, earlier=earlier) <= 60) == (t <= reach)).all()
+    assert (area.evacuation_minutes(t, earlier=(15,)) > 60).all()                                # a long first run uses up the second casualty's clock
+    with pytest.raises(ValueError):
+        area.evacuation_minutes(15, earlier=(-1,))
+
+
+def test_spatial_floating_catchment():
+    t = np.full((15, 2), 99.0)                                                                   # Luo and Wang (2003), Figure 3: tracts 1–15, physicians a and b
+    t[[0, 1, 2, 3, 5, 6, 8, 9], 0] = 10
+    t[[3, 4, 7, 10], 1] = 10
+    f = area.floating_catchment(t, [1, 1], np.ones(15), 30)
+    assert f["ratio"] == approx([1 / 8, 1 / 4]) and f["access"][[0, 3, 4, 14]] == approx([1 / 8, 3 / 8, 1 / 4, 0])
+    assert f["access"].sum() == approx(2) and f["left_out"] == 4
+    rng = np.random.default_rng(0)
+    t, people, supply = area.travel_minutes(*_grid7()), rng.integers(1, 9000, 49), np.where(np.arange(49) % 16 == 5, 20, 0)
+    for reach in (10, 30, 50):
+        f = area.floating_catchment(t, supply, people, reach)
+        assert (people * f["access"]).sum() == approx(supply.sum())                              # the weighted mean never moves
+        assert f["left_out"] == people[f["access"] == 0].sum()
+    f = area.floating_catchment([[10.0, 99.0]], [1, 1], [5], 10)                                   # a time equal to the reach counts; a site nobody reaches gets 0
+    assert f["access"] == approx([0.2]) and f["ratio"][1] == 0
+
+
+def test_spatial_place_site():
+    t = area.travel_minutes([0, 0, 0], [0, 1, 2], per_cell=10, floor=0)
+    p = area.place_site(t, [1, 0, 0], [10, 10, 10], 10, 1)
+    assert list(p["sites"]) == [1, 2] and list(p["in_reach"]) == [30, 20]
+    assert p["access"][:, 0] == approx([1 / 20 + 1 / 30, 1 / 20 + 1 / 30, 1 / 30]) and p["access"][:, 1] == approx([1 / 20, 1 / 10, 1 / 20])
+    rng = np.random.default_rng(1)
+    t, people, supply = area.travel_minutes(*_grid7()), rng.integers(1, 9000, 49), np.where(np.arange(49) % 16 == 5, 20, 0)
+    p = area.place_site(t, supply, people, 25, 12)
+    for k in (0, 17, 40):                                                                        # the shortcut equals scoring the whole map again
+        more = supply.astype(float)
+        more[p["sites"][k]] = 12
+        f = area.floating_catchment(t, more, people, 25)
+        assert p["access"][:, k] == approx(f["access"]) and p["left_out"][k] == f["left_out"] and p["lowest"][k] == approx(f["access"].min())
+    for i in range(49):                                                                          # best site for one area = the emptiest catchment that reaches it
+        near = t[i, p["sites"]] <= 25
+        assert p["in_reach"][p["access"][i].argmax()] == p["in_reach"][near].min() if near.any() else True
+
+
+def test_spatial_expected_left_out():
+    t = np.array([[30.0, 30.0], [99.0, 99.0]])
+    assert area.expected_left_out(t, [1, 0], [100, 0], 30, 2) == approx([25]) and area.place_site(t, [1, 0], [100, 0], 30, 1)["left_out"] == [0]
+    rng = np.random.default_rng(2)
+    t, people, supply = area.travel_minutes(*_grid7()), rng.integers(1, 9000, 49), np.where(np.arange(49) % 16 == 5, 20, 0)
+    exact = area.expected_left_out(t, supply, people, 30, 2)
+    draws = np.mean([area.place_site(t + rng.normal(0, 2, t.shape), supply, people, 30, 1)["left_out"] for _ in range(3000)], 0)
+    assert draws == approx(exact, rel=0.05, abs=150)                                             # the formula is the average over redrawn times
+    assert area.expected_left_out(t, supply, people, 30, 1e-6) == approx(area.place_site(t, supply, people, 30, 1)["left_out"])
+    with pytest.raises(ValueError):
+        area.expected_left_out(t, supply, people, 30, 0)

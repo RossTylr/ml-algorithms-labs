@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 105 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 106 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1160,3 +1160,15 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Three worlds, one answer of about -0.6 days;\nthe pathway worked in only one*
 
 <sub>P3 · explain · `28_specialised/02_causal/02_diff_in_diff_dowhy_double_ml.ipynb`</sub>
+
+### Spatial Accessibility to Care — 2SFCA
+
+Think of aid posts and villages. Each post has a fixed number of medics, shared by everyone who can get there in time. Step one: stand at each post and divide its medics among all the people who live within, say, half an hour. Step two: stand in each village and add up the shares from every post within half an hour. That total is the village's score: how many medics there are for each person, counting only the posts in reach. A village with no post in reach scores nothing.
+
+The longest journey that still counts is called the reach, and the planner chooses it. It is a hard line: a home just inside counts in full, and a home just outside counts for nothing. The area a post serves is its catchment. Two steps, with a catchment that moves from post to post, give the method its name: two-step floating catchment area, or 2SFCA.
+
+To choose a place for a new post, try it in every area in turn and look at all the scores again. The score says who could get to care, and it treats everyone in reach as equally likely to come. It does not say who went, how ill they were, or how long they waited.
+
+> 📈 *(central figure)*
+
+<sub>P5 · decide · `28_specialised/03_spatial/01_spatial_accessibility_to_care_2sfca.ipynb`</sub>

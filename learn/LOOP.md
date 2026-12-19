@@ -377,3 +377,10 @@
 - Sat 19 Dec 03:08 — 28.02.02 attempt 2 done by builder af5acf29d2c8297b1 (text only, cells 2 and 16; the quiz answer 5 and two causal.py docstrings repeated the same errors and were corrected too). Next: fresh skeptic round 2. validate --execute running detached: scratch/28.02.02/check.log.
 - Sat 19 Dec 03:16 — 28.02.02 validate --execute: PASS (W2 warning), 781 method tests pass, md5 unchanged. Skeptic round 2 launched.
 - Sat 19 Dec 03:19 — 28.02.02 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 03:19 — 28.03.01 started: builder launched, teachback=false; study luo2003 (no brief yet, so the builder reads the PDF and writes one).
+- Sat 19 Dec 03:37 — 28.03.01 attempt 1 done by builder ac0cd87fa17513b79 (its gates pass; W2, 2,148 words; new shared/methods/spatial.py and library/briefs/luo2003.md; clinicians per site, drive times and the 60-minute clock are ASSUMED, not in ASSUMPTIONS.md). Next: skeptic round 1. validate --execute running detached: scratch/28.03.01/check.log.
+- Sat 19 Dec 03:37 — 28.03.01 validate --execute: PASS (W2 warning), 787 method tests pass, md5 unchanged. The builder saw tests/test_harness.py::test_next_eligibility_is_status_not_ledger_history fail once, then pass 3 times; cause not known. Skeptic round 1 launched.
+- Sat 19 Dec 03:39 — 28.03.01 skeptic round 1 (ae6bea28d187e8140): REVISE, F1–F3, saved in scratch/28.03.01/round1.txt; pre-revision copy made. F-lines sent to builder ac0cd87fa17513b79 (attempt 2). Next: validate --execute, fresh skeptic round 2.
+- Sat 19 Dec 03:45 — 28.03.01 attempt 2 done by builder ac0cd87fa17513b79 (cells 2 and 12–16, evacuation_minutes in spatial.py with its test, quiz question 5; W2, 2,547 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/28.03.01/check.log.
+- Sat 19 Dec 03:45 — 28.03.01 validate --execute: PASS (W2 warning), 787 method tests pass, md5 unchanged; only cells 2 and 12–16 changed. Skeptic round 2 launched.
+- Sat 19 Dec 03:48 — 28.03.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

@@ -2,6 +2,7 @@
 test_every_public_function_is_documented_and_tested keeps it that way: a function added to a module's __all__ without
 the three registers, a hand-derived line, or a test_<family>_<function> here fails the suite."""
 import inspect
+import itertools
 import math
 import os
 import sys
@@ -15,6 +16,7 @@ from shared.methods import calculus as ca  # noqa: E402
 from shared.methods import classification as cl  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
+from shared.methods import graphical as gr  # noqa: E402
 from shared.methods import linalg as la  # noqa: E402
 from shared.methods import nonparametric as npb  # noqa: E402
 from shared.methods import numerics as nu  # noqa: E402
@@ -7355,3 +7357,121 @@ def test_spatial_bym2_draws():
     prior = area.bym2_draws(area.bym2_fit(np.zeros(4), np.full(4, 1e-9), net, area.bym2_grid(share=0.5)), 40_000)
     u = prior["spatial"] / (prior["sigma"] * math.sqrt(0.5))[:, None]     # no data: the spatial half is its prior
     assert u.var(0) == approx(net["per_area"], rel=0.03)
+
+
+# ── graphical (24.01.01) ────────────────────────────────────────────────────────────────────────────────────────────
+VEE = {"age": (), "disease": (), "test": ("age", "disease")}
+PAIR34 = [(("a",), [1, 3]), (("a", "b"), [[3, 1], [1, 3]])]                # log-odds ln 3 for a, 0 for b, agreement worth 3
+
+
+def _grid_factors(h, J):
+    """A small grid written out as tables, for checking the fast versions."""
+    R, C = h.shape
+    one = [(((r, c),), np.exp([0, h[r, c]])) for r in range(R) for c in range(C)]
+    two = [((v, w), np.exp(J * np.eye(2))) for (v,), _ in one for w in ((v[0] + 1, v[1]), (v[0], v[1] + 1)) if w[0] < R and w[1] < C]
+    return one + two
+
+
+def test_graphical_d_separated():
+    import networkx as nx
+    assert gr.d_separated(VEE, "age", "disease") and not gr.d_separated(VEE, "age", "disease", ("test",))
+    chain = {"a": (), "b": ("a",), "c": ("b",), "copy of b": ("b",)}
+    assert not gr.d_separated(chain, "a", "c") and gr.d_separated(chain, "a", "c", ("b",))
+    assert not gr.d_separated(chain, "a", "c", ("copy of b",))             # knowing a child of the middle one does not shut the pipe
+    r = np.random.default_rng(0)
+    for _ in range(200):                                                   # against networkx on random drawings
+        up = {i: tuple(j for j in range(i) if r.random() < 0.3) for i in range(7)}
+        g = nx.DiGraph([(j, i) for i in up for j in up[i]])
+        g.add_nodes_from(range(7))
+        a, b, *z = r.permutation(7)[: r.integers(2, 6)].tolist()
+        assert gr.d_separated(up, a, b, tuple(z)) == nx.is_d_separator(g, {a}, {b}, set(z))
+    with pytest.raises(ValueError):
+        gr.d_separated(VEE, "age", "test", ("test",))
+
+
+def test_graphical_cliques():
+    import networkx as nx
+    ring = gr.cliques([("a", "b"), ("b", "c"), ("c", "d"), ("d", "a")])
+    assert len(ring) == 2 and all(len(c) == 3 for c in ring)
+    assert sorted(gr.cliques([(*VEE[v], v) for v in VEE])) == [("age", "disease", "test")]
+    assert sorted(gr.cliques([("a",), ("a", "b"), ("b", "c")])) == [("a", "b"), ("b", "c")]
+    L = 4
+    pairs = [s for s, _ in _grid_factors(np.zeros((L, L)), 1.0)]
+    by_row = gr.cliques(pairs, order=[(r, c) for r in range(L) for c in range(L)])
+    assert max(map(len, by_row)) == L + 1                                  # an L × L grid: treewidth L
+    g = nx.Graph([p for c in by_row for p in itertools.combinations(c, 2)])
+    assert nx.is_chordal(g) and {frozenset(c) for c in nx.find_cliques(g)} == {frozenset(c) for c in by_row}
+    with pytest.raises(ValueError):
+        gr.cliques([("a", "b")], order=["a"])
+
+
+def test_graphical_fit_tables():
+    data = {"ill": [1] * 4 + [0] * 8, "high": [1, 1, 1, 0] + [1] + [0] * 7}
+    (_, ill), (scope, high) = gr.fit_tables(data, {"ill": (), "high": ("ill",)})
+    assert scope == ("ill", "high") and high[:, 1] == approx([2 / 10, 4 / 6]) and ill == approx([9 / 14, 5 / 14])
+    three = gr.fit_tables({"x": [0, 2, 2]}, {"x": ()}, levels={"x": 3}, pseudo=0)[0][1]
+    assert three == approx([1 / 3, 0, 2 / 3])
+
+
+def test_graphical_joint_table():
+    assert gr.joint_table([(("a", "b"), [[3, 1], [1, 3]])], "ab") == approx(np.array([[3, 1], [1, 3]]) / 8)
+    skew = [(("b", "a"), [[1, 2, 3], [4, 5, 6]])]                          # axes follow names, not the order in the scope
+    assert gr.joint_table(skew, "ab") == approx(np.array([[1, 4], [2, 5], [3, 6]]) / 21)
+
+
+def test_graphical_sum_product():
+    net = [(("ill",), [0.9, 0.1]), (("ill", "high"), [[0.8, 0.2], [0.2, 0.8]])]
+    out = gr.sum_product(net, {"high": 1})
+    assert out["marginals"]["ill"][1] == approx(4 / 13) and out["settled"]
+    r = np.random.default_rng(1)
+    for _ in range(30):                                                    # tree-shaped drawings, some tables with two parents
+        k = r.integers(2, 4, 6)
+        up = {0: (), 1: (), 2: (0, 1), 3: (2,), 4: (2,), 5: (4,)}
+        tree = [((*up[v], v), r.random([k[u] for u in (*up[v], v)]) + 0.05) for v in up]
+        seen = {int(v): int(r.integers(k[v])) for v in r.permutation(6)[: r.integers(0, 4)]}
+        joint = gr.joint_table(tree, range(6))
+        cut = joint[tuple(slice(seen[v], seen[v] + 1) if v in seen else slice(None) for v in range(6))]
+        out = gr.sum_product(tree, seen)
+        assert out["settled"] and out["sweeps"] <= 6
+        for v in set(range(6)) - set(seen):
+            assert out["marginals"][v] == approx(cut.sum(tuple(i for i in range(6) if i != v)) / cut.sum())
+    with pytest.raises(ValueError):
+        gr.sum_product([(("a", "b"), np.eye(2)), (("a",), [1, 0])], {"b": 1})
+
+
+def test_graphical_gaussian_log_odds():
+    past = {"ill": [0, 0, 1, 1], "test": [-1, 1, 1, 3]}
+    out = gr.gaussian_log_odds(past, {"test": [2, 1]}, {"test": ("ill",)}, "ill")
+    assert out["test"] == approx([2, 0]) and out["prior"] == approx([0, 0])
+    r = np.random.default_rng(2)                                           # a bell-shaped network with known numbers, and a copy
+    n, d = 200_000, r.random(200_000) < 0.3
+    age = r.normal(0, 1, n)
+    a = 1.5 * d + 0.5 * age + r.normal(0, 1, n)
+    data = {"ill": d.astype(int), "age": age, "a": a, "copy": a + r.normal(0, 0.1, n)}
+    drawn = gr.gaussian_log_odds(data, data, {"a": ("ill", "age"), "copy": ("a",)}, "ill")
+    assert set(drawn) == {"prior", "a"}                                    # the copy says nothing once the reading is known
+    assert drawn["a"] == approx(1.5 * (a - 0.5 * age - 0.75), abs=0.15)
+    assert np.mean(1 / (1 + np.exp(-drawn["a"] - drawn["prior"]))) == approx(0.3, abs=0.005)
+
+
+def test_graphical_grid_sum_product():
+    pair = gr.grid_sum_product(np.array([[LN3, 0.0]]), LN3)
+    assert pair["p"] == approx(np.array([[3 / 4, 5 / 8]])) and pair["settled"].all()
+    assert gr.sum_product(PAIR34)["marginals"]["b"][1] == approx(5 / 8)
+    h = np.random.default_rng(3).normal(0, 1, (2, 3, 3))                   # loops: the same fixed point as the general version
+    fast = gr.grid_sum_product(h, 0.8, tol=1e-12)["p"]
+    slow = gr.sum_product(_grid_factors(h[1], 0.8), sweeps=500, tol=1e-13)["marginals"]
+    assert fast[1] == approx(np.array([[slow[r, c][1] for c in range(3)] for r in range(3)]))
+    assert gr.grid_sum_product(h, 0.0)["p"] == approx(1 / (1 + np.exp(-h)))
+    assert not gr.grid_sum_product(h, 0.8, sweeps=2)["settled"].any()
+
+
+def test_graphical_grid_exact():
+    assert gr.grid_exact(np.array([[LN3, 0.0]]), LN3) == approx(np.array([[3 / 4, 5 / 8]]))
+    assert gr.grid_exact(np.array([[LN3], [0.0]]), LN3) == approx(np.array([[3 / 4], [5 / 8]]))
+    h = np.random.default_rng(4).normal(0, 1, (3, 4))                      # against every one of the 4,096 labellings
+    joint = gr.joint_table(_grid_factors(h, 0.8), [(r, c) for r in range(3) for c in range(4)])
+    truth = [joint.take(1, axis=i).sum() for i in range(12)]
+    assert gr.grid_exact(h, 0.8).ravel() == approx(truth)
+    tree = np.random.default_rng(5).normal(0, 1, (1, 9))                   # one row is a chain, where messages are exact
+    assert gr.grid_exact(tree, 1.5) == approx(gr.grid_sum_product(tree, 1.5, tol=1e-12)["p"])

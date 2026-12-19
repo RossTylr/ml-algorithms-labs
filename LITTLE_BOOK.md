@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 114 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 115 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1198,6 +1198,24 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · explain · `23_bayesian/03_programming/03_bayesian_disease_mapping_bym_car.ipynb`</sub>
+
+## 24 — Probabilistic Graphical Models
+
+### Bayesian Networks, MRFs & Belief Propagation
+
+Picture a case discussion held entirely by passing notes. Each person knows one thing: one has the first blood test, one has the patient's age, and one holds the question "is this patient ill?". Each may write only to the people they are linked to. A note says: "from what I have heard from everyone but you, this is how likely each possibility looks." Everyone multiplies together the notes they receive and writes again. When the notes stop changing, the person holding the question multiplies theirs and has the answer: the chance of disease.
+
+The drawing of who is linked to whom is the *network*. When the links are arrows ("this result depends on that"), it is called a *Bayesian network*. When they are plain lines ("these two tend to agree"), it is a *Markov random field*, which suits a scan, where neighbouring dots (*pixels*) tend to be the same tissue.
+
+Three things can be read from the drawing:
+
+- **When a result is no news** (its long name is *d-separation*). If the second test only repeats the first, then once you know the first, the second tells you nothing more. A shared result does the opposite. Suppose age and disease are unrelated, but either can push a test up. Once that test is high, age matters: in an older patient, age may be the explanation, so disease is a little less likely.
+- **Who must sit together** (a *clique*). Some facts cannot be weighed one by one, so they share one table of chances. The biggest such group decides how much work an exact answer takes.
+- **When the notes can be trusted.** If no chain of notes can come back to the person who started it (a *tree*), the answer is exact. If there is a *loop*, your own note can return sounding like a second opinion. The answer is then only approximate, and can be too sure.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `24_pgm/01_networks/01_bayesian_networks_mrfs_belief_propagation.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

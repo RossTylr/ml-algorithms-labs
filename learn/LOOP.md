@@ -441,3 +441,12 @@
 - Sat 19 Dec 14:07 — 23.03.03 attempt 2 done by builder a691866240a1bdcd8 (cells 3, 6, 7, 12–16; quiz Q3, Q5; W2, 2,924 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.03.03/check.log.
 - Sat 19 Dec 14:11 — 23.03.03 validate --execute: PASS (W2 warning), 845 method tests pass, md5 unchanged. On mains, battery 47%. Skeptic round 2 launched.
 - Sat 19 Dec 14:14 — 23.03.03 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 14:14 — 24.01.01 started (P1, predict, teachback=false, no study). On mains, battery 51%. Builder launched.
+- Sat 19 Dec 14:52 — 24.01.01 attempt 1 done by builder a35d214d59063a408 (W2, 2,972 words). Next: skeptic round 1. validate --execute running detached: scratch/24.01.01/check.log.
+- Sat 19 Dec 14:55 — 24.01.01 validate --execute: PASS (W2 warning), 854 method tests pass, md5 unchanged. Battery 67%, unplugged. Skeptic round 1 launched.
+- Sat 19 Dec 14:57 — Ross asked to pause all work for today. 24.01.01 attempt 1 is built and passed validate --execute (md5 58f64a36e14d363aef14e88d81e0fcba); skeptic round 1 (ab14086532f718102) was stopped before it reported. Not committed; copy in scratch/24.01.01/attempt1.ipynb. Next, when Ross says carry on: launch a fresh skeptic round 1. PAUSED
+- Sat 19 Dec 22:24 — Ross said carry on. 24.01.01 unchanged since its passing validate --execute (md5 58f64a36e14d363aef14e88d81e0fcba). Battery 70%, unplugged; pause at 6%. Fresh skeptic round 1 launched.
+- Sat 19 Dec 22:28 — 24.01.01 skeptic round 1 (abf6b8ae415cb0444): REVISE, F1–F3, saved in scratch/24.01.01/round1.txt; pre-revision copy made. F-lines sent to builder a35d214d59063a408 (attempt 2). Next: validate --execute (about 3 min), fresh skeptic round 2. Battery 68%.
+- Sat 19 Dec 22:46 — 24.01.01 attempt 2 done by builder a35d214d59063a408 (cells 6, 7, 12, 13, 16; quiz Q5; W2, 3,514 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/24.01.01/check.log.
+- Sat 19 Dec 22:51 — 24.01.01 validate --execute: PASS (W2 warning), 854 method tests pass, md5 unchanged. Battery 54%, unplugged. Skeptic round 2 launched.
+- Sat 19 Dec 22:54 — 24.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

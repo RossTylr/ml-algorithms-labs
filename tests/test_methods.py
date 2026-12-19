@@ -16,6 +16,7 @@ from shared.methods import classification as cl  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
 from shared.methods import linalg as la  # noqa: E402
+from shared.methods import nonparametric as npb  # noqa: E402
 from shared.methods import numerics as nu  # noqa: E402
 from shared.methods import optimisation as op  # noqa: E402
 from shared.methods import probability as pr  # noqa: E402
@@ -7223,3 +7224,71 @@ def test_search_bayes_search():
     assert len(set(r["tried"])) == 10 and abs(x[r["tried"][r["scores"].argmax()]] - 0.62) <= 0.011
     again = se.bayes_search(lambda i: 0.0, [0, 1], [0], 5, "sd", repeat=True, settings=S)
     assert len(again["tried"]) == 5 and set(again["tried"]) == {0, 1}     # options may be tried twice
+
+
+# ── nonparametric (23.03.02) ────────────────────────────────────────────────────────────────────────────────────────
+UNIT = {"m0": 0, "k0": 1, "a0": 1, "b0": 1}
+TOGETHER = 0.59517618                                                     # two patients at 0: 0.36755260/(0.36755260 + 0.25)
+
+
+def test_nonparametric_crp_log_prior():
+    assert [math.exp(npb.crp_log_prior(s, 1)) for s in ([2, 1], [3])] == approx([1 / 6, 1 / 3])
+    assert math.exp(npb.crp_log_prior([1, 1], 2)) == approx(2 / 3)
+
+
+def test_nonparametric_crp_groups():
+    assert npb.crp_groups(3, 1) == approx([1 / 3, 1 / 2, 1 / 6])
+    p = npb.crp_groups(500, 2.5)
+    assert p.sum() == approx(1) and p @ np.arange(1, 501) == approx((2.5 / (2.5 + np.arange(500))).sum())
+
+
+def test_nonparametric_group_log_evidence():
+    assert npb.group_log_evidence([0], UNIT) == approx(-1.38629436)
+    assert math.exp(npb.group_log_evidence([0, 0], UNIT)) == approx(0.36755260 / 4)
+    base = {"m0": [0.3, -1], "k0": 0.4, "a0": 2, "b0": [0.5, 1.5]}        # against a brute-force average over centre and spread
+    x, (c, v) = np.array([[0.2, 1.0], [1.1, -0.4], [-0.3, 0.1]]), np.meshgrid(np.linspace(-30, 30, 6001), np.exp(np.linspace(-6, 9, 1501)))
+    whole = 0.0
+    for j in range(2):
+        m, b = base["m0"][j], base["b0"][j]
+        f = b ** 2 * v ** -3 * np.exp(-b / v) * np.sqrt(0.4 / (2 * np.pi * v)) * np.exp(-0.4 * (c - m) ** 2 / (2 * v))
+        for xi in x[:, j]:
+            f = f * np.exp(-(xi - c) ** 2 / (2 * v)) / np.sqrt(2 * np.pi * v)
+        whole += math.log((f * v).sum() * 0.01 * 0.01)
+    assert npb.group_log_evidence(x, base) == approx(whole, abs=2e-3)
+
+
+def test_nonparametric_dp_exact():
+    two = npb.dp_exact([0, 0], 1, UNIT)
+    assert two["together"][0, 1] == approx(TOGETHER) and two["groups"] == approx([TOGETHER, 1 - TOGETHER])
+    r = npb.dp_exact([0, 0.1, 4, 4.2, 9], 1, UNIT)
+    assert len(r["prob"]) == 52 and r["prob"].sum() == approx(1) and r["together"][0, 1] > r["together"][0, 4]
+    with pytest.raises(ValueError):
+        npb.dp_exact(np.zeros(11), 1, UNIT)
+
+
+def test_nonparametric_dp_sample():
+    x = np.array([[0.0, 0.2], [0.3, -0.1], [2.5, 2.0], [2.2, 2.4], [5.0, -1.0], [0.1, 2.2]])
+    base = {"m0": 0, "k0": 0.2, "a0": 2, "b0": [0.3, 0.6]}
+    truth = npb.dp_exact(x, 0.7, base)
+    for jumps in (0, 5):                                                  # one patient at a time, then with merge–split moves
+        z = npb.dp_sample(x, 0.7, base, chains=4, draws=10_000, burn=100, thin=1, jumps=jumps)["labels"].reshape(-1, 6)
+        assert np.bincount(z.max(1), minlength=6) / len(z) == approx(truth["groups"], abs=0.02)
+        assert (z[:, :, None] == z[:, None, :]).mean(0) == approx(truth["together"], abs=0.02)
+    two = npb.dp_sample([0, 0], 1, UNIT, draws=10_000, burn=10, thin=1)["labels"]
+    assert (two[..., 0] == two[..., 1]).mean() == approx(TOGETHER, abs=0.02)
+    assert npb.dp_sample([1.0], 1, UNIT, draws=10)["labels"].max() == 0
+    a = npb.dp_sample(np.zeros((1, 1)), (3, 2), UNIT, draws=10_000)["alpha"]   # one patient says nothing: the prior, mean 1.5
+    assert a.mean() == approx(1.5, abs=0.05)
+    same = [npb.dp_sample(x, 1, base, draws=50, seed=3)["labels"] for _ in range(2)]
+    assert (same[0] == same[1]).all()
+
+
+def test_nonparametric_dp_assign():
+    p, ld = npb.dp_assign([0], [0], [0], 1, UNIT)
+    assert p[0] == approx([TOGETHER, 1 - TOGETHER]) and math.exp(ld[0]) == approx(0.30877630)
+    x, base = np.array([0.0, 0.4, 3.0, 3.1]), {"m0": 1, "k0": 0.3, "a0": 2, "b0": 0.5}
+    truth, last = npb.dp_exact(x, 1.3, base), npb.dp_exact(x[:3], 1.3, base)   # placing the fourth patient = listing all four
+    by_hand = sum(w * npb.dp_assign(x[:3], z, x[3:], 1.3, base)[0][0, z[2]] * math.exp(npb.dp_assign(x[:3], z, x[3:], 1.3, base)[1][0])
+                  for z, w in zip(last["labels"], last["prob"]))
+    total = sum(w * math.exp(npb.dp_assign(x[:3], z, x[3:], 1.3, base)[1][0]) for z, w in zip(last["labels"], last["prob"]))
+    assert by_hand / total == approx(truth["together"][2, 3])

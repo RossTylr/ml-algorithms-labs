@@ -426,3 +426,10 @@
 - Sat 19 Dec 11:31 — 23.03.01 attempt 2 done by builder a2d3c8f2fe251f21a (cells 2 and 9–13; quiz Q1, Q4, Q5; W2, 2,629 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.03.01/check.log.
 - Sat 19 Dec 11:36 — 23.03.01 validate --execute: PASS (W2 warning), 833 method tests pass, md5 unchanged. Battery 45%. Skeptic round 2 launched.
 - Sat 19 Dec 11:39 — 23.03.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sat 19 Dec 11:39 — 23.03.02 started: builder launched, teachback=true; asked to save its work to scratch as it goes. Mac on battery (45%); pause at 6%.
+- Sat 19 Dec 12:12 — 23.03.02 attempt 1 done by builder a1b75ffe09203af45 (its gates pass; W2, 2,610 words; about 3.5 min to re-run; new shared/methods/nonparametric.py; concentration, base measure, reading sets and the 0.9 line are ASSUMED, not in ASSUMPTIONS.md). Next: skeptic round 1. validate --execute running detached: scratch/23.03.02/check.log.
+- Sat 19 Dec 12:15 — 23.03.02 validate --execute: PASS (W2 warning), 840 method tests pass, md5 unchanged. Battery 25%. Skeptic round 1 launched.
+- Sat 19 Dec 12:18 — 23.03.02 skeptic round 1 (a524b7f2f641949ce): REVISE, F1–F3, saved in scratch/23.03.02/round1.txt; pre-revision copy made. F-lines sent to builder a1b75ffe09203af45 (attempt 2). Next: validate --execute (about 3.5 min), fresh skeptic round 2.
+- Sat 19 Dec 12:23 — 23.03.02 attempt 2 done by builder a1b75ffe09203af45 (cells 0, 1, 12, 13 and 16; quiz Q5; W2, 2,945 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/23.03.02/check.log.
+- Sat 19 Dec 12:28 — 23.03.02 validate --execute: PASS (W2 warning), 840 method tests pass, md5 unchanged. Battery 19%. Skeptic round 2 launched.
+- Sat 19 Dec 12:38 — 23.03.02 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 112 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 113 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1182,6 +1182,14 @@ Two things follow. The answer belongs to the line as written: "what being prescr
 > 📈 *One line added, another question answered: with the share taken in the model, 95% ranges held the effect of every dose in 0.946 of trials, not 0.660*
 
 <sub>P3 · explain · `23_bayesian/03_programming/01_pymc_stan_numpyro.ipynb`</sub>
+
+### Bayesian Nonparametrics
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *1,000 patients, all settings of the three choices: likeliest count of groups of 1% or more was {say(6)} with six readings and {say(4)} with four*
+
+<sub>P1 · predict · `23_bayesian/03_programming/02_bayesian_nonparametrics.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

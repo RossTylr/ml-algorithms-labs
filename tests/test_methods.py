@@ -459,6 +459,21 @@ def test_probability_normal_ppf():
     assert pr.normal_ppf(0.975) == approx(1.959964, abs=1e-6)
 
 
+def test_probability_normal_mix_cdf():
+    assert pr.normal_mix_cdf([0, 1], [0.5, 0.5], [-1, 1], [1, 1]) == approx([0.5, 0.73862493])
+    assert pr.normal_mix_cdf(7.0, [1.0], [7.0], [4.0]) == approx(0.5)
+
+
+def test_probability_normal_mix_ppf():
+    assert pr.normal_mix_ppf(0.5, [0.5, 0.5], [-1, 1], [1, 1]) == approx(0, abs=1e-12)
+    assert pr.normal_mix_ppf(0.73862493, [0.5, 0.5], [-1, 1], [1, 1]) == approx(1, abs=1e-7)
+    assert pr.normal_mix_ppf(0.975, [1.0], [0.0], [1.0]) == approx(1.959964, abs=1e-6)
+    rng = np.random.default_rng(0)                                        # many at once; undoes the cdf; NaN stays NaN
+    w = rng.dirichlet([1, 1, 1], (4, 5)); mu, sd = rng.normal(0, 5, (4, 5, 3)), rng.uniform(0.5, 4, (4, 5, 3))
+    assert pr.normal_mix_cdf(pr.normal_mix_ppf(0.2, w, mu, sd), w, mu, sd) == approx(np.full((4, 5), 0.2), abs=1e-9)
+    assert np.isnan(pr.normal_mix_ppf(0.5, [0.5, 0.5], [np.nan, 1], [1, 1]))
+
+
 # ── statistics ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_statistics_mean():
     assert st.mean([1, 2, 3, 4]) == 2.5
@@ -968,6 +983,36 @@ def test_regression_gp_predict():
     ex = rg.gp_condition(x, y, "rbf*per", GP_TH["rbf*per"], 0.7)
     sp = rg.gp_predict(rg.gp_sparse(x, y, x, "rbf*per", GP_TH["rbf*per"], 0.7, jitter=0), xs)   # sparse with z = x
     assert sp["mean"] == approx(rg.gp_predict(ex, xs)["mean"], abs=1e-6) and sp["sd_f"] == approx(rg.gp_predict(ex, xs)["sd_f"], abs=1e-5)
+
+
+def test_regression_gp_fit_shared():
+    f = rg.gp_fit_shared([[1, -1], [3, -3]], "rbf", x=[0, 100], mean=0.0, bounds={"ell": (0.5, 1)})
+    assert f["lml"] == approx(-8.89462996) and f["theta"]["sd"] ** 2 + f["noise_sd"] ** 2 == approx(5, abs=1e-4)
+    rng = np.random.default_rng(8)
+    x = np.arange(48.0); L = np.linalg.cholesky(rg.gp_kernel(x, x, "rbf+per", GP_TH["rbf+per"]) + 0.49 * np.eye(48))
+    Y = 70 + rng.normal(size=(60, 48)) @ L.T
+    f = rg.gp_fit_shared(Y, "rbf+per", mean=70.0, bounds={"period": (23.99, 24.01)})
+    assert f["lml"] == approx(sum(rg.gp_condition(x, y, "rbf+per", f["theta"], f["noise_sd"], 70.0)["lml"] for y in Y))
+    assert f["lml"] >= sum(rg.gp_condition(x, y, "rbf+per", GP_TH["rbf+per"], 0.7, 70.0)["lml"] for y in Y)   # beats the truth's
+    assert f["noise_sd"] == approx(0.7, rel=0.05) and f["theta"]["ell"] == approx(3, rel=0.15)                # and is near it
+    one = rg.gp_fit(x, Y[0], "rbf", mean=70.0)                             # one patient: gp_fit
+    assert rg.gp_fit_shared(Y[:1], "rbf", mean=70.0)["lml"] == approx(one["lml"], abs=1e-3)
+
+
+def test_regression_gp_rolling():
+    A = {"kind": "rbf", "theta": {"sd": 1, "ell": 1}, "noise_sd": 1.0, "mean": 0.0}; B = {**A, "mean": 2.0}
+    r = rg.gp_rolling([2, 0], [A, B], leads=(1, 2))
+    assert r["mean"][0, 1, 0, 0] == approx(0.60653066) and r["sd"][1, 0, 0] == approx(1.34761281)
+    assert r["log_evidence"][0, 1, 0] == approx(-2.26551212) and r["share"][0, 1] == approx([0.26894142, 0.73105858])
+    assert r["share"][0, 0] == approx([0.5, 0.5]) and r["mean"][0, 0, 1] == approx([0, 2]) and np.isnan(r["mean"][0, 1, 1]).all()
+    rng = np.random.default_rng(2)                                        # the same answer as refitting after every reading
+    x = np.sort(rng.uniform(0, 72, 30)); Y = rng.normal(70, 3, (3, 30)); th = GP_TH["rbf+per"]
+    r = rg.gp_rolling(Y, [{"kind": "rbf+per", "theta": th, "noise_sd": 0.7, "mean": 70.0}], leads=(1, 5), x=x)
+    for t in (1, 12, 25):
+        for p in range(3):
+            m = rg.gp_condition(x[:t], Y[p, :t], "rbf+per", th, 0.7, 70.0); q = rg.gp_predict(m, x[[t, t + 4]])
+            assert r["mean"][p, t, :, 0] == approx(q["mean"], abs=1e-8) and r["sd"][t, :, 0] == approx(q["sd_y"], abs=1e-8)
+            assert r["log_evidence"][p, t, 0] == approx(m["lml"], abs=1e-8)
 
 # ── classification ──────────────────────────────────────────────────────────────────────────────────────────────────
 def test_classification_sigmoid():
@@ -7107,3 +7152,19 @@ def test_evaluation_referral():
     two = ev.referral([w, [0] * 5], [d, d], [0.2])
     assert two["left"][0] == approx([0.2, 0]) and np.isnan(two["caught"][0, 1])
     assert ev.referral(w, np.exp(d), [0.6])["left"] == approx(ev.referral(w, d, [0.6])["left"])
+
+
+def test_evaluation_interval_score():
+    assert ev.interval_score([12, 15, 9.5], 10, 14) == approx([4, 44, 24])
+    y = np.random.default_rng(0).normal(size=400)                         # 40 x the two pinball losses
+    pin = rg.pinball_loss(y, np.full(400, -1.5), 0.025) + rg.pinball_loss(y, np.full(400, 2.0), 0.975)
+    assert ev.interval_score(y, -1.5, 2.0).mean() == approx(40 * pin)
+
+
+def test_evaluation_onset_alarms():
+    s, o = [[0, 2, 0, 1, 3], [0, 3, 1, 0, 3]], [1, np.nan]
+    assert ev.onset_alarms(s, o, 2)["delay"] == approx([3]) and ev.onset_alarms(s, o, 0.5)["delay"] == approx([2])
+    r = ev.onset_alarms(s, o, 2)
+    assert r["false"] == approx(0.4) and r["ever"] == 1 and ev.onset_alarms(s, o, 5)["delay"][0] == np.inf
+    late = ev.onset_alarms(s, o, 2, first=2)                              # the ring at index 1 is ignored
+    assert late["false"] == approx(1 / 3) and late["delay"] == approx([3])

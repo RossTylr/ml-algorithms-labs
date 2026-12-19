@@ -9,7 +9,8 @@ __all__ = ["add_intercept", "ols_fit", "ols_gd", "predict", "r_squared", "levera
            "poly_predict", "poly_weights", "poly_cv_mse", "bias_variance", "elastic_net_cd", "elastic_net_path",
            "elastic_net_cv", "relative_risk", "bayes_linear_fit", "bayes_linear_predict", "bayes_linear_sample",
            "prior_coverage", "pinball_loss", "quantile_fit", "huber_fit", "ransac_trials", "ransac_fit",
-           "isotonic_fit", "isotonic_predict", "gp_kernel", "gp_condition", "gp_fit", "gp_sparse", "gp_predict"]
+           "isotonic_fit", "isotonic_predict", "gp_kernel", "gp_condition", "gp_fit", "gp_sparse", "gp_predict",
+           "gp_fit_shared", "gp_rolling"]
 
 
 def _X(X) -> np.ndarray:
@@ -1200,3 +1201,106 @@ def gp_predict(model: dict, x_new) -> dict:
         var = _gp_diag(kind, th) - np.sum(v ** 2, 0)
     var = np.maximum(var, 0.0)
     return {"mean": mu, "sd_f": np.sqrt(var), "sd_y": np.sqrt(var + model["noise_sd"] ** 2)}
+
+
+# ── one prior learnt from many patients, and every forecast from one factorisation (23.02.02) ───────────────────────
+def gp_fit_shared(Y, kind: str, x=None, mean: float | None = None, bounds: dict | None = None, n_starts: int = 6,
+                  seed: int = 42) -> dict:
+    """One set of kernel settings learnt from many patients read at the same times: a prior for the next patient.
+
+    🗣️ Plain: gp_fit learns a patient's settings from that patient alone, so it has nothing to say until there are
+    readings. Here the past patients vote together: which single set of settings makes all their charts, taken one
+    patient at a time, most probable? A new patient can then start from that set before the first reading. How far
+    patients' usual levels differ is part of what is learnt, because every chart is measured from one common mean.
+    💻 Developer: Y is (patients, times), no gaps; x the shared times (default 0, 1, …); mean defaults to Y.mean() and
+    is then fixed. All patients share K, so with S = RᵀR, R = Y − mean, one evaluation costs one O(n³) Cholesky
+    whatever the number of patients: −Σ lml = ½tr(K⁻¹S) + P·Σlog Lᵢᵢ + (Pn/2)log 2π, gradient
+    −½tr((K⁻¹SK⁻¹ − P·K⁻¹)∂K/∂log θⱼ). L-BFGS-B over the log-settings from n_starts seeded Latin-hypercube starts; the
+    default bounds are gp_fit's, with s the SD of every reading. Returns {"kind", "theta", "noise_sd", "mean", "lml",
+    "starts"}; lml is the total over patients.
+    🔬 Technical: type-II maximum likelihood for exchangeable patients: y_p | θ ~ N(m1, K_θ + σₙ²I) independently, and
+    θ̂ = argmax Σ_p log p(y_p | θ) (empirical Bayes; the settings' own uncertainty is ignored, and shrinks as patients
+    are added). With one patient it is gp_fit. If patients are of several kinds the result is a compromise between them.
+
+    Hand-derived: patients [1, −1] and [3, −3], readings 100 h apart, mean 0, rbf with ell capped at 1 h: no two readings
+    covary, so the total depends only on v = sd² + noise_sd² and peaks at v = (1 + 1 + 9 + 9)/4 = 5, where
+    lml = −2(log 2π + log 5 + 1) = −8.89462996.
+    """
+    from scipy.linalg import cho_solve
+    from scipy.optimize import minimize
+    Y = np.atleast_2d(np.asarray(Y, float))
+    P, n = Y.shape
+    x = np.arange(n, dtype=float) if x is None else np.asarray(x, float).ravel()
+    mean = float(Y.mean()) if mean is None else float(mean)
+    S, names = (Y - mean).T @ (Y - mean), GP_PARAMS[kind]
+    s, span, dmin = float(np.std(Y)) or 1.0, float(np.ptp(x)) or 1.0, float(np.diff(np.unique(x)).min()) if n > 1 else 1.0
+    B = {"sd": (s / 100, 10 * s), "sd_p": (s / 100, 10 * s), "ell": (dmin / 2, 10 * span), "ell_p": (0.05, 20.0),
+         "period": (2 * dmin, span), "noise_sd": (s / 1000, 2 * s)}
+    B.update(bounds or {})
+    lb, ub = (np.log([B[k][j] for k in (*names, "noise_sd")]) for j in (0, 1))
+
+    def nlml(lp):
+        K, G = _gp_cov(x, x, kind, dict(zip(names, np.exp(lp[:-1]))), grad=True)
+        sn2 = np.exp(2 * lp[-1])
+        try:
+            L = np.linalg.cholesky(K + sn2 * np.eye(n))
+        except np.linalg.LinAlgError:
+            return 1e25, np.zeros_like(lp)
+        Ki = cho_solve((L, True), np.eye(n))
+        W = Ki @ S @ Ki - P * Ki
+        v = 0.5 * np.sum(Ki * S) + P * np.log(np.diag(L)).sum() + 0.5 * P * n * np.log(2 * np.pi)
+        return float(v), np.array([-0.5 * np.sum(W * Gj) for Gj in G] + [-np.trace(W) * sn2])
+
+    rng = np.random.default_rng(seed)
+    u = (np.argsort(rng.random((len(lb), n_starts)), axis=1) + rng.random((len(lb), n_starts))) / n_starts
+    runs = [minimize(nlml, lb + (ub - lb) * u[:, k], jac=True, method="L-BFGS-B", bounds=list(zip(lb, ub)))
+            for k in range(n_starts)]
+    best = min(runs, key=lambda r: r.fun)
+    e = np.exp(best.x)
+    return {"kind": kind, "theta": {k: float(v) for k, v in zip(names, e)}, "noise_sd": float(e[-1]), "mean": mean,
+            "lml": -float(best.fun), "starts": np.array([-float(r.fun) for r in runs])}
+
+
+def gp_rolling(Y, priors, shares=None, leads=(1,), x=None) -> dict:
+    """Every forecast a Gaussian process would have made after each new reading, under one prior or several.
+
+    🗣️ Plain: after each reading the forecast is redrawn, using only the readings so far. Given several priors, each is
+    a different belief about what kind of patient this is. Every reading is first predicted by each prior, then shown to
+    them; a prior that gave the reading a high chance gains belief, one that was surprised loses it. The answer mixes the
+    priors' forecasts by the belief each has earned, so the band can widen when a patient stops looking steady.
+    💻 Developer: Y is (patients, n), no gaps, at shared times x; priors a list of dicts with "kind", "theta", "noise_sd"
+    and "mean" (gp_fit_shared returns one); shares their prior weights (default equal); leads counted in readings.
+    L = cholesky(K + σ²I) once per prior, e = L⁻¹(y − m). The leading t × t block of L is the Cholesky of the first t
+    readings, so after t readings the forecast of reading u has mean m + Σ_{i<t} L[u, i]e[i] and variance
+    Σ_{t≤i≤u} L[u, i]²; log evidence is the running sum of log N(y_t | one-ahead forecast). Returns "mean"
+    (patients, t, lead, prior), "sd" (t, lead, prior) for a new reading, "log_evidence" and "share" (patients, t, prior),
+    t = 0 … n readings seen; a target past the end is NaN. O(n³) once per prior, then O(n) per patient, reading and lead.
+    🔬 Technical: f | k ~ GP(m_k, K_k) for the whole record, with prior probability π_k. p(y_{1:t} | k) =
+    Π_{i≤t} p(y_i | y_{1:i−1}, k) (the chain rule), w_k(t) ∝ π_k p(y_{1:t} | k), and p(y_u | y_{1:t}) =
+    Σ_k w_k(t) N(μ_{k,u|t}, s²_{k,u|t}): Bayesian model averaging. Each component's variance is free of y; the mixture's
+    is not. k is fixed for the record, so a patient who changes kind part-way is outside the model.
+
+    Hand-derived: readings [2, 0] at 0 and 1; prior A rbf sd 1, ell 1, noise_sd 1, mean 0; prior B the same with mean 2.
+    Under A, after one reading the next is forecast at e^(−1/2)·2/2 = 0.60653066 with sd √(2 − e^(−1)/2) = 1.34761281
+    (gp_predict's own example), and the evidence is −2.26551212. B expected 2, so its evidence is larger by
+    2²/(2·2) = 1 and equal shares become A 1/(1 + e) = 0.26894142, B 0.73105858.
+    """
+    from scipy.linalg import solve_triangular
+    Y = np.atleast_2d(np.asarray(Y, float))
+    P, n = Y.shape
+    x = np.arange(n, dtype=float) if x is None else np.asarray(x, float).ravel()
+    leads, k = [int(h) for h in leads], len(priors)
+    M, S = np.full((P, n + 1, len(leads), k), np.nan), np.full((n + 1, len(leads), k), np.nan)
+    E = np.zeros((P, n + 1, k))
+    for c, p in enumerate(priors):
+        L = np.linalg.cholesky(_gp_cov(x, x, p["kind"], p["theta"]) + p["noise_sd"] ** 2 * np.eye(n))
+        e = solve_triangular(L, (Y - p["mean"]).T, lower=True).T
+        E[:, 1:, c] = np.cumsum(-0.5 * e ** 2 - np.log(np.diag(L)) - 0.5 * np.log(2 * np.pi), axis=1)
+        for j, h in enumerate(leads):
+            for t in range(n - h + 1):
+                u = t + h - 1
+                M[:, t, j, c] = p["mean"] + e[:, :t] @ L[u, :t]
+                S[t, j, c] = np.sqrt(np.sum(L[u, t:u + 1] ** 2))
+    w = E + np.log(np.full(k, 1 / k) if shares is None else np.asarray(shares, float))
+    w = np.exp(w - w.max(-1, keepdims=True))
+    return {"mean": M, "sd": S, "log_evidence": E, "share": w / w.sum(-1, keepdims=True)}

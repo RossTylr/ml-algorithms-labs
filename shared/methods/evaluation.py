@@ -13,7 +13,7 @@ __all__ = ["confusion", "diagnostic_metrics", "predictive_values", "roc_points",
            "stratified_kfold_indices", "group_kfold_indices", "temporal_kfold_indices", "cv_select", "nested_cv",
            "paired_cv_t", "five_by_two_t", "calibration_measures", "platt_fit", "platt_predict", "group_audit",
            "fairness_gaps", "group_cutoffs", "equalised_odds_fit", "equalised_odds_flag",
-           "referral"]
+           "referral", "interval_score", "onset_alarms"]
 
 
 def confusion(y_true, y_pred) -> tuple[int, int, int, int]:
@@ -1063,3 +1063,52 @@ def referral(wrong, doubt, shares) -> dict:
     took, total = np.moveaxis(gone[..., k], -1, 0), gone[..., -1]
     with np.errstate(invalid="ignore", divide="ignore"):
         return {"left": (total - took) / n, "caught": np.where(total > 0, took / total, np.nan)}
+
+
+# ── bands around a forecast, and alarms on a patient who starts to deteriorate (23.02.02) ───────────────────────────
+def interval_score(y, lo, hi, level: float = 0.95) -> np.ndarray:
+    """The penalty for a forecast band: its width, plus a steep charge for a reading that falls outside it.
+
+    🗣️ Plain: a band wide enough to hold anything is useless, and a narrow one that is often wrong is worse. This adds the
+    two costs up. You pay for every breath a minute of width; if the reading lands outside, you also pay 40 times the
+    distance it missed the edge by (for a 95% band). Lower is better.
+    💻 Developer: (hi − lo) + (2/α)·max(lo − y, 0) + (2/α)·max(y − hi, 0), α = 1 − level; broadcasts, O(n). NaN in, NaN out.
+    Average it over forecasts to compare methods; split the average by group before trusting it.
+    🔬 Technical: the Winkler or interval score (Gneiting and Raftery 2007), strictly proper for the pair of central
+    quantiles at α/2 and 1 − α/2: its expectation is least when they are the true ones. It is (2/α) times the sum of the
+    pinball losses at the two quantiles.
+
+    Hand-derived: level 0.95 (2/α = 40), band 10 to 14: a reading of 12 scores 4; 15 scores 4 + 40·1 = 44; 9.5 scores
+    4 + 40·0.5 = 24.
+    """
+    y, lo, hi = (np.asarray(v, float) for v in (y, lo, hi))
+    return hi - lo + 2 / (1 - level) * (np.maximum(lo - y, 0) + np.maximum(y - hi, 0))
+
+
+def onset_alarms(score, onset, cut: float, first: int = 0) -> dict:
+    """An alarm that rings whenever a patient's score passes a cut-off: how soon after onset, and how often for nothing?
+
+    🗣️ Plain: every reading gets a score, and the alarm rings when the score is above the line. For patients who start to
+    deteriorate, count the readings from the moment it began to the first ring. For patients who never do, every ring is
+    a false alarm. A line set low rings early and often; one set high rings late and seldom. Both numbers belong together.
+    💻 Developer: score (patients, n); onset (patients,), the index of the last reading before the change, NaN if it never
+    comes; readings before index `first` are ignored. Returns {"delay" (one per patient with an onset): index of the first
+    score > cut after onset, minus onset, np.inf if none; "false": share of the never-patients' scored readings above the
+    cut; "ever": share of those patients it rang for at least once}. NaN scores never ring. O(patients × n).
+    🔬 Technical: "false" estimates the per-reading false-alarm probability over the stays observed, not per patient; with
+    n readings a day a patient has n × false false alarms a day. Compare rules at equal "false", since any rule's delay
+    falls as its cut-off is lowered. A ring before onset in a patient who later deteriorates is not counted in either.
+
+    Hand-derived: scores [0, 2, 0, 1, 3] with onset index 1 and cut 2: the first later score above 2 is at index 4, delay
+    3; with cut 0.5, at index 3, delay 2; with cut 5, inf. A never-patient scoring [0, 3, 1, 0, 3] rings on 2 of 5 at cut 2.
+    """
+    s, o = np.atleast_2d(np.asarray(score, float)), np.atleast_1d(np.asarray(onset, float))
+    with np.errstate(invalid="ignore"):
+        ring = s > cut
+    ring[:, :first] = False
+    sick, at = np.isfinite(o), np.arange(s.shape[1])
+    after = ring[sick] & (at > o[sick][:, None])
+    delay = np.where(after.any(1), after.argmax(1) - o[sick], np.inf)
+    well = ring[~sick][:, first:]
+    return {"delay": delay, "false": float(well.mean()) if well.size else np.nan,
+            "ever": float(well.any(1).mean()) if well.size else np.nan}

@@ -12,7 +12,7 @@ __all__ = ["posterior_positive", "natural_frequencies", "sequential_posterior", 
            "gaussian_shift_mi", "binned_mutual_information", "plugin_mi_bias", "mle_bernoulli", "map_bernoulli", "wald_interval", "beta_interval",
            "fit_distribution", "dist_pdf", "dist_cdf", "dist_ppf", "dist_sample", "ks_statistic", "ks_two_sample", "ks_bootstrap",
            "dkw_bound", "total_variation", "binomial_poisson_tv", "dispersion_index", "normal_cdf", "normal_ppf",
-           "fit_family", "family_logpdf", "family_sf", "information_criteria"]
+           "fit_family", "family_logpdf", "family_sf", "information_criteria", "normal_mix_cdf", "normal_mix_ppf"]
 
 
 def posterior_positive(prevalence: float, sensitivity: float, specificity: float) -> float:
@@ -601,6 +601,45 @@ def normal_ppf(q, mu: float = 0.0, sd: float = 1.0):
     Hand-derived: normal_ppf(0.5) = 0; normal_ppf(0.975) = 1.959964 (to 6 places); normal_ppf(0.5, 7, 4) = 7.
     """
     return mu + sd * ndtri(np.asarray(q, float))
+
+
+def normal_mix_cdf(x, weights, mu, sd):
+    """Share of a weighted mix of Normal curves at or below x.
+
+    🗣️ Plain: two forecasts of the same reading, each a bell curve, believed to different degrees. This is the chance the
+    reading comes out at x or lower when both are kept and each counts by how far it is believed.
+    💻 Developer: Σ_k weights[..., k]·Φ((x − mu[..., k])/sd[..., k]); the last axis runs over the curves and the rest
+    broadcast against x. O(size × curves).
+    🔬 Technical: F(x) = Σ_k w_k Φ((x − μ_k)/σ_k), w_k ≥ 0, Σw_k = 1: the distribution function of a finite Normal mixture,
+    not of one Normal with the averaged mean and variance.
+
+    Hand-derived: equal shares of N(−1, 1) and N(1, 1): at 0, ½(Φ(1) + Φ(−1)) = 0.5; at 1, ½(Φ(2) + Φ(0)) =
+    ½(0.97724987 + 0.5) = 0.73862493.
+    """
+    return np.sum(np.asarray(weights, float) * ndtr((np.asarray(x, float)[..., None] - mu) / sd), axis=-1)
+
+
+def normal_mix_ppf(q: float, weights, mu, sd, n_iter: int = 60):
+    """The value below which a share q of a weighted mix of Normal curves lies: the inverse of normal_mix_cdf.
+
+    🗣️ Plain: the limit a reading falls below with chance q when several forecasts are kept side by side. Taking it at
+    0.025 and 0.975 gives the band that should hold 95 readings in 100, lopsided or wide if the forecasts disagree.
+    💻 Developer: bisection, vectorised over every leading axis: the answer lies between the smallest and the largest of
+    the curves' own quantiles, and each of n_iter halvings costs one normal_mix_cdf. NaN inputs give NaN.
+    🔬 Technical: F is continuous and strictly increasing, and min_k F_k⁻¹(q) ≤ F⁻¹(q) ≤ max_k F_k⁻¹(q) because F is a
+    weighted average of the F_k; the error after r halvings is at most the bracket's width over 2^r.
+
+    Hand-derived: equal shares of N(−1, 1) and N(1, 1): the value at q = 0.5 is 0 and at q = 0.73862493 is 1. With one
+    curve it is normal_ppf: q = 0.975 gives 1.959964.
+    """
+    w, mu, sd = np.broadcast_arrays(np.asarray(weights, float), np.asarray(mu, float), np.asarray(sd, float))
+    each = mu + sd * ndtri(q)
+    lo, hi = each.min(-1), each.max(-1)
+    for _ in range(n_iter):
+        mid = (lo + hi) / 2
+        below = normal_mix_cdf(mid, w, mu, sd) < q
+        lo, hi = np.where(below, mid, lo), np.where(below, hi, mid)
+    return (lo + hi) / 2
 
 
 # ── five families for a length of stay, compared by likelihood (02.03.01) ───────────────────────────────────────────

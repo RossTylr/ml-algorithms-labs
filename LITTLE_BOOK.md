@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 109 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 110 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1154,6 +1154,14 @@ The catch is in the word "same". All the readers learnt from the same 100 patche
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `23_bayesian/02_models/01_bayesian_neural_networks.ipynb`</sub>
+
+### Gaussian Processes (Deep Dive)
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Two priors, band meant to hold 0.95, at 1 h and 24 h ahead: held {say(*
+
+<sub>P4 · predict · `23_bayesian/02_models/02_gaussian_processes_deep_dive.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 115 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 116 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1216,6 +1216,23 @@ Three things can be read from the drawing:
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `24_pgm/01_networks/01_bayesian_networks_mrfs_belief_propagation.ipynb`</sub>
+
+### HMMs — Forward/Backward, Viterbi, Baum-Welch
+
+Picture a night shift on a ward with no windows. You cannot see the weather, only the coats of people coming in. Wet coats suggest rain, though one wet coat may be a spilt drink. Weather also tends to last, so what you believed an hour ago still counts. The weather is the *hidden state*; the coats are the *readings*. Here the hidden state is how ill a patient is, and the readings are five vital signs.
+
+There are four jobs, and it matters which one you are doing:
+
+- **What is it doing out there now?** Use the coats seen so far and nothing else. This is *filtering*, or the *forward* pass. It is the only one of the four that can tell you, at the bedside, how a patient is now.
+- **What was it doing at two o'clock?** Next morning, with the whole night's log, go back and correct each hour using what came later. This is *smoothing*, or *forward-backward*.
+- **What is the likeliest story of the whole night?** Also next morning: the one sequence, from start to end, that best explains every coat. This is the *Viterbi* path.
+- **How does the weather behave?** Nobody ever wrote it down. So guess, use the guess to work out the likely weather for each hour, count what you find, and let the counts be your next guess. Stop when it no longer changes. This is *Baum-Welch*. A different first guess can end in a different answer, so we try many and keep the one that fits best.
+
+Nothing in the log says which state is "storm". The names are ours, and so is the number of states.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `24_pgm/02_sequential/01_hmms_forward_backward_viterbi_baum_welch.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

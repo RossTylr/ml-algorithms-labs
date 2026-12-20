@@ -24,6 +24,7 @@ from shared.methods import optimisation as op  # noqa: E402
 from shared.methods import probability as pr  # noqa: E402
 from shared.methods import regression as rg  # noqa: E402
 from shared.methods import search as se  # noqa: E402
+from shared.methods import sequential as sq  # noqa: E402
 from shared.methods import statistics as st  # noqa: E402
 
 approx = pytest.approx
@@ -7475,3 +7476,110 @@ def test_graphical_grid_exact():
     assert gr.grid_exact(h, 0.8).ravel() == approx(truth)
     tree = np.random.default_rng(5).normal(0, 1, (1, 9))                   # one row is a chain, where messages are exact
     assert gr.grid_exact(tree, 1.5) == approx(gr.grid_sum_product(tree, 1.5, tol=1e-12)["p"])
+
+
+# ── sequential ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _chain(seed, T=6, k=3, d=2):
+    """A random hidden Markov model, one short record from anywhere, its log densities, and every one of its k^T paths added up."""
+    r = np.random.default_rng(seed)
+    trans = r.dirichlet(np.ones(k), k)
+    start, means, sds = r.dirichlet(np.ones(k)), r.normal(0, 2, (k, d)), r.uniform(0.5, 2, (k, d))
+    X = r.normal(0, 2, (T, d))
+    X[2, 0] = np.nan
+    B = sq.emission_logs(X, means, sds)
+    net = [((0,), start), *[((t, t + 1), trans) for t in range(T - 1)], *[((t,), np.exp(B[t])) for t in range(T)]]
+    return start, trans, means, sds, X, B, net
+
+
+def test_sequential_emission_logs():
+    c = -0.5 * math.log(2 * math.pi)
+    assert sq.emission_logs([[0.0]], [[0], [2]], [[1], [1]])[0] == approx([c, c - 2])
+    assert sq.emission_logs([[np.nan]], [[0], [2]], [[1], [1]])[0] == approx([0, 0])
+    X, mu, sd = np.random.default_rng(1).normal(80, 5, (4, 3)), np.array([[80, 81, 79.0], [70, 90, 85]]), np.array([[1, 2, 3.0], [4, 5, 6]])
+    full = M.mixtures.log_gaussian(X, mu, np.array([np.diag(s ** 2) for s in sd]))
+    assert sq.emission_logs(X, mu, sd) == approx(full)
+    X[1, 2] = np.nan                                                       # a missing reading leaves the others' evidence as it was
+    two = M.mixtures.log_gaussian(X[:, :2], mu[:, :2], np.array([np.diag(s[:2] ** 2) for s in sd]))
+    assert sq.emission_logs(X, mu, sd)[1] == approx(two[1])
+
+
+def test_sequential_forward_filter():
+    A = [[0.9, 0.1], [0.1, 0.9]]
+    out = sq.forward_filter([0.5, 0.5], A, np.log([[1, 4], [1, 1]]))
+    assert out["filtered"][:, 1] == approx([0.8, 0.74])
+    assert out["loglik"] == approx(math.log(2.5))
+    start, trans, _, _, _, B, net = _chain(2)
+    joint = gr.joint_table(net, range(6))
+    total = np.log(sum(math.exp(sum([math.log(start[z[0]]), *[math.log(trans[a, b]) for a, b in zip(z, z[1:])], *[B[t, s] for t, s in enumerate(z)]]))
+                       for z in itertools.product(range(3), repeat=6)))
+    got = sq.forward_filter(start, trans, B)
+    assert got["loglik"] == approx(total) and got["filtered"][-1] == approx(joint.sum(tuple(range(5))))
+    for t in range(1, 7):                                                  # the future never enters: cutting the record changes nothing before the cut
+        assert sq.forward_filter(start, trans, B[:t])["filtered"] == approx(got["filtered"][:t])
+    far = sq.forward_filter([0.5, 0.5], A, np.tile([-1e5, -1e5 - 1.0], (5000, 1)))
+    assert np.isfinite(far["loglik"]) and far["filtered"].sum(1) == approx(np.ones(5000))      # a long record does not underflow
+    with pytest.raises(ValueError):
+        sq.forward_filter([1, 0], np.eye(2), [[-np.inf, 0.0]])
+
+
+def test_sequential_forward_backward():
+    out = sq.forward_backward([0.5, 0.5], [[0.9, 0.1], [0.1, 0.9]], np.log([[1, 1], [1, 4]]))
+    assert out["filtered"][0, 1] == approx(0.5) and out["smoothed"][0, 1] == approx(0.74) and out["moves"][1, 1] == approx(0.72)
+    for seed in range(5):                                                  # against every path, and against messages on the chain
+        start, trans, _, _, _, B, net = _chain(seed)
+        joint, msg = gr.joint_table(net, range(6)), gr.sum_product(net)["marginals"]
+        out = sq.forward_backward(start, trans, B)
+        for t in range(6):
+            assert out["smoothed"][t] == approx(joint.sum(tuple(i for i in range(6) if i != t)))
+            assert out["smoothed"][t] == approx(msg[t])
+        assert out["moves"] == approx(sum(joint.sum(tuple(i for i in range(6) if i not in (t, t + 1))) for t in range(5)))
+    both = np.stack([_chain(0)[5], _chain(1)[5]])                          # several records at once give the same as one at a time
+    assert sq.forward_backward(start, trans, both)["smoothed"][1] == approx(sq.forward_backward(start, trans, both[1])["smoothed"])
+
+
+def test_sequential_viterbi():
+    path, logp = sq.viterbi([0.5, 0.5], [[0.9, 0.1], [0.1, 0.9]], np.log([[1, 4], [2, 1], [1, 4]]))
+    assert path.tolist() == [1, 1, 1] and logp == approx(math.log(6.48))
+    for seed in range(5):
+        start, trans, _, _, _, B, net = _chain(seed)
+        joint = gr.joint_table(net, range(6))
+        path, logp = sq.viterbi(start, trans, B)
+        assert tuple(path) == np.unravel_index(joint.argmax(), joint.shape)
+        assert logp == approx(math.log(joint.max()) + sq.forward_filter(start, trans, B)["loglik"])
+    one_way = [[0.5, 0.5], [0, 1]]                                         # a forbidden move is never taken, however good the fit
+    assert (np.diff(sq.viterbi([0.5, 0.5], one_way, np.log([[1, 9], [9, 1], [1, 9], [9, 1]]))[0]) >= 0).all()
+
+
+def test_sequential_baum_welch():
+    X = np.array([[[0.0], [0], [10], [10]]])
+    one = sq.baum_welch(X, [0.5, 0.5], [[0.5, 0.5], [0.5, 0.5]], [[0], [10]], [[1], [1]], max_iter=1)
+    assert one["start"] == approx([1, 0]) and one["means"].ravel() == approx([0, 10])
+    assert one["trans"] == approx(np.array([[0.5, 0.5], [0, 1]]), abs=1e-12)
+    r = np.random.default_rng(3)                                           # records drawn from a known model, a tenth of readings missing
+    start, A, mu, sd = np.array([0.8, 0.2, 0]), np.array([[0.95, 0.05, 0], [0.1, 0.8, 0.1], [0, 0.05, 0.95]]), np.array([[0, 0], [2, -1], [5, -4.0]]), np.ones((3, 2))
+    z = np.empty((300, 80), int)
+    z[:, 0] = (r.random(300)[:, None] > start.cumsum()).sum(1)
+    for t in range(1, 80):
+        z[:, t] = (r.random(300)[:, None] > A[z[:, t - 1]].cumsum(1)).sum(1)
+    X = mu[z] + r.normal(0, 1, (300, 80, 2))
+    X[r.random(X.shape) < 0.1] = np.nan
+    fit = sq.baum_welch(X, np.full(3, 1 / 3), np.full((3, 3), 1 / 3), [[-1, 0], [2, 0], [4, -3]], np.full((3, 2), 2.0))
+    assert fit["converged"] and fit["trans"] == approx(A, abs=0.015) and fit["means"] == approx(mu, abs=0.06) and fit["sds"] == approx(sd, abs=0.04)
+    assert (np.diff(fit["history"]) > -1e-12).all() and len(fit["trail"]) == len(fit["history"]) == fit["n_iter"] + 1
+    e = sq.forward_backward(fit["start"], fit["trans"], sq.emission_logs(X, fit["means"], fit["sds"]))
+    assert fit["loglik"] == approx(e["loglik"].sum())
+    stuck = sq.baum_welch(X, start, [[0.9, 0.1, 0], [0, 0.9, 0.1], [0, 0, 1]], mu, sd, max_iter=20)
+    assert stuck["trans"][1, 0] == 0 and stuck["trans"][2, 1] == 0         # a move started at 0 is never learnt
+    flat = sq.baum_welch(np.zeros((2, 5, 1)), [1.0], [[1.0]], [[0]], [[1]], max_iter=5, floor=0.5)
+    assert flat["sds"].item() == approx(0.5)
+
+
+def test_sequential_fit_hmm():
+    X = np.tile(np.array([0.0] * 5 + [10.0] * 5), (4, 1))[..., None] + np.random.default_rng(4).normal(0, 0.1, (4, 10, 1))
+    fit = sq.fit_hmm(X, 2, n_init=5)
+    lo, hi = np.argsort(fit["means"].ravel())
+    assert fit["means"].ravel()[[lo, hi]] == approx([0, 10], abs=0.1)
+    assert fit["trans"][hi, hi] == approx(1) and fit["trans"][lo, hi] == approx(1 / 5)
+    assert len(fit["fits"]) == 5 and fit["loglik"] == max(f["loglik"] for f in fit["fits"])
+    again = sq.fit_hmm(X, 2, n_init=5)
+    assert again["loglik"] == fit["loglik"] and sq.fit_hmm(X, 2, n_init=1)["loglik"] == fit["fits"][0]["loglik"]

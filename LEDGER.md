@@ -2,16 +2,17 @@
 
 Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four usage fields (input, output, cache read, cache creation).
 
-**Built** 117 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 229 · **Median tokens/built** 18163231 · **Median seconds/built** 3066
+**Built** 118 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 232 · **Median tokens/built** 18163231 · **Median seconds/built** 3079
 
-**pass^1** 8/117 (7%) — BUILT at the first attempt, over notebooks with any row  
-**pass@3** 117/117 (100%) — BUILT within three attempts, over the same notebooks  
-**Median usd/built** — (0 of 117 BUILT rows carry usd)
+**pass^1** 8/118 (7%) — BUILT at the first attempt, over notebooks with any row  
+**pass@3** 118/118 (100%) — BUILT within three attempts, over the same notebooks  
+**Median usd/built** — (0 of 118 BUILT rows carry usd)
 
 **Halts cleared** 1 — last 2026-12-01T19:42, by a person: verdict contract changed V9–V11; 00.01.03 reset; loop may build
 
 | ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-20T00:00 | 24.02.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 11688681 |  | 3925 |  |
 | 2026-12-19T22:54 | 24.01.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 12022018 |  | 31213 |  |
 | 2026-12-19T14:14 | 23.03.03 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 10062738 |  | 5737 |  |
 | 2026-12-19T12:38 | 23.03.02 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 11428832 |  | 3531 |  |

@@ -8020,3 +8020,160 @@ def test_forecasting_rolling_origin():
     assert o["forecast"].shape == (2, len(o["origin"]), 5) and o["forecast"][..., 4] == approx(fast[:, o["target"][:, 4]]) and (o["actual"] == x[:, o["target"]]).all()
     with pytest.raises(ValueError):
         fc.rolling_origin([1, 2], lambda past, h: past[-1:], first=2)
+
+
+# ── the ARIMA family (22.02.01) ────────────────────────────────────────────────────────────────────────────────────
+def test_forecasting_acf():
+    assert fc.acf([2, 1, 3, 1, 3], 2) == approx([1, -0.75, 0.5])
+    from statsmodels.tsa.stattools import acf
+    x = np.random.default_rng(7).poisson(5, (2, 90)).astype(float)
+    assert fc.acf(x, 14)[1] == approx(acf(x[1], nlags=14))
+    with pytest.raises(ValueError):
+        fc.acf([1, 2], 2)
+
+
+def test_forecasting_ar_from_pacf():
+    assert fc.ar_from_pacf([0.5, 0.2]) == approx([0.4, 0.2])
+    r = np.random.default_rng(8).uniform(-0.99, 0.99, (50, 4))
+    phi = fc.ar_from_pacf(r)
+    assert all(np.abs(np.roots(np.r_[1, -f])).max() < 1 for f in phi) and fc.ar_from_pacf(r[3]) == approx(phi[3])          # always stationary
+
+
+def test_forecasting_pacf():
+    assert fc.pacf([2, 1, 3, 1, 3], 2) == approx([1, -0.75, -1 / 7])
+    from statsmodels.tsa.stattools import pacf
+    x = np.random.default_rng(9).normal(size=(2, 90)).cumsum(-1)
+    assert fc.pacf(x, 14)[0] == approx(pacf(x[0], nlags=14, method="ldb"))
+
+
+def test_forecasting_ljung_box():
+    from statsmodels.stats.diagnostic import acorr_ljungbox
+    q, p = fc.ljung_box([2, 1, 3, 1, 3], 2)
+    assert q == approx(35 * (0.5625 / 4 + 0.25 / 3)) and 0 < p < 0.05
+    x = np.random.default_rng(10).normal(size=(3, 80))
+    want = acorr_ljungbox(x[2], lags=[10], model_df=2)
+    assert [v[2] for v in fc.ljung_box(x, 10, 2)] == approx([want.lb_stat.iloc[0], want.lb_pvalue.iloc[0]])
+    with pytest.raises(ValueError):
+        fc.ljung_box(x, 2, 2)
+
+
+def test_forecasting_arima_polynomials():
+    a, m, c = fc.arima_polynomials(ma=[-0.5], sma=[-0.8], d=1, D=1, period=3)
+    assert a.tolist() == [1] and m == approx([1, -0.5, 0, -0.8, 0.4]) and c.tolist() == [1, -1, 0, -1, 1]
+    assert fc.arima_polynomials(ar=[0.5], sar=[0.2], period=2)[0] == approx([1, -0.5, -0.2, 0.1])
+
+
+def test_forecasting_arma_sample():
+    e = np.random.default_rng(11).normal(size=(2, 30))
+    assert (fc.arma_sample((), (), (2, 10), np.random.default_rng(11), burn=20) == e[:, 20:]).all()
+    x = fc.arma_sample([0.5], [], (1, 200_000), np.random.default_rng(12))
+    assert x.var() == approx(4 / 3, rel=0.03) and fc.acf(x, 2)[0, 1:] == approx([0.5, 0.25], abs=0.02)
+
+
+def test_forecasting_arima_fit():
+    f = fc.arima_fit([1, 2, 3], (0, 0, 0))
+    assert f["beta"] == approx([2]) and f["sigma2"] == approx(2 / 3) and f["aic"] == approx(3 * (np.log(2 * np.pi * 2 / 3) + 1) + 4) and f["converged"]
+    z = np.arange(40.0) % 2
+    f = fc.arima_fit(3 + 2 * z + np.tile([0.1, 0.1, -0.1, -0.1], 10), (0, 0, 0), regressors=z)                                                    # a mean and one column, least squares
+    assert f["beta"] == approx([3, 2])
+    for bad in (lambda: fc.arima_fit([1, 2], (0, 1, 1)), lambda: fc.arima_fit([1, np.nan, 2, 3, 4], (0, 0, 0)), lambda: fc.arima_fit(z, (0, 0, 0), regressors=z[:9])):
+        with pytest.raises(ValueError):
+            bad()
+
+
+@pytest.mark.parametrize("order, seasonal", [((1, 0, 0), (0, 0, 0)), ((2, 0, 1), (0, 0, 0)), ((0, 1, 1), (0, 0, 0)), ((1, 1, 1), (1, 0, 0)), ((0, 1, 1), (0, 1, 1)), ((1, 0, 1), (0, 1, 1))])
+def test_forecasting_arima_matches_statsmodels(order, seasonal):
+    """The same likelihood as statsmodels at our weights, no better weights in its own search, and the same forecasts 1 and 9 days ahead."""
+    from statsmodels.tsa.statespace.sarimax import SARIMAX
+    r = np.random.default_rng(13)
+    x = 20 + 3 * np.tile([1, 0, 0, -1, 0, 0, 0], 60)[:300] + fc.arma_sample([0.6], [0.3], (300,), r) + 0.02 * np.arange(300)
+    z, steady = r.normal(size=300), order[1] + seasonal[1] == 0
+    x = x + 1.5 * z
+    f = fc.arima_fit(x[:250], order, seasonal, 7, z[:250])
+    Z = np.c_[np.ones(300), z] if steady else z[:, None]
+    w = np.r_[f["beta"], f["ar"], f["ma"], f["sar"], f["sma"], f["sigma2"]]
+    m = SARIMAX(x[:250], exog=Z[:250], order=order, seasonal_order=(*seasonal, 7) if any(seasonal) else (0, 0, 0, 0), simple_differencing=True)
+    assert m.loglike(w) == approx(-f["aic"] / 2 + len(w), abs=1e-5)                                                                              # our AIC is −2 log L + 2 for each weight
+    assert m.fit(disp=0, maxiter=200).llf < m.loglike(w) + 1e-3 and f["converged"]
+    cut = SARIMAX(x[:250], exog=Z[:250], order=order, seasonal_order=(*seasonal, 7) if any(seasonal) else (0, 0, 0, 0)).filter(w).forecast(9, exog=Z[250:259])
+    ahead = np.r_[x[:250], np.full(50, np.nan)]
+    assert [fc.arima_forecast(ahead, f, z, horizon=h)[249 + h] for h in range(1, 10)] == approx(cut, abs=2e-3)
+    assert (fc.arima_forecast(x, f, z)[250] == fc.arima_forecast(ahead, f, z)[250]).all()                                                          # nothing later is used
+
+
+def test_forecasting_arima_fit_many_at_once():
+    x = fc.arma_sample([0.6], [], (4, 400), np.random.default_rng(14))
+    f = fc.arima_fit(x.reshape(2, 2, 400), (1, 0, 0))
+    assert f["ar"].shape == (2, 2, 1) and f["aic"].shape == (2, 2) and f["ar"].mean() == approx(0.6, abs=0.06)
+    one = fc.arima_fit(x[3], (1, 0, 0))
+    assert f["ar"][1, 1] == approx(one["ar"]) and fc.arima_forecast(x.reshape(2, 2, 400), f)[1, 1, 9:] == approx(fc.arima_forecast(x[3], one)[9:])
+
+
+def test_forecasting_arima_fit_starts():
+    x = fc.arma_sample([1.9, -0.95], [-1.7, 0.8], (300,), np.random.default_rng(21))                    # a slow cycle: the AR lags have opposite signs
+    few, more = (fc.arima_fit(x, (2, 0, 2), starts=s)["aic"] for s in (((0.1, 0.1),), ((0.1, 0.1), ((2.5, -1.5), (2.5, -1.5)))))
+    assert more <= few + 1e-9 and fc.arima_fit(x, (2, 0, 2))["aic"] <= more + 1e-6                      # the best of the starts is kept, so more can only help
+
+
+def test_forecasting_arima_forecast():
+    still = {"sar": np.zeros(0), "sma": np.zeros(0), "seasonal": (0, 0, 0), "period": 1}
+    ses = still | {"order": (0, 1, 1), "ar": np.zeros(0), "ma": np.array([-0.5]), "beta": np.zeros(0), "state": np.zeros(1)}
+    x = np.random.default_rng(15).poisson(5, 200).astype(float)
+    assert fc.arima_forecast([2, 3, np.nan], ses | {"state": np.array([0.0])})[-1] == approx(2.5)                        # 2 was expected for day two and 3 came
+    assert fc.arima_forecast(x, ses)[60:] == approx(fc.exponential_smoothing(x, 0.5)[59:-1])                             # the fading average, alpha = 1 + theta
+    assert fc.arima_forecast(x, ses, horizon=5)[60:] == approx(fc.exponential_smoothing(x, 0.5)[55:-5])                  # and level beyond one day
+    ar = still | {"order": (1, 0, 0), "ar": np.array([-0.75]), "ma": np.zeros(0), "beta": np.array([2.0]), "state": np.zeros(1)}
+    y = [2, 1, 3, 1, 3, np.nan, np.nan]
+    assert fc.arima_forecast(y, ar)[5] == approx(1.25) and fc.arima_forecast(y, ar, horizon=2)[6] == approx(2.5625)
+    assert np.isnan(fc.arima_forecast(y, ar)[0]) and np.isnan(fc.arima_forecast(y, ar, horizon=2)[:2]).all()
+
+
+def test_forecasting_arima_forecast_far_ahead():
+    none = np.zeros(0)
+    plain = {"ar": none, "ma": none, "sar": none, "sma": none, "beta": none, "state": none, "period": 2}
+    far = lambda x, fit, n: [float(fc.arima_forecast(np.r_[x, np.full(n, np.nan)], fit, horizon=h)[len(x) - 1 + h]) for h in range(1, n + 1)]    # noqa: E731
+    assert far([1.0, 4, 3], plain | {"order": (0, 1, 0), "seasonal": (0, 0, 0)}, 4) == approx([3, 3, 3, 3])          # d = 1 alone: a level
+    assert far([1.0, 4, 3], plain | {"order": (0, 0, 0), "seasonal": (0, 1, 0)}, 4) == approx([4, 3, 4, 3])          # D = 1 alone: the last season again
+    assert far([1.0, 4, 3], plain | {"order": (0, 1, 0), "seasonal": (0, 1, 0)}, 4) == approx([6, 5, 8, 7])          # both: that shape on a straight line, up 2 a season
+    x = np.random.default_rng(22).poisson(40, 200).astype(float)
+    f = np.array(far(x, fc.arima_fit(x, (0, 1, 1), (0, 1, 1), 7), 35))                                               # fitted, with MA terms: constant once they run out
+    step = f[7:] - f[:-7]
+    assert step[2:] == approx(np.full(26, step[-1]), abs=1e-8) and abs(step[-1]) > 1e-4
+
+
+def test_forecasting_var_fit():
+    f = fc.var_fit([[1, 2, 4, 8, 16]], 1)
+    assert f["coef"] == approx(np.array([[0, 2]]), abs=1e-9) and fc.var_forecast([[1, 2, 4, 8, 16]], f)[0, 1:] == approx([2, 4, 8, 16])
+    from statsmodels.tsa.api import VAR
+    x = np.random.default_rng(16).normal(size=(3, 2, 150))
+    x[:, 1, 1:] += 0.5 * x[:, 0, :-1]
+    z = np.random.default_rng(17).normal(size=150)
+    f, sm = fc.var_fit(x, 3, z), VAR(x[2].T, exog=z[:, None]).fit(3)
+    assert f["coef"][2] == approx(np.asarray(sm.params).T) and fc.var_forecast(x, f, z)[2, :, 3:] == approx(np.asarray(sm.fittedvalues).T)
+    assert f["sse"][2] == approx((np.asarray(sm.resid) ** 2).sum(0))
+    with pytest.raises(ValueError):
+        fc.var_fit([[1, 2, 3]], 2)
+
+
+def test_forecasting_var_forecast():
+    x, z = np.random.default_rng(20).normal(size=(2, 60)).cumsum(-1), np.arange(60.0) % 7
+    f = fc.var_fit(x, 2, z)
+    g = fc.var_forecast(x, f, z)
+    by_hand = f["coef"] @ np.r_[1, z[40], x[:, 39], x[:, 38]]                                           # constant, column, both series at lag 1, both at lag 2
+    assert g[:, 40] == approx(by_hand) and np.isnan(g[:, :2]).all()
+    assert fc.var_forecast(np.c_[x[:, :40], [[9], [9]]], f, z[:41])[:, 40] == approx(by_hand)          # day 40 from the days before it alone
+
+
+def test_forecasting_granger():
+    from statsmodels.tsa.stattools import grangercausalitytests
+    x = np.random.default_rng(18).normal(size=(2, 2, 200))
+    x[0, 1, 1:] += 0.6 * x[0, 0, :-1]
+    stat, p = fc.granger(x, 0, 1, 4)
+    want = grangercausalitytests(x[0, ::-1].T, [4])[4][0]["ssr_ftest"]                                # statsmodels asks whether column two helps column one
+    assert (stat[0], p[0]) == approx(want[:2]) and p[0] < 1e-6
+    noise = np.random.default_rng(19).normal(size=(2000, 2, 120))
+    assert (fc.granger(noise, 0, 1, 3)[1] < 0.05).mean() == approx(0.05, abs=0.015)                    # honest when nothing links them
+    swing = 3 * np.sin(2 * np.pi * np.arange(120) / 30)                                               # one calendar behind both: a false link, gone once it is taken out
+    assert (fc.granger(noise + swing, 0, 1, 3)[1] < 0.05).mean() > 0.5
+    wave = np.array([swing, 3 * np.cos(2 * np.pi * np.arange(120) / 30)])
+    assert (fc.granger(noise + swing, 0, 1, 3, wave)[1] < 0.05).mean() == approx(0.05, abs=0.015)

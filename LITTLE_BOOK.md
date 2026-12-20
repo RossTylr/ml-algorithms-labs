@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 119 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 120 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1148,6 +1148,24 @@ No forecast can be exact. Even if you knew the true average for tomorrow, a few 
 > 📈 *{n / T:.1f} a day: least miss SMA {tot[n][*
 
 <sub>P4 · predict · `22_time_series/01_smoothing/01_moving_averages_exponential_smoothing.ipynb`</sub>
+
+### ARIMA Family — ACF/PACF, SARIMAX & VAR
+
+Each evening a bed manager asks: given the last few days, how many patients will come tomorrow? *ARIMA* is a careful way of answering. It has three habits, and its *order*, written (p, d, q), says how much of each it uses.
+
+- *Lean on recent days* (p). If today was busier than usual, expect a little more than usual tomorrow.
+- *Work with changes* (d). Forecast the change from one day to the next, not the count, so that a drifting level matters less. This is called *differencing*.
+- *Learn from misses* (q). If today's forecast was too low, raise the next one by a fixed share of the miss.
+
+A *seasonal* ARIMA has the same habits a week apart: last Monday helps with this Monday. An *exogenous* column is outside information, such as the calendar; it helps only if you have it when you make the forecast. A *VAR* (vector autoregression) forecasts several daily counts together, each from the recent past of them all.
+
+Two pictures help to choose the order. The *autocorrelation*, or ACF, says how alike days are that sit one day, two days or a week apart: near 1 if busy goes with busy, near 0 if there is no link. The *partial* autocorrelation, or PACF, removes what was only passed along by the days in between. Then a score called *AIC* sets how well each order fits against how many numbers it had to learn. Lower is better.
+
+There is a catch. Mondays look alike, and so do January days, but one Monday does not cause the next. The pictures cannot tell that apart from real memory, where a busy day truly carries over. If the likeness comes from the calendar, the chosen order is a stand-in for the calendar.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `22_time_series/02_arima/01_arima_family_acf_pacf_sarimax_var.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

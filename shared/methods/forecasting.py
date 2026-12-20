@@ -4,13 +4,21 @@ forecasts, where each forecast is made from the days before it and from nothing 
 
 Conventions. Time is the last axis; any leading axes are separate series. An average stored at day t has used day t and earlier days, so
 as a forecast it is for day t + 1 or later: shift it before scoring. `holt_winters` does that shift itself: `forecast[..., t]` is the
-forecast *for* day t, made with days up to t − horizon. Weights are listed newest day first."""
+forecast *for* day t, made with days up to t − horizon. Weights are listed newest day first.
+
+The ARIMA family (22.02.01) is below them: autocorrelations, ARIMA with a weekly season and outside columns fitted by exact Gaussian likelihood, and
+vector autoregression. Its signs are those of statsmodels: x_t = φ x_{t−1} + e_t + θ e_{t−1}, so an MA term that damps a difference is negative."""
 from __future__ import annotations
 
 import numpy as np
+from scipy.optimize import leastsq
+from scipy.signal import lfilter
+from scipy.stats import chi2
+from scipy.stats import f as f_dist
 
 __all__ = ["smoothing_weights", "lag_and_noise", "setting_for_age", "moving_average", "weighted_moving_average", "exponential_smoothing",
-           "seasonal_mean", "holt_winters_start", "holt_winters", "rolling_origin"]
+           "seasonal_mean", "holt_winters_start", "holt_winters", "rolling_origin", "acf", "pacf", "ar_from_pacf", "ljung_box", "arima_polynomials",
+           "arma_sample", "arima_fit", "arima_forecast", "var_fit", "var_forecast", "granger"]
 
 KINDS = ("simple", "weighted", "exponential")
 
@@ -250,3 +258,302 @@ def rolling_origin(x, forecast, first: int, horizon: int = 1, step: int = 1) -> 
     target = origin[:, None] + np.arange(h)
     F = np.stack([np.broadcast_to(np.asarray(forecast(x[..., :o].copy(), h), float), (*x.shape[:-1], h)) for o in origin], axis=-2)
     return {"origin": origin, "target": target, "forecast": F, "actual": x[..., target]}
+
+
+# ── the ARIMA family (22.02.01) ────────────────────────────────────────────────────────────────────────────────────
+def acf(x, lags: int) -> np.ndarray:
+    """Autocorrelation: how alike days are that sit a fixed number of days apart.
+
+    🗣️ Plain: lay the record beside a copy of itself slid along by a day, a week, a fortnight. If busy days tend to line up with busy days the number is
+    near 1, if busy lines up with quiet it is near −1, and if there is no pattern it is near 0.
+    💻 Developer: x (..., T) → (..., lags + 1); entry k is lag k, entry 0 is 1. O(T·lags).
+    🔬 Technical: r_k = Σ_t (x_t − x̄)(x_{t+k} − x̄)/Σ_t (x_t − x̄)². Every lag shares one mean and one divisor, so |r_k| ≤ 1 and long lags shrink a little. If the
+    days are uncorrelated r_k is about N(0, 1/T), which gives the band ±1.96/√T: about 1 lag in 20 falls outside it by chance.
+
+    Hand-derived: 2, 1, 3, 1, 3 has mean 2 and differences 0, −1, 1, −1, 1 from it: r_1 = (0 − 1 − 1 − 1)/4 = −0.75, r_2 = (0 + 1 + 1)/4 = 0.5.
+    """
+    x, T = np.asarray(x, float), np.shape(x)[-1]
+    if not 0 <= lags < T:
+        raise ValueError("lags must be at least 0 and fewer than the days")
+    d = x - x.mean(-1, keepdims=True)
+    c = np.stack([(d[..., :T - k] * d[..., k:]).sum(-1) for k in range(lags + 1)], -1)
+    return c / c[..., :1]
+
+
+def ar_from_pacf(r) -> np.ndarray:
+    """Turn partial autocorrelations into the weights of an autoregression (the Durbin-Levinson steps).
+
+    🗣️ Plain: the partial numbers say what each older day adds. This rewrites them as how much to lean on each past day when all are used together.
+    💻 Developer: r (..., p), lags 1 … p → weights (..., p), lag 1 first. O(p²). Every set of r inside (−1, 1) gives a steady (stationary) model, so a
+    fitter can search over r and never leave it.
+    🔬 Technical: φ_{kk} = r_k and φ_{kj} = φ_{k−1,j} − r_k φ_{k−1,k−j}. A one-to-one map from (−1, 1)^p onto the stationary AR(p) weights. With the signs
+    turned round it gives the invertible MA weights.
+
+    Hand-derived: r = (0.5, 0.2): first 0.5, then 0.5 − 0.2·0.5 = 0.4 and 0.2.
+    """
+    r = np.asarray(r, float)
+    phi = r[..., :0]
+    for k in range(r.shape[-1]):
+        phi = np.concatenate([phi - r[..., k:k + 1] * phi[..., ::-1], r[..., k:k + 1]], -1)
+    return phi
+
+
+def pacf(x, lags: int) -> np.ndarray:
+    """Partial autocorrelation: what a day k days back adds once the days in between are known.
+
+    🗣️ Plain: if yesterday resembles today, and the day before resembles yesterday, then the day before resembles today too, second-hand. This number takes
+    the second-hand part out.
+    💻 Developer: x (..., T) → (..., lags + 1), entry 0 is 1. O(T·lags + lags²).
+    🔬 Technical: the last weight of an AR(k) fitted by the Yule-Walker equations, solved by Durbin-Levinson: φ_kk = (r_k − Σ_j φ_{k−1,j} r_{k−j})/(1 − Σ_j φ_{k−1,j} r_j).
+    For a stationary AR(p) it is 0 beyond lag p; for an invertible MA(q) the autocorrelation is 0 beyond lag q and this one fades.
+
+    Hand-derived: with r_1 = −0.75 and r_2 = 0.5: −0.75, then (0.5 − 0.5625)/(1 − 0.5625) = −1/7.
+    """
+    rho, out = acf(x, lags), []
+    for k in range(1, lags + 1):
+        phi = ar_from_pacf(np.stack(out, -1)) if out else rho[..., :0]
+        out.append((rho[..., k] - (phi * rho[..., k - 1:0:-1]).sum(-1)) / (1 - (phi * rho[..., 1:k]).sum(-1)))
+    return np.stack([np.ones_like(rho[..., 0]), *out], -1)
+
+
+def ljung_box(x, lags: int, fitted: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """One test for many lags: are the first few autocorrelations together larger than chance would make them? Returns (Q, p).
+
+    🗣️ Plain: look at enough lags and one will stick out by luck. This adds them up and asks whether the whole set is surprising.
+    💻 Developer: x (..., T) → two arrays (...). `fitted` is the number of ARMA weights estimated if x is what a model left over. O(T·lags).
+    🔬 Technical: Q = T(T + 2) Σ_{k≤K} r_k²/(T − k), about χ² with K − fitted degrees of freedom if the days are uncorrelated. A large p is not proof of no
+    pattern.
+
+    Hand-derived: 2, 1, 3, 1, 3 at 2 lags: 5·7·(0.5625/4 + 0.25/3) = 7.838.
+    """
+    r, T = acf(x, lags)[..., 1:], np.shape(x)[-1]
+    if fitted >= lags:
+        raise ValueError("more lags than fitted weights are needed")
+    q = T * (T + 2) * (r ** 2 / (T - np.arange(1, lags + 1))).sum(-1)
+    return q, chi2.sf(q, lags - fitted)
+
+
+def arima_polynomials(ar=(), ma=(), sar=(), sma=(), d: int = 0, D: int = 0, period: int = 1) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Write a seasonal ARIMA as three lists of weights by lag: (autoregressive, moving average, differencing), each starting with 1 for lag 0.
+
+    🗣️ Plain: "lean on yesterday" and "lean on this day last week" combine into a leaning on 1, 7 and 8 days back. This does the combining.
+    💻 Developer: returns 1-d arrays a, m, c with a·(c·x) = m·e, where · is np.convolve and x, e start with the newest. O(short).
+    🔬 Technical: a(L) = φ(L)Φ(L^s), m(L) = θ(L)Θ(L^s), c(L) = (1 − L)^d (1 − L^s)^D, with φ(L) = 1 − φ₁L − … and θ(L) = 1 + θ₁L + ….
+
+    Hand-derived: ma = −0.5, sma = −0.8, period 3: (1 − 0.5L)(1 − 0.8L³) = 1 − 0.5L − 0.8L³ + 0.4L⁴; d = D = 1, period 3: 1 − L − L³ + L⁴.
+    """
+    s = _window(period)
+    far = lambda c: np.r_[1.0, np.kron(np.asarray(c, float), np.eye(s)[-1])] if len(c) else np.ones(1)          # noqa: E731
+    a = np.convolve(np.r_[1.0, -np.asarray(ar, float)], far(-np.asarray(sar, float)))
+    m = np.convolve(np.r_[1.0, np.asarray(ma, float)], far(sma))
+    c = np.ones(1)
+    for step in [np.array([1.0, -1])] * d + [far([-1.0])] * D:
+        c = np.convolve(c, step)
+    return a, m, c
+
+
+def arma_sample(ar, ma, shape, rng, burn: int = 500) -> np.ndarray:
+    """Made-up series whose order is known, for checking whether a method finds it.
+
+    🗣️ Plain: to test a detective, stage the crime yourself.
+    💻 Developer: shape (..., T); rng a numpy Generator. Mean 0, standard normal shocks; the first `burn` days are made and thrown away. O(size).
+    🔬 Technical: φ(L)x_t = θ(L)e_t, e_t independent N(0, 1), from a zero start that a stationary model forgets during the burn-in.
+
+    Hand-derived: ar = ma = () returns the shocks themselves; ar = 0.5 has variance 1/(1 − 0.25) = 4/3.
+    """
+    a, m, _ = arima_polynomials(ar, ma)
+    return lfilter(m, a, rng.normal(size=(*shape[:-1], shape[-1] + burn)))[..., burn:]
+
+
+def _start_spread(a, m) -> np.ndarray:
+    """Not public. The symmetric square root of the spread of the filter's memory before day one (σ = 1): z ← Fz + ge for ever, so P = FPF' + gg', summed by
+    doubling. Symmetric, so that it moves smoothly with the weights: a fitter takes differences of it."""
+    r = max(len(a), len(m)) - 1
+    b, c = (np.r_[v, np.zeros(r + 1 - len(v))][1:] for v in (a, m))
+    F, g = np.diag(np.ones(r - 1), 1), (b - c)[:, None]
+    F[:, 0] -= b
+    P = g @ g.T
+    for _ in range(40):
+        add = F @ P @ F.T
+        P, F = P + add, F @ F
+        if np.abs(add).max() <= 1e-12 * np.abs(P).max():
+            break
+    v, U = np.linalg.eigh(P)
+    return U * np.sqrt(np.clip(v, 0, None)) @ U.T
+
+
+def _columns(regressors, d: int, T: int) -> np.ndarray:
+    Z = np.zeros((0, T)) if regressors is None else np.atleast_2d(np.asarray(regressors, float))
+    if Z.shape[1] != T:
+        raise ValueError("regressors need one value for each day")
+    return np.r_[np.ones((1, T)), Z] if d == 0 else Z
+
+
+def _arima_one(x, order, seasonal, period, regressors, starts) -> dict:
+    (p, d, q), (P, D, Q), T, k = order, seasonal, len(x), order[0] + order[2] + seasonal[0] + seasonal[2]
+    diff, Z = arima_polynomials(d=d, D=D, period=period)[2], _columns(regressors, d + D, len(x))
+    n, kb = T - len(diff) + 1, len(Z)
+    W = np.stack([np.convolve(c, diff)[T - n:T] for c in [x, *Z]])
+
+    def weights(u):
+        s = np.split(0.9999 * np.tanh(u), np.cumsum([p, q, P]))
+        return ar_from_pacf(s[0]), -ar_from_pacf(s[1]), ar_from_pacf(s[2]), -ar_from_pacf(s[3])
+
+    def solve(u):                                                  # given the ARMA weights, the column weights and the start are ordinary least squares
+        a, m, _ = arima_polynomials(*weights(u), period=period)
+        r = max(len(a), len(m)) - 1
+        E, C, H, logdet = lfilter(a, m, W), np.zeros((r, r)), np.zeros((r, n)), 0.0
+        if r:
+            C = _start_spread(a, m)
+            H = lfilter(np.r_[1.0, np.zeros(r)], np.r_[m, np.zeros(r + 1 - len(m))], H, zi=C.T)[0]
+            logdet = np.linalg.slogdet(H @ H.T + np.eye(r))[1]
+        X = np.r_[E[1:], H]
+        b = np.linalg.solve(X @ X.T + np.diag(np.r_[np.zeros(kb), np.ones(r)]), X @ E[0]) if len(X) else np.zeros(0)
+        return np.r_[E[0] - b @ X, b[kb:]] * np.exp(logdet / (2 * n)), b[:kb], -C @ b[kb:], np.exp(logdet / n)
+
+    best = None
+    for ar0, ma0 in starts if k else starts[:1]:
+        u, ok = np.zeros(0), True
+        if k:
+            u, _, _, _, flag = leastsq(lambda v: solve(v)[0], np.r_[np.resize(ar0, p), np.resize(ma0, q), [0.1] * P, [0.8] * Q], full_output=True, ftol=1e-7, xtol=1e-5, epsfcn=1e-10)
+            ok = flag in (1, 2, 3, 4)
+        sse = float((solve(u)[0] ** 2).sum())
+        if best is None or sse < best[0] - 1e-9:
+            best = (sse, u, ok)
+    sse, u, ok = best
+    _, beta, state, scale = solve(u)
+    aic = n * (np.log(2 * np.pi * sse / n) + 1) + 2 * (k + kb + 1)
+    return dict(zip(("ar", "ma", "sar", "sma"), weights(u))) | {"beta": beta, "state": state, "sigma2": sse / scale / n, "aic": aic, "converged": ok}
+
+
+def arima_fit(x, order, seasonal=(0, 0, 0), period: int = 1, regressors=None, starts=((0.1, 0.1), (0.9, 0.8), ((2.5, -1.5), (2.5, -1.5)))) -> dict:
+    """Fit an ARIMA, with a season and outside columns if wanted, by exact Gaussian likelihood.
+
+    🗣️ Plain: it looks for how hard to lean on past days, and on past surprises, so that each day's forecast would have missed by as little as possible.
+    💻 Developer: x (..., T); order (p, d, q), seasonal (P, D, Q) every `period` days; `regressors` (m, T), shared by every series (a mean is added when d = D = 0).
+    Returns arrays with x's leading axes: "ar", "ma", "sar", "sma", "beta" (the mean first, if any), "state", "sigma2", "aic", "converged", plus the settings.
+    Each series is fitted from every (AR, MA) pair in `starts`, each a number or one
+    number for each lag, on the scale artanh(partial autocorrelation), and the best is kept. O(T·r) a step, r the longest lag; memory O(T·r).
+    🔬 Technical: regression with ARIMA errors, c(L)(x_t − β'z_t) = w_t, φ(L)Φ(L^s)w_t = θ(L)Θ(L^s)e_t, e_t ~ N(0, σ²), w stationary from the first day. The
+    likelihood is that of the differenced series. Given the ARMA weights, β and the pre-sample memory solve a linear least-squares problem with sum of squares S, so
+    −2 log L = n log(2πS|G|^{1/n}/n) + n, minimised over partial autocorrelations inside (−1, 1): stationary and invertible throughout, −1 approached but not
+    reached. AIC adds 2 for each weight, each β and σ². Compare AICs only at equal d, D and period: differencing changes the data whose likelihood this is. The
+    surface can have several low points; `converged` says that the search settled, not that it settled on the lowest. With p = q = 2 an AR and an MA pair can
+    nearly cancel at almost any cycle length, so low points are many and narrow: offer more `starts` and check that the answer stays put.
+
+    Hand-derived: order (0, 0, 0) on 1, 2, 3: mean 2, σ² = 2/3, AIC = 3(log(2π·2/3) + 1) + 4.
+    """
+    x, T = np.asarray(x, float), np.shape(x)[-1]
+    order, seasonal, period = tuple(order), tuple(seasonal), _window(period)
+    if T <= order[1] + seasonal[1] * period + max(order[0] + seasonal[0] * period, order[2] + seasonal[2] * period) + 1:
+        raise ValueError("too few days for that order")
+    if not np.isfinite(x).all():
+        raise ValueError("fit on days that have counts")
+    fits = [_arima_one(v, order, seasonal, period, regressors, starts) for v in x.reshape(-1, T)]
+    out = {k: np.array([f[k] for f in fits]).reshape((*x.shape[:-1], *np.shape(fits[0][k])))[()] for k in fits[0]}
+    return out | {"order": order, "seasonal": seasonal, "period": period}
+
+
+def arima_forecast(x, fit: dict, regressors=None, horizon: int = 1) -> np.ndarray:
+    """Forecast every day from the days up to `horizon` before it, with the weights held where `arima_fit` left them.
+
+    🗣️ Plain: each evening it looks at how far today fell from what it expected, keeps the agreed share of that surprise, and says what to expect next.
+    💻 Developer: x (..., T) with the leading axes of the fit, starting on the same first day; T may run past the fitted days. Entry t is FOR day t, from days up to
+    t − horizon, NaN where the lags reach back before the start. To go past the record pad x with NaN. `regressors` (m, T) must hold the columns of the day being
+    forecast, so they must be known that far ahead. Days inside the fit used weights and a start learnt from all of it: score later days only. O(T·r·horizon).
+    🔬 Technical: x̂_{t+i|t} = −Σ_j A_j x̂_{t+i−j|t} + Σ_{j≥i} m_j e_{t+i−j}, A = a·c, with known days in place of forecasts where they exist: the conditional mean.
+    As i grows a stationary model's forecast fades to the mean, geometrically in the end. With no constant, once the MA terms have run out and any AR terms have
+    faded: d = 1 alone settles at a level; D = 1 alone repeats one season; d = D = 1 repeats a season's shape on a straight line, each season differing from the
+    last by a constant that need not be 0.
+
+    Hand-derived: (0, 1, 1) with θ = −0.5, expected 2 and 3 came: next 3 − 0.5·1 = 2.5, the fading average with α = 0.5. ar = −0.75, mean 2, today 3: 1.25,
+    then 2.5625. d = D = 1 with period 2 is x̂ = the last day + the one before − the one before that: 1, 4, 3 goes on 6, 5, 8, 7, up 2 a season.
+    """
+    x, h, T = np.asarray(x, float), _window(horizon), np.shape(x)[-1]
+    d, D = fit["order"][1], fit["seasonal"][1]
+    Z, names, out = _columns(regressors, d + D, T), ("ar", "ma", "sar", "sma", "beta", "state"), []
+    for i, v in enumerate(x.reshape(-1, T)):
+        ar, ma, sar, sma, beta, state = (fit[k].reshape(-1, fit[k].shape[-1])[i] if fit[k].shape[-1] else np.zeros(0) for k in names)
+        a, m, c = arima_polynomials(ar, ma, sar, sma, d, D, fit["period"])
+        base, lost, r = beta @ Z if len(beta) else np.zeros(T), len(c) - 1, max(len(a), len(m)) - 1
+        u, A = v - base, np.convolve(a, c)
+        w = np.convolve(u, c)[lost:T]
+        e = np.r_[np.zeros(lost), lfilter(a, m, w, zi=state)[0] if r else w]
+        back = lambda y, j: np.r_[np.zeros(j), y[:T - j]]                                                         # noqa: E731
+        path = []
+        for s in range(1, h + 1):
+            known = sum((-A[j] * (path[s - j - 1] if j < s else back(u, j - s)) for j in range(1, len(A))), np.zeros(T))
+            path.append(known + sum((m[j] * back(e, j - s) for j in range(s, len(m))), np.zeros(T)))
+        f = np.r_[np.full(h, np.nan), path[-1][:T - h]]
+        f[:lost + r + h - 1] = np.nan
+        out.append(f + base)
+    return np.array(out).reshape(x.shape)
+
+
+def _var_design(x, lags: int, regressors) -> np.ndarray:
+    K, T = x.shape[-2:]
+    past = [np.concatenate([np.zeros((*x.shape[:-1], j)), x[..., :T - j]], -1) for j in range(1, lags + 1)]
+    fixed = np.broadcast_to(_columns(regressors, 0, T), (*x.shape[:-2], len(_columns(regressors, 0, T)), T))
+    return np.concatenate([fixed, *past], -2)
+
+
+def _ols(X, y, start: int) -> tuple[np.ndarray, np.ndarray]:
+    X, y = X[..., start:], y[..., start:]
+    b = np.linalg.solve(X @ np.swapaxes(X, -1, -2), X @ np.swapaxes(y, -1, -2))
+    return np.swapaxes(b, -1, -2), ((y - np.swapaxes(b, -1, -2) @ X) ** 2).sum(-1)
+
+
+def var_fit(x, lags: int, regressors=None, start: int = 0) -> dict:
+    """Vector autoregression (VAR): several daily series at once, each forecast from the last few days of them all.
+
+    🗣️ Plain: tomorrow's occupied beds may depend on yesterday's beds and on yesterday's admissions. This learns how much to lean on each.
+    💻 Developer: x (..., K, T), K series; `regressors` (m, T) go into every equation beside a constant. Days before max(start, lags) are not fitted to. Returns
+    {"coef": (..., K, 1 + m + K·lags), a row for each series: constant, regressors, then every series at lag 1, every series at lag 2, …; "sse": (..., K); "lags"}.
+    O(T·c²), c the number of columns.
+    🔬 Technical: x_t = c + Bz_t + Σ_j A_j x_{t−j} + e_t. Every equation has the same columns, so least squares one equation at a time is also the Gaussian maximum
+    likelihood given the first days. The weights are predictions from what moves together, not effects.
+
+    Hand-derived: one series 1, 2, 4, 8 at 1 lag: constant 0, weight 2, nothing left over.
+    """
+    x, first = np.asarray(x, float), max(start, lags)
+    if x.shape[-1] - first <= x.shape[-2] * lags + len(_columns(regressors, 0, x.shape[-1])):
+        raise ValueError("too few days for that many lags")
+    coef, sse = _ols(_var_design(x, _window(lags), regressors), x, first)
+    return {"coef": coef, "sse": sse, "lags": lags}
+
+
+def var_forecast(x, fit: dict, regressors=None) -> np.ndarray:
+    """Forecast every series one day ahead from the days before it, with the weights `var_fit` learnt.
+
+    🗣️ Plain: each evening, put the last few days of every series into the learnt sum.
+    💻 Developer: x (..., K, T) → (..., K, T), entry t FOR day t from days up to t − 1; the first `lags` are NaN. O(T·c·K).
+    🔬 Technical: x̂_{t|t−1} = c + Bz_t + Σ_j A_j x_{t−j}.
+
+    Hand-derived: 1, 2, 4, 8 with weight 2: NaN, 2, 4, 8.
+    """
+    f = fit["coef"] @ _var_design(np.asarray(x, float), fit["lags"], regressors)
+    f[..., :fit["lags"]] = np.nan
+    return f
+
+
+def granger(x, cause: int, effect: int, lags: int, regressors=None, start: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Granger's test: does the past of one series help to forecast another, beyond that other's own past? Returns (F, p).
+
+    🗣️ Plain: forecast beds from past beds. Now add past admissions. If the misses shrink by more than luck would shrink them, admissions are said to
+    "Granger-cause" beds. The name promises too much: it is about forecasting, and two series driven by one calendar pass it too.
+    💻 Developer: x (..., K, T); cause and effect are row numbers; only those two rows are used. `regressors` (m, T) go into both forecasts, such as the calendar.
+    O(T·c²).
+    🔬 Technical: F = ((S₀ − S₁)/L)/(S₁/(n − c₁)) on L and n − c₁ degrees of freedom, S₀ and S₁ the sums of squares without and with the L lags of the cause.
+    Assumes that the equation holds and errors of one size, uncorrelated; then p < 0.05 for 1 in 20 unlinked pairs.
+
+    Hand-derived: if the added lags explain nothing, S₀ = S₁, so F = 0 and p = 1.
+    """
+    x, first = np.asarray(x, float), max(start, lags)
+    pair, y = np.stack([x[..., effect, :], x[..., cause, :]], -2), x[..., effect:effect + 1, :]
+    X1, X0 = _var_design(pair, _window(lags), regressors), _var_design(y, lags, regressors)
+    s1, s0 = (_ols(X, y, first)[1][..., 0] for X in (X1, X0))
+    df = x.shape[-1] - first - X1.shape[-2]
+    if df < 1:
+        raise ValueError("too few days for that many lags")
+    stat = (s0 - s1) / lags / (s1 / df)
+    return stat, f_dist.sf(stat, lags, df)

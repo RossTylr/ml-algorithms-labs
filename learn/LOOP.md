@@ -481,3 +481,11 @@
 - Sun 20 Dec 13:02 — 22.01.01 attempt 2 done by builder a8cd436df4caa370a (cells 6, 7, 9, 10, 14, 15, 16; quiz Q3–Q5; W2, 2,471 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/22.01.01/check.log.
 - Sun 20 Dec 13:04 — 22.01.01 validate --execute: PASS (W2 warning), 897 method tests pass, md5 unchanged. On mains, battery 100%. Skeptic round 2 launched.
 - Sun 20 Dec 13:09 — 22.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sun 20 Dec 13:10 — 22.02.01 started (attempt 1). Builder launched. On battery, 100%.
+- Sun 20 Dec 14:23 — 22.02.01 builder finished (attempt 1); gates pass in its own run. Independent re-run started.
+- Sun 20 Dec 14:29 — 22.02.01 validate --execute: PASS (W2 warning), 916 method tests pass, md5 unchanged. On battery, 87%. Skeptic round 1 launched.
+- Sun 20 Dec 14:33 — 22.02.01 skeptic round 1: REVISE (F1 DOMINGOS, F2 RASHOMON, F3 🔬); saved in scratch. Revision (attempt 2) sent to the same builder.
+- Sun 20 Dec 14:40 — Ross: stop once 22.02.01 is finished and committed. Do not start 22.03.01. 22.02.01 attempt 2 is with the builder.
+- Sun 20 Dec 14:45 — 22.02.01 builder finished the revision (attempt 2); gates pass in its own run. Independent re-run started. Ross: stop once it is committed.
+- Sun 20 Dec 14:53 — 22.02.01 validate --execute: PASS (W2 warning), 917 method tests pass, md5 unchanged. On battery, 74%. Skeptic round 2 launched. Ross: stop once 22.02.01 is committed; do not start 22.03.01.
+- Sun 20 Dec 14:56 — 22.02.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

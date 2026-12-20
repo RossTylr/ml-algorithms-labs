@@ -7583,3 +7583,130 @@ def test_sequential_fit_hmm():
     assert len(fit["fits"]) == 5 and fit["loglik"] == max(f["loglik"] for f in fit["fits"])
     again = sq.fit_hmm(X, 2, n_init=5)
     assert again["loglik"] == fit["loglik"] and sq.fit_hmm(X, 2, n_init=1)["loglik"] == fit["fits"][0]["loglik"]
+
+
+def _brute_crf(W, A, X, y, lengths, l2):
+    """The same quantities with every labelling of every note written out and added up, one note at a time."""
+    k, at, loglik, best, chances = W.shape[1], 0, 0.0, [], []
+    for n in lengths:
+        S = X[at:at + n] @ W
+        score = {p: S[range(n), p].sum() + sum(A[a, b] for a, b in zip(p, p[1:])) for p in itertools.product(range(k), repeat=int(n))}
+        Z = sum(math.exp(v) for v in score.values())
+        loglik += score[tuple(y[at:at + n])] - math.log(Z)
+        top = max(score, key=score.get)
+        best.append((top, math.exp(score[top]) / Z))
+        chances += [[sum(math.exp(v) for p, v in score.items() if p[t] == j) / Z for j in range(k)] for t in range(n)]
+        at += n
+    return 0.5 * l2 * ((W ** 2).sum() + (A ** 2).sum()) - loglik, best, np.array(chances)
+
+
+def _crf_case(seed, lengths=(5, 1, 3, 4), k=3, F=4):
+    r = np.random.default_rng(seed)
+    N = sum(lengths)
+    return r.normal(0, 1, (F, k)), r.normal(0, 1, (k, k)), r.normal(0, 1, (N, F)), r.integers(0, k, N), np.array(lengths)
+
+
+TWO_WORDS = np.array([[0.0, 0], [2, 0]]), np.eye(2), np.eye(2), [2]         # W, A, X, lengths of the two-word note in the docstrings
+
+
+def test_sequential_crf_objective():
+    W, A, X, n = TWO_WORDS
+    o = sq.crf_objective(W, A, X, [0, 0], n)
+    assert math.exp(3 - o["loglik"]) == approx(31.193, abs=5e-4) and o["loglik"] == approx(-0.440, abs=5e-4)
+    assert -o["grad_A"][0, 0] == approx(1 - 0.644, abs=5e-4)
+    from scipy.sparse import csr_matrix
+    for seed in range(4):
+        W, A, X, y, n = _crf_case(seed)
+        o = sq.crf_objective(W, A, X, y, n, 0.7)
+        loss, _, chances = _brute_crf(W, A, X, y, n, 0.7)
+        assert o["loss"] == approx(loss) and o["chances"] == approx(chances)
+        for M_, g in ((W, o["grad_W"]), (A, o["grad_A"])):                 # against a numerical gradient, every weight
+            for i in np.ndindex(M_.shape):
+                old, h = M_[i], 1e-5
+                M_[i] = old + h
+                up = sq.crf_objective(W, A, X, y, n, 0.7)["loss"]
+                M_[i] = old - h
+                down = sq.crf_objective(W, A, X, y, n, 0.7)["loss"]
+                M_[i] = old
+                assert g[i] == approx((up - down) / (2 * h), abs=1e-6)
+        assert sq.crf_objective(W, A, csr_matrix(X), y, n, 0.7)["loss"] == approx(loss)
+        moved = sq.crf_objective(W + np.arange(4)[:, None], A + 3, X, y, n)                  # constants that change nothing
+        assert moved["loglik"] == approx(o["loglik"]) and moved["chances"] == approx(o["chances"])
+    with pytest.raises(ValueError):
+        sq.crf_objective(W, A, X, y, n[:-1])
+
+
+def test_sequential_fit_crf():
+    one = sq.fit_crf(np.ones((10, 1)), [1] * 7 + [0] * 3, np.ones(10, int), 2, l2=1e-6)
+    assert one["W"][0, 1] - one["W"][0, 0] == approx(math.log(7 / 3), abs=1e-3) and one["W"].sum() == approx(0, abs=1e-6)
+    _, _, X, y, n = _crf_case(5, (6, 4, 1, 7, 5, 5))
+    fit = sq.fit_crf(X, y, n, 3, l2=0.5, tol=1e-6)
+    o = sq.crf_objective(fit["W"], fit["A"], X, y, n, 0.5)
+    assert fit["converged"] and np.abs(o["grad_W"]).max() < 1e-5 and np.abs(o["grad_A"]).max() < 1e-5
+    assert fit["loglik"] == approx(o["loglik"]) and fit["loss"] == approx(o["loss"])
+    assert fit["W"].sum(1) == approx(np.zeros(4), abs=1e-5) and fit["A"].sum() == approx(0, abs=1e-5)
+    r = np.random.default_rng(0)                                           # one minimum, wherever it begins
+    far = sq.fit_crf(X, y, n, 3, l2=0.5, tol=1e-6, start={"W": r.normal(0, 3, (4, 3)), "A": r.normal(0, 3, (3, 3))})
+    assert far["W"] == approx(fit["W"], abs=1e-4) and far["A"] == approx(fit["A"], abs=1e-4)
+    from sklearn.linear_model import LogisticRegression                    # links off: logistic regression, word by word
+    off = sq.fit_crf(X, y, n, 3, l2=0.5, links=False, tol=1e-6)
+    skl = LogisticRegression(C=2.0, fit_intercept=False, tol=1e-10, max_iter=5000).fit(X, y)
+    assert off["W"].T == approx(skl.coef_, abs=1e-4) and (off["A"] == 0).all()
+    with pytest.raises(ValueError):
+        sq.fit_crf(X, y, n, 3, l2=0)
+
+
+def test_sequential_crf_label():
+    W, A, X, n = TWO_WORDS
+    o = sq.crf_label({"W": W, "A": A}, X, n)
+    assert o["labels"].tolist() == [0, 0] and o["path_chance"][0] == approx(0.644, abs=5e-4) and o["chances"][0, 0] == approx(0.676, abs=5e-4)
+    for seed in range(4):
+        W, A, X, y, n = _crf_case(seed)
+        o = sq.crf_label({"W": W, "A": A}, X, n)
+        _, best, chances = _brute_crf(W, A, X, y, n, 0)
+        assert o["labels"].tolist() == [t for p, _ in best for t in p] and o["path_chance"] == approx([c for _, c in best])
+        assert o["chances"] == approx(chances)
+        banned = np.ones((3, 3), bool)
+        banned[0, 1] = False                                               # a banned move is never made, and the rest keep their proportions
+        B = sq.crf_label({"W": W, "A": A}, X, n, allowed=banned)
+        low = np.where(banned, A, -50.0)
+        assert B["chances"] == approx(_brute_crf(W, low, X, y, n, 0)[2], abs=1e-8)
+        at = np.r_[0, n.cumsum()]
+        assert not any((a, b) == (0, 1) for i in range(len(n)) for a, b in itertools.pairwise(B["labels"][at[i]:at[i + 1]]))
+
+
+def test_sequential_bio_spans():
+    labels = ["B-SYM", "I-SYM", "O", "B-SYM", "I-DUR", "I-DUR"]
+    assert sq.bio_spans(labels, [4, 2]) == [(0, 0, 1, "SYM"), (0, 3, 3, "SYM"), (1, 0, 1, "DUR")]
+    assert sq.bio_spans(["B-SYM", "B-SYM", "I-DUR", "I-SYM"], [4]) == [(0, 0, 0, "SYM"), (0, 1, 1, "SYM"), (0, 2, 2, "DUR"), (0, 3, 3, "SYM")]
+    assert sq.bio_spans(["O", "O"], [2]) == []
+
+
+def test_sequential_window_features():
+    X = sq.window_features(["no", "pain"], [2], ["no"], reach=1).toarray()          # constant; here: no, edge; before: no, edge; after: no, edge
+    assert X.tolist() == [[1, 1, 0, 0, 1, 0, 0], [1, 0, 0, 1, 0, 0, 1]]
+    words, known = list("abcaba"), ["a", "b"]
+    X = sq.window_features(words, [4, 2], known, reach=2).toarray()
+    assert X.shape == (6, 1 + 5 * 3)
+    for t, (lo, hi) in enumerate([(0, 4)] * 4 + [(4, 6)] * 2):                       # every box against its definition, never crossing into another note
+        for b, off in enumerate([0, -1, 1, -2, 2]):
+            inside = lo <= t + off < hi
+            assert X[t, 1 + 3 * b:4 + 3 * b].tolist() == [inside and words[t + off] == "a", inside and words[t + off] == "b", not inside]
+
+
+def test_sequential_backoff_labels():
+    taught = [["pain", "pain", "pain", "cough"], ["a", "a", "a", ","]]
+    assert sq.backoff_labels(taught, [1, 1, 0, 2], [["pain", "fever", "fever"], ["b", ",", "b"]]).tolist() == [1, 2, 0]
+    assert sq.backoff_labels(taught, [1, 1, 0, 2], [["pain"], [","]]).tolist() == [1]             # the more exact clue decides
+    assert sq.backoff_labels([["x", "x"]], [3, 1], [["x", "z"]], default=4).tolist() == [1, 4]    # a tie goes to the lower number
+
+
+def test_sequential_phrase_lookup():
+    known = {("pain",): "SYM", ("chest", "pain"): "SYM", ("for", "a", "week"): "DUR"}
+    assert sq.phrase_lookup(known, "bad chest pain".split(), [3]) == ["O", "B-SYM", "I-SYM"]
+    assert sq.phrase_lookup(known, ["chest", "pain"], [1, 1]) == ["O", "B-SYM"]
+    words = "chest pain pain for a week for a".split()
+    got = sq.phrase_lookup(known, words, [8])
+    assert got == ["B-SYM", "I-SYM", "B-SYM", "B-DUR", "I-DUR", "I-DUR", "O", "O"]
+    assert sq.bio_spans(got, [8]) == [(0, 0, 1, "SYM"), (0, 2, 2, "SYM"), (0, 3, 5, "DUR")]
+    assert sq.phrase_lookup({}, words, [8]) == ["O"] * 8

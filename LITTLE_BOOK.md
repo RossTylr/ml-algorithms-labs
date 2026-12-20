@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 116 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 117 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1233,6 +1233,14 @@ Nothing in the log says which state is "storm". The names are ours, and so is th
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `24_pgm/02_sequential/01_hmms_forward_backward_viterbi_baum_welch.ipynb`</sub>
+
+### CRFs
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `24_pgm/02_sequential/02_crfs.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

@@ -458,3 +458,12 @@
 - Sat 19 Dec 23:46 — 24.02.01 attempt 2 done by builder a6260c55c60a6ec62 (cells 2, 12–16; quiz Q5; one docstring line in sequential.py; W2, 2,562 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/24.02.01/check.log.
 - Sat 19 Dec 23:50 — 24.02.01 validate --execute: PASS (W2 warning), 861 method tests pass, md5 unchanged. Battery 27%, unplugged. Skeptic round 2 launched.
 - Sun 20 Dec 00:00 — 24.02.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sun 20 Dec 00:00 — 24.02.02 started (P1, predict, teachback=true, no refs, no study). Battery 23%, unplugged; pause at 6%. Builder launched.
+- Sun 20 Dec 00:25 — 24.02.02 attempt 1 done by builder a5bf61f8d8d8b6010 (W2, 1,906 words). Next: skeptic round 1. validate --execute running detached: scratch/24.02.02/check.log.
+- Sun 20 Dec 00:46 — 24.02.02 validate --execute has not finished: the Mac has been asleep since about 00:26 (lid or idle; 18%, unplugged) and the run only moves in short wakes. Nothing lost. Next: wait for scratch/24.02.02/check.log to end in CHECK-DONE (if its processes are gone, run check.sh 24.02.02 again), then skeptic round 1.
+- Sun 20 Dec 10:08 — 24.02.02 validate --execute: PASS (W2 warning), 868 method tests pass, md5 unchanged; finished 07:47 after a night asleep (the ledger time will include it). Mac awake again, battery 15%, unplugged; pause at 6%. Skeptic round 1 launched.
+- Sun 20 Dec 10:12 — 24.02.02 skeptic round 1 (a7a410b8625f055be): REVISE, F1–F3 and U1, saved in scratch/24.02.02/round1.txt; pre-revision copy made. F-lines sent to builder a5bf61f8d8d8b6010 (attempt 2). Next: validate --execute (about 3 min awake), fresh skeptic round 2. Battery 13%.
+- Sun 20 Dec 10:24 — 24.02.02 attempt 2 done by builder a5bf61f8d8d8b6010 (cells 14, 15, 16; quiz Q3, Q5; W2, 2,247 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/24.02.02/check.log.
+- Sun 20 Dec 10:26 — 24.02.02 validate --execute: PASS (W2 warning), 868 method tests pass, md5 unchanged. On mains, battery 29%. Skeptic round 2 launched.
+- Sun 20 Dec 10:33 — note: 24.02.02's ledger time includes the Mac's sleep from 00:26 to about 10:08.
+- Sun 20 Dec 10:33 — 24.02.02 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

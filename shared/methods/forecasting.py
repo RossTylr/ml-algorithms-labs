@@ -7,7 +7,10 @@ as a forecast it is for day t + 1 or later: shift it before scoring. `holt_winte
 forecast *for* day t, made with days up to t − horizon. Weights are listed newest day first.
 
 The ARIMA family (22.02.01) is below them: autocorrelations, ARIMA with a weekly season and outside columns fitted by exact Gaussian likelihood, and
-vector autoregression. Its signs are those of statsmodels: x_t = φ x_{t−1} + e_t + θ e_{t−1}, so an MA term that damps a difference is negative."""
+vector autoregression. Its signs are those of statsmodels: x_t = φ x_{t−1} + e_t + θ e_{t−1}, so an MA term that damps a difference is negative.
+
+The decomposition models (22.03.01) are last: Prophet's joined-up line with bends and seasons of smooth waves, the Theta method, and a TBATS-type model. Their
+seasons are sine and cosine columns, and their forecasts are paths: from one day on, for as many days as asked."""
 from __future__ import annotations
 
 import numpy as np
@@ -18,7 +21,8 @@ from scipy.stats import f as f_dist
 
 __all__ = ["smoothing_weights", "lag_and_noise", "setting_for_age", "moving_average", "weighted_moving_average", "exponential_smoothing",
            "seasonal_mean", "holt_winters_start", "holt_winters", "rolling_origin", "acf", "pacf", "ar_from_pacf", "ljung_box", "arima_polynomials",
-           "arma_sample", "arima_fit", "arima_forecast", "var_fit", "var_forecast", "granger"]
+           "arma_sample", "arima_fit", "arima_forecast", "var_fit", "var_forecast", "granger", "waves", "bend_places", "one_bend", "prophet_fit",
+           "prophet_path", "prophet_objective", "theta_path", "trig_season_path"]
 
 KINDS = ("simple", "weighted", "exponential")
 
@@ -557,3 +561,222 @@ def granger(x, cause: int, effect: int, lags: int, regressors=None, start: int =
         raise ValueError("too few days for that many lags")
     stat = (s0 - s1) / lags / (s1 / df)
     return stat, f_dist.sf(stat, lags, df)
+
+
+# ── the decomposition models (22.03.01) ────────────────────────────────────────────────────────────────────────────
+def waves(T: int, period: float, k: int) -> np.ndarray:
+    """Smooth repeating columns: k sine waves and k cosine waves that fit 1, 2, …, k times into one period.
+
+    🗣️ Plain: any repeating shape can be built by adding smooth waves. A few waves give a gentle shape; many can follow every bump, and every fluke.
+    💻 Developer: returns (2k, T), sine then cosine of wave 1, then of wave 2, …, day 0 first. O(kT).
+    🔬 Technical: rows sin(2πjt/P) and cos(2πjt/P), j = 1 … k, t = 0 … T − 1: a Fourier basis. With P = 7 and k = 3 it spans every weekly pattern of mean 0. An equal normal
+    prior on each pair does not depend on which day is called 0.
+
+    Hand-derived: period 4, one wave: sine 0, 1, 0, −1 and cosine 1, 0, −1, 0.
+    """
+    turn = 2 * np.pi * np.arange(T) / period
+    return np.array([f(j * turn) for j in range(1, k + 1) for f in (np.sin, np.cos)]).reshape(2 * k, T)
+
+
+def bend_places(n: int, count: int = 25, share: float = 0.8) -> np.ndarray:
+    """The days on which Prophet lets its line bend, unless told otherwise: `count` of them, evenly spread over the first `share` of the n days seen.
+
+    🗣️ Plain: the line may bend only at set places, and by default none lies in the last fifth of the record. A change that recent cannot be placed.
+    💻 Developer: returns day numbers (day 0 is the first). Prophet's own rule, rounding included. O(count).
+    🔬 Technical: s_j = round(j·(⌊share·n⌋ − 1)/count), j = 1 … count.
+
+    Hand-derived: 11 days, 2 bends, all of the record: days 5 and 10. With 730 days and the defaults the first is day 23 and the last day 583.
+    """
+    last = int(np.floor(n * share)) - 1
+    if count and last < count:
+        raise ValueError("too few days for that many bends")
+    return np.linspace(0, last, count + 1).round().astype(int)[1:]
+
+
+def one_bend(rest, hinge, tau: float, sigma: float = 1.0) -> float:
+    """How much one bend survives a prior that expects no bend: the least-squares answer, pulled towards 0 and set to 0 if it is small.
+
+    🗣️ Plain: the data ask for a bend of some size. The prior takes a fixed toll. A bend that cannot pay the toll is dropped altogether.
+    💻 Developer: rest (T,) is what is left to explain, hinge (T,) is 0 before the bend and 1, 2, 3, … after it. O(T).
+    🔬 Technical: argmin_δ Σ(r − δh)²/(2σ²) + |δ|/τ = sign(h·r)·max(|h·r| − σ²/τ, 0)/(h·h): the soft threshold, the most probable value (MAP) under a Laplace(0, τ) prior
+    when everything else is known.
+
+    Hand-derived: rest = hinge = 0, 0, 0, 1, 2: h·r = h·h = 5, so τ = 1 gives 4/5, τ = 0.5 gives 3/5 and τ = 0.2 or less gives 0.
+    """
+    r, h = np.asarray(rest, float), np.asarray(hinge, float)
+    return float(np.sign(h @ r) * max(abs(h @ r) - sigma ** 2 / tau, 0) / (h @ h))
+
+
+def _line(n: int, T: int, places) -> np.ndarray:
+    t, at = np.arange(T) / (n - 1), np.asarray(places, int)
+    return np.r_[[t, np.ones(T)], np.maximum(0, t - at[:, None] / (n - 1))]
+
+
+def _cost(n, sse, s2, h, S, tau, scale, slope_scale):
+    k = h[..., 0] ** 2 / (2 * slope_scale ** 2) if slope_scale else 0
+    return n / 2 * np.log(s2) + sse / (2 * s2) + 2 * s2 + k + h[..., 1] ** 2 / 50 + np.abs(h[..., 2:2 + S]).sum(-1) / tau + (h[..., 2 + S:] ** 2).sum(-1) / (2 * scale ** 2)
+
+
+def _bend_search(G, b, yy, n, S, tau, scale, slope_scale, s2, tol, steps):
+    """Not public. MAP for a linear model with Laplace(0, τ) on columns 2 … S + 1 and normal priors on the rest: |δ| is replaced by the parabola that touches it
+    from above at the last answer, so each step is a ridge regression and the cost never rises; σ² has a closed form."""
+    p, h, s2 = G.shape[-1], np.zeros(b.shape), s2.copy()
+    D, old, live = np.tile(np.r_[slope_scale, 5.0, np.full(S, tau), np.full(p - 2 - S, scale)], (len(b), 1)), np.full(len(b), np.inf), np.arange(len(b))
+    for _ in range(steps):
+        d, s, Gl = D[live], s2[live], G if G.ndim == 2 else G[live]
+        g = d * np.linalg.solve(Gl * d[:, :, None] * d[:, None, :] / s[:, None, None] + np.eye(p), (b[live] * d / s[:, None])[..., None])[..., 0]
+        sse = (yy[live] - 2 * (g * b[live]).sum(-1) + ((g[:, None] @ Gl)[:, 0] * g).sum(-1)).clip(1e-12)
+        s = (np.sqrt(n * n + 16 * sse) - n) / 8
+        now = _cost(n, sse, s, g, S, tau, scale, slope_scale)
+        h[live], s2[live], D[live, 2:2 + S] = g, s, np.sqrt(tau * np.abs(g[:, 2:2 + S])).clip(1e-12)
+        done = old[live] - now < tol
+        old[live] = now
+        live = live[~done]
+        if not len(live):
+            break
+    return h, s2, old, len(live) == 0
+
+
+def prophet_fit(x, places, columns, tau: float = 0.05, multiplicative: bool = False, scale: float = 10.0, slope_scale: float = 5.0, tol: float = 1e-6, steps: int = 3000) -> dict:
+    """Prophet's model (Taylor and Letham, 2018): a joined-up line that may bend at set places, plus seasons, with a prior that doubts every bend.
+
+    🗣️ Plain: lay a ruler along the record, add a weekly and a yearly shape, and let the ruler bend at a few set days. `tau` says how easily it bends: near 0 it stays one
+    straight ruler, large it bends for every wobble. What it carries forward is its last piece.
+    💻 Developer: x (R, n) series that share a calendar; places: day numbers of the bends (may be empty); columns (m, ≥ n): waves and outside columns. slope_scale = 0 gives a
+    flat line with no slope. Returns arrays with R first: "line" (slope, offset, bends), "beta", "sigma", in Prophet's own units (counts over the series' largest, time from 0 to 1 over
+    the record), "objective", "top", and the settings. Cost about (2 + S + m)³ for each series and step; memory the same squared. A multiplied season rebuilds its
+    cross-products as it goes and is several times slower.
+    🔬 Technical: y = g(t) + Xβ + e, or g(t)(1 + Xβ) + e, with g(t) = kt + m + Σ_j δ_j (t − s_j)₊, δ_j ~ Laplace(0, τ), k and m ~ N(0, 25), β ~ N(0, scale²), σ ~ N⁺(0, 1/4), e ~ N(0, σ²). It
+    minimises −log posterior (MAP) by majorising |δ| with a quadratic; for the added form and a given σ this is convex, so there is one lowest value. Prophet minimises the same
+    function by L-BFGS, which expects a smooth one, and |δ| has a corner at 0: where it stops early the two differ. The multiplied form is linearised again
+    at each outer round and may have more than one low point.
+
+    Hand-derived: no bends, no columns, no slope: the offset is Σy/(n + σ²/25), the plain mean all but exactly.
+    """
+    x = np.atleast_2d(np.asarray(x, float))
+    (R, n), X = x.shape, np.asarray(columns, float)[:, :x.shape[1]]
+    top = np.abs(x).max(-1, keepdims=True)
+    y, A, S = x / top, _line(n, n, places), len(places)
+    h, s2 = np.zeros((R, 2 + S + len(X))), y.var(-1) + 1e-6
+    B, settled = np.r_[A, X], True
+    if not multiplicative:
+        h, s2, cost, settled = _bend_search(B @ B.T, y @ B.T, (y ** 2).sum(-1), n, S, tau, scale, slope_scale, s2, tol, steps)
+    else:
+        h[:, 1], last = y.mean(-1), np.inf
+        for _ in range(40):                                            # linearise g·(1 + Xβ) round the last answer, solve, repeat
+            g, s = h[:, :2 + S] @ A, h[:, 2 + S:] @ X
+            J = np.concatenate([A * (1 + s)[:, None], X * g[:, None]], 1)
+            z = y + g * s
+            h, s2, cost, settled = _bend_search(J @ J.transpose(0, 2, 1), (J @ z[..., None])[..., 0], (z ** 2).sum(-1), n, S, tau, scale, slope_scale, s2, tol, steps)
+            if np.abs(cost - last).max() < 1e-4:
+                break
+            last = cost
+        sse = ((y - h[:, :2 + S] @ A * (1 + h[:, 2 + S:] @ X)) ** 2).sum(-1)
+        cost = _cost(n, sse, s2, h, S, tau, scale, slope_scale)
+    return {"line": h[:, :2 + S], "beta": h[:, 2 + S:], "sigma": np.sqrt(s2), "objective": cost, "converged": settled, "top": top, "n": n, "places": np.asarray(places, int),
+            "tau": tau, "multiplicative": multiplicative, "scale": scale, "slope_scale": slope_scale}
+
+
+def prophet_path(fit: dict, T: int, columns, line_only: bool = False) -> np.ndarray:
+    """Days 0 … T − 1 as a fitted Prophet model sees them: the days it learnt from, then the last slope and the same seasons carried on.
+
+    🗣️ Plain: past the end of the record the ruler runs on straight, at whatever slope it ended with, for as long as you ask.
+    💻 Developer: returns (R, T) in patients; columns (m, T) must be known for every day asked for. line_only leaves the seasons out. O(R·T·(2 + S + m)).
+    🔬 Technical: ĝ(t) = k̂t + m̂ + Σ δ̂_j (t − s_j)₊ for all t, so beyond the record the slope is k̂ + Σ δ̂_j. A point forecast: no future bends are drawn.
+
+    Hand-derived: offset 1, slope 0, one bend of 1 a day at day 2: 1, 1, 1, 2, 3, then 4, 5.
+    """
+    g = fit["line"] @ _line(fit["n"], T, fit["places"])
+    if not line_only:
+        s = fit["beta"] @ np.asarray(columns, float)[:, :T]
+        g = g * (1 + s) if fit["multiplicative"] else g + s
+    return g * fit["top"]
+
+
+def prophet_objective(x, line, beta, sigma, places, columns, tau: float, multiplicative: bool = False, scale: float = 10.0) -> float:
+    """The quantity Prophet's search tries to make small, at any set of weights: for checking where a search stopped.
+
+    🗣️ Plain: a score for an answer, lower is better. If another answer scores lower, the search gave up too soon.
+    💻 Developer: one series, weights in Prophet's units, as `prophet_fit` and `Prophet.params` give them. O(n·(2 + S + m)).
+    🔬 Technical: −log posterior without constants: n log σ + SSE/(2σ²) + 2σ² + (k² + m²)/50 + Σ|δ|/τ + Σβ²/(2·scale²).
+
+    Hand-derived: counts 1, 1, offset 1, all else 0, σ = 1: 0 + 0 + 2 + 1/50 = 2.02.
+    """
+    x, h, n = np.asarray(x, float), np.r_[line, beta], len(x)
+    g, s = line @ _line(n, n, places), beta @ np.asarray(columns, float)[:, :n]
+    e = x / np.abs(x).max() - (g * (1 + s) if multiplicative else g + s)
+    return float(_cost(n, e @ e, sigma ** 2, h, len(places), tau, scale, 5.0))
+
+
+def theta_path(x, alpha, horizon: int, slope_share: float = 0.5, start=None) -> np.ndarray:
+    """The Theta method: a fading average, carried forward along part of the straight line through the whole record (half of it, as published).
+
+    🗣️ Plain: start from "as lately", an average in which old days fade, then lean the way a straight line through the whole record points, at half its slope, with a little added
+    because such an average runs behind a steady climb. Take a weekly pattern out first and put it back afterwards.
+    💻 Developer: x (..., n) with any season already divided out, alpha broadcasting with x's leading axes → (..., horizon), days n, n + 1, …. slope_share = 0 is the fading average alone.
+    `start` as in `exponential_smoothing`. O(n).
+    🔬 Technical: x̂_{n+h} = l_n + c·b·(h − 1 + (1 − (1 − α)^n)/α), b the least-squares slope, c = (θ − 1)/θ, so θ = 2 gives 1/2: simple exponential smoothing with drift
+    (Hyndman and Billah, 2003). The bracket's second part is how far behind a steady climb the average lags. As published it is the equal-weight average of two lines: the
+    least-squares line itself, and the series with its distances from that line doubled, forecast by a fading average. It is not the midpoint of the line and the fading average.
+
+    Hand-derived: 1, 1, 1, 2, 3 with alpha 0.5: slope 5/10 = 0.5, average 2.25, so 2.25 + 0.25·(1 − 1/32)/0.5 = 2.734, then 0.25 more each day.
+    """
+    x, a = np.asarray(x, float), np.asarray(alpha, float)
+    n, t = x.shape[-1], np.arange(x.shape[-1]) - (x.shape[-1] - 1) / 2
+    level, b = exponential_smoothing(x, a, start)[..., -1], x @ t / (t @ t)
+    return level[..., None] + slope_share * b[..., None] * (np.arange(horizon) + ((1 - (1 - a) ** n) / a)[..., None])
+
+
+def trig_season_path(x, settings, periods, origins, horizon: int, slope: bool = False, damping: float = 0.98) -> dict:
+    """A TBATS-type model: a level, a slope if wanted, and seasons kept as turning clock hands, each nudged by every day's miss.
+
+    🗣️ Plain: a season is a hand going round a clock face, once a week or once a year; its height is how far today is above or below normal. Each day the hands turn. Then the miss
+    pushes the level and the hands a little towards what happened.
+    💻 Developer: x (R, T). settings (G, 2 + len(periods)): weights for the level, the slope (0 if slope is False) and each season; periods ((length, waves), …). For each origin o
+    it starts every setting at its best-fitting start, keeps for each series the setting with the lowest AIC on days before o, and forecasts days o … o + horizon − 1.
+    Returns {"path": (O, R, horizon), "aic": (O, R), "setting": (O, R)}. One pass over the days for all origins: O(T·G·R·p²), p = 1 + slope + 2·waves states.
+    🔬 Technical: x_t = l_{t−1} + φb_{t−1} + Σ s_{j,t−1}(1) + e_t; l and b move by αe and βe; each pair (s, s*) turns through λ_j = 2πj/P and then s gains γe. With D = F − gw′ the misses are
+    linear in the start, e_t = ỹ_t − w′D^t z₀, so z₀ is least squares (De Livera, Hyndman and Snyder, 2011, section 3). AIC = n log(SSE/n) + 2(states + weights above 0 + 1).
+    TBATS also has Box-Cox, ARMA errors, two weights a season, a number of waves picked by AIC, weights found by a search, not a grid, and a damping it learns: all left out.
+
+    Hand-derived: 3, 2, 1, 2 again and again, one four-day wave: level 2, height 1, no misses, so it goes on 3, 2, 1, 2 whatever the weights.
+    """
+    x, Q, origins = np.asarray(x, float), np.atleast_2d(np.asarray(settings, float)), np.asarray(origins, int)
+    (R, T), turn = x.shape, [2 * np.pi * j / P for P, k in periods for j in range(1, k + 1)]
+    q = 1 + slope
+    p = q + 2 * len(turn)
+    F, w, g = np.eye(p), np.zeros(p), np.zeros((len(Q), p))
+    w[0], g[:, 0] = 1, Q[:, 0]
+    if slope:
+        F[0, 1] = F[1, 1] = w[1] = damping
+        g[:, 1] = Q[:, 1]
+    which = [i for i, (_, k) in enumerate(periods) for _ in range(k)]
+    for j, a in enumerate(turn):                                       # the state holds tomorrow's height: turned already, so w reads it directly
+        i = q + 2 * j
+        F[i:i + 2, i:i + 2] = [[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]]
+        w[i], g[:, i], g[:, i + 1] = 1, Q[:, 2 + which[j]] * np.cos(a), -Q[:, 2 + which[j]] * np.sin(a)
+    D = F - g[:, :, None] * w
+    far, v = [], w.copy()
+    for _ in range(horizon):
+        far.append(v)
+        v = v @ F
+    far, free = np.array(far), p + 1 + (Q[:, :1 + slope] > 0).sum(1) + (Q[:, 2:] > 0).sum(1)
+    z, M = np.zeros((len(Q), R, p)), np.tile(np.eye(p), (len(Q), 1, 1))             # the state from a start of 0, and what a start of z₀ adds to it
+    WW, Wy, yy, out = np.zeros((len(Q), p, p)), np.zeros((len(Q), R, p)), np.zeros((len(Q), R)), {k: [] for k in ("path", "aic", "setting")}
+    for t in range(origins.max() + 1):
+        if t in origins:
+            z0 = np.linalg.solve(WW + 1e-9 * t * np.eye(p), Wy.transpose(0, 2, 1)).transpose(0, 2, 1)
+            aic = t * np.log((yy - (z0 * Wy).sum(-1)) / t) + 2 * free[:, None]
+            i = aic.argmin(0)
+            last = z[i, np.arange(R)] + (M[i] @ z0[i, np.arange(R)][..., None])[..., 0]
+            for k, val in zip(out, (last @ far.T, aic.min(0), i)):
+                out[k].append(val)
+        if t == T:
+            break
+        row, e = w @ M, x[:, t] - z @ w                                # this day's miss is e − row·z₀
+        WW += row[:, :, None] * row[:, None, :]
+        Wy += e[..., None] * row[:, None, :]
+        yy += e ** 2
+        z = z @ F.T + e[..., None] * g[:, None, :]
+        M = D @ M
+    return {k: np.array(v) for k, v in out.items()}

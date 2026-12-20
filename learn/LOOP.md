@@ -489,3 +489,16 @@
 - Sun 20 Dec 14:45 — 22.02.01 builder finished the revision (attempt 2); gates pass in its own run. Independent re-run started. Ross: stop once it is committed.
 - Sun 20 Dec 14:53 — 22.02.01 validate --execute: PASS (W2 warning), 917 method tests pass, md5 unchanged. On battery, 74%. Skeptic round 2 launched. Ross: stop once 22.02.01 is committed; do not start 22.03.01.
 - Sun 20 Dec 14:56 — 22.02.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sun 20 Dec 14:57 — PAUSED by Ross after 22.02.01. Nothing running. Next when resumed: 22.03.01 (Prophet, TBATS & Theta).
+- Sun 20 Dec 19:26 — RESUMED by Ross ("carry on"). 22.03.01 next.
+- Sun 20 Dec 19:27 — 22.03.01 started (attempt 1). Builder launched. On battery, 34%.
+- Sun 20 Dec 19:58 — 22.03.01 builder finished (attempt 1); gates pass in its own run. Independent re-run started.
+- Sun 20 Dec 20:02 — 22.03.01 validate --execute: PASS (W2 warning), 927 method tests pass, md5 unchanged. On battery, 14%. Skeptic round 1 launched. If the Mac stops: read its report if there is one, otherwise launch a fresh skeptic for round 1.
+- Sun 20 Dec 20:05 — 22.03.01 skeptic round 1: REVISE (F1 DOMINGOS, F2 GOAL, F3 🗣️/🔬); saved in scratch/22.03.01/round1.txt, notebook copied to pre-revision.ipynb. Next: send F1–F3 to the builder (attempt 2).
+- Sun 20 Dec 20:05 — 22.03.01 revision (attempt 2) sent to the same builder. On battery, 12%. If the Mac stops mid-way: the notebook before the revision is scratch/22.03.01/pre-revision.ipynb, the findings are in round1.txt.
+- Sun 20 Dec 20:29 — PAUSED: battery 6% unplugged. 22.03.01 attempt 2 stopped part-way: the builder had tested the new arm in scratch and edited some cells, but had not yet changed the theta_path docstring or cell 12's code, and had not re-run the notebook. Copies: scratch/22.03.01/pre-revision.ipynb (before) and partial-revision.ipynb (as stopped). To resume: send the same builder "continue the revision of 22.03.01 from where you stopped: docstring, cell 12, full run, then the prose", then check.sh, then skeptic round 2. Nothing committed.
+- Sun 20 Dec 23:33 — RESUMED by Ross ("carry on"). 22.03.01 attempt 2: builder asked to finish the revision.
+- Sun 20 Dec 23:34 — Ross: keep going overnight and use the whole weekly limit tonight. Carry on notebook by notebook; after a usage limit, resume from this log (keep-going mod).
+- Sun 20 Dec 23:39 — 22.03.01 builder finished the revision (attempt 2); gates pass in its own run. (Correction: the code edits and the run had been done before the 20:29 stop.) Independent re-run started.
+- Sun 20 Dec 23:44 — 22.03.01 validate --execute: PASS (W2 warning), 927 method tests pass, md5 unchanged. On mains, charging. Skeptic round 2 launched.
+- Sun 20 Dec 23:56 — 22.03.01 BUILT attempts=2 skeptic=REVISE standing=2; committed. Next: next.py.

@@ -8177,3 +8177,141 @@ def test_forecasting_granger():
     assert (fc.granger(noise + swing, 0, 1, 3)[1] < 0.05).mean() > 0.5
     wave = np.array([swing, 3 * np.cos(2 * np.pi * np.arange(120) / 30)])
     assert (fc.granger(noise + swing, 0, 1, 3, wave)[1] < 0.05).mean() == approx(0.05, abs=0.015)
+
+
+# ── decomposition models (22.03.01) ────────────────────────────────────────────────────────────────────────────────
+def test_forecasting_waves():
+    assert fc.waves(4, 4, 1) == approx(np.array([[0, 1, 0, -1], [1, 0, -1, 0]]), abs=1e-12)
+    week = np.random.default_rng(21).normal(size=7)
+    X = np.r_[np.ones((1, 21)), fc.waves(21, 7, 3)]                                                     # three waves and a mean give any weekly pattern exactly
+    assert np.linalg.lstsq(X.T, np.tile(week, 3), rcond=None)[0] @ X == approx(np.tile(week, 3))
+    assert fc.waves(10, 7, 0).shape == (0, 10)
+
+
+def test_forecasting_bend_places():
+    assert list(fc.bend_places(11, 2, 1.0)) == [5, 10]
+    at = fc.bend_places(730)
+    assert (len(at), at[0], at[-1]) == (25, 23, 583) and len(fc.bend_places(730, 0)) == 0
+    with pytest.raises(ValueError):
+        fc.bend_places(20)
+
+
+def test_forecasting_one_bend():
+    h = [0, 0, 0, 1, 2]
+    assert [fc.one_bend(h, h, tau) for tau in (1, 0.5, 0.2, 0.1)] == approx([0.8, 0.6, 0, 0])
+    assert fc.one_bend([0, 0, 0, -1, -2], h, 1) == approx(-0.8)
+    d, r = np.linspace(-2, 2, 40001), np.array([0.3, -0.2, 0.1, 1.4, 1.9])                              # the lowest point of the function it claims to minimise
+    cost = ((r - d[:, None] * np.array(h)) ** 2).sum(1) / (2 * 0.7 ** 2) + np.abs(d) / 0.5
+    assert fc.one_bend(r, h, 0.5, 0.7) == approx(d[cost.argmin()], abs=1e-4)
+
+
+def _prophet_data(step=0.0):
+    t = np.arange(400)
+    rate = 20 + 4 * np.sin(2 * np.pi * t / 7) + 6 * np.cos(2 * np.pi * t / 180) + step * np.maximum(0, t - 200)
+    return np.random.default_rng(22).poisson(rate, (3, 400)).astype(float), np.r_[fc.waves(460, 7, 3), fc.waves(460, 180, 2)]
+
+
+def test_forecasting_prophet_fit():
+    y = np.array([[1, 2, 3, 4.0]])
+    f = fc.prophet_fit(y, [], np.zeros((0, 4)), slope_scale=0)
+    assert f["line"][0, 1] * 4 == approx(10 / (4 + f["sigma"][0] ** 2 / 25)) and f["line"][0, 0] == 0
+    x, Z = _prophet_data(0.05)
+    at = fc.bend_places(400, 10)
+    f = fc.prophet_fit(x, at, Z, 0.05, tol=1e-10)
+    assert f["converged"] and f["line"].shape == (3, 12) and f["beta"].shape == (3, 10)
+    best = fc.prophet_objective(x[1], f["line"][1], f["beta"][1], f["sigma"][1], at, Z, 0.05)
+    assert best == approx(f["objective"][1])
+    rng = np.random.default_rng(23)
+    for size in (1e-4, 1e-3, 1e-2):                                                                     # nothing near it scores lower
+        for _ in range(50):
+            near = fc.prophet_objective(x[1], f["line"][1] + size * rng.normal(size=12), f["beta"][1] + size * rng.normal(size=10), f["sigma"][1], at, Z, 0.05)
+            assert near >= best - 1e-6
+    stiff = fc.prophet_fit(x, at, Z, 1e-4)
+    assert np.abs(stiff["line"][:, 2:]).max() < 1e-6                                                    # a very small tau is one straight line
+    assert fc.prophet_path(stiff, 460, Z) == approx(fc.prophet_path(fc.prophet_fit(x, [], Z), 460, Z), abs=1e-3)
+
+
+@pytest.mark.parametrize("multiplicative", [False, True])
+def test_forecasting_prophet_fit_against_prophet(multiplicative):
+    import logging
+
+    import pandas as pd
+    prophet = pytest.importorskip("prophet")
+    logging.getLogger("cmdstanpy").setLevel(logging.CRITICAL)
+    logging.getLogger("prophet").setLevel(logging.CRITICAL)
+    x, _ = _prophet_data(0.05)
+    ds = pd.date_range("2022-01-01", periods=460)
+    Z = np.r_[fc.waves(460, 180, 2), fc.waves(460, 7, 3)]
+    m = prophet.Prophet(changepoint_prior_scale=0.05, n_changepoints=10, weekly_seasonality=3, yearly_seasonality=False, daily_seasonality=False, uncertainty_samples=0,
+                        seasonality_mode="multiplicative" if multiplicative else "additive").add_seasonality("half", 180, 2)
+    m.fit(pd.DataFrame({"ds": ds[:400], "y": x[0, :400]}))
+    f = fc.prophet_fit(x[:1], fc.bend_places(400, 10), Z, 0.05, multiplicative)
+    assert list(m.history["ds"].searchsorted(m.changepoints)) == list(fc.bend_places(400, 10))
+    theirs = m.predict(pd.DataFrame({"ds": ds}))["yhat"].to_numpy()
+    assert fc.prophet_path(f, 460, Z)[0] == approx(theirs, abs=0.35)                                    # two searches for one answer, on counts near 25
+    assert -fc.prophet_objective(x[0], f["line"][0], f["beta"][0], f["sigma"][0], fc.bend_places(400, 10), Z, 0.05, multiplicative) > 0
+    names = list(m.train_component_cols.index)
+    assert len(names) == 10 and f["objective"][0] <= _their_objective(m, x[0], ds, multiplicative) + 1e-2
+
+
+def _their_objective(m, x, ds, multiplicative):
+    import pandas as pd
+    X = m.make_all_seasonality_features(m.setup_dataframe(pd.DataFrame({"ds": ds[:400]})))[0].to_numpy().T
+    p = {k: np.ravel(v) for k, v in m.params.items()}
+    return fc.prophet_objective(x, np.r_[p["k"], p["m"], p["delta"]], p["beta"], p["sigma_obs"][0], fc.bend_places(400, 10), X, 0.05, multiplicative)
+
+
+def test_forecasting_prophet_path():
+    f = {"line": np.array([[0, 1 / 3, 4 / 3]]), "beta": np.zeros((1, 0)), "top": np.array([[3.0]]), "n": 5, "places": np.array([2]), "multiplicative": False}
+    assert fc.prophet_path(f, 7, np.zeros((0, 7)))[0] == approx([1, 1, 1, 2, 3, 4, 5])                  # slope 4/3 of the record in units of 3 patients: one more a day
+    wave = np.array([[1, -1, 1, -1, 1, -1, 1.0]])
+    f |= {"beta": np.array([[0.5]])}
+    assert fc.prophet_path(f | {"multiplicative": True}, 7, wave)[0] == approx([1.5, 0.5, 1.5, 1, 4.5, 2, 7.5])
+    assert fc.prophet_path(f, 7, wave)[0] == approx([2.5, -0.5, 2.5, 0.5, 4.5, 2.5, 6.5]) and fc.prophet_path(f, 7, wave, line_only=True)[0, -1] == approx(5)
+
+
+def test_forecasting_prophet_objective():
+    assert fc.prophet_objective([1, 1], [0, 1], [], 1.0, [], np.zeros((0, 2)), 0.05) == approx(2.02)
+
+
+def test_forecasting_theta_path():
+    from statsmodels.tsa.forecasting.theta import ThetaModel
+    assert fc.theta_path([1, 1, 1, 2, 3], 0.5, 3) == approx([2.734375, 2.984375, 3.234375])
+    assert fc.theta_path([1, 1, 1, 2, 3], 0.5, 2, slope_share=0) == approx([2.25, 2.25])
+    x = np.random.default_rng(24).poisson(20, 200) + np.arange(200) * 0.05
+    r = ThetaModel(x, period=1, deseasonalize=False).fit()
+    a = r.params["alpha"]
+    theirs = r.forecast(30).to_numpy()
+    assert fc.theta_path(x, a, 30, start=x[0]) == approx(theirs, abs=0.05 + 5 * (1 - a) ** 200)
+    many = fc.theta_path(np.stack([x, x[::-1]]), np.array([a, 0.3]), 4)
+    assert many[0] == approx(fc.theta_path(x, a, 4)) and many[1] == approx(fc.theta_path(x[::-1], 0.3, 4))
+
+
+def test_forecasting_trig_season_path():
+    o = fc.trig_season_path(np.tile([3, 2, 1, 2.0], 5)[None], [[0.5, 0, 0.2], [0.1, 0, 0]], [(4, 1)], [16, 20], 4)
+    assert o["path"][:, 0] == approx(np.array([[3, 2, 1, 2]] * 2), abs=1e-5)
+    x, per = np.random.default_rng(25).poisson(20 + 5 * np.sin(2 * np.pi * np.arange(90) / 7), (2, 90)).astype(float), [(7, 2), (30, 1)]
+    a, b, g7, g30, phi = 0.2, 0.05, 0.1, 0.03, 0.98
+    for slope in (False, True):
+        o = fc.trig_season_path(x, [[a, b * slope, g7, g30]], per, [80], 10, slope, phi)
+        turn, gain = 2 * np.pi * np.array([1 / 7, 2 / 7, 1 / 30]), np.array([g7, g7, g30])
+
+        def run(start, y, far=0):                                                                       # the model written out day by day: misses, then the days ahead
+            lev, tre, s, c, e, out = start[0], start[1] * slope, start[2:5].copy(), start[5:].copy(), [], []
+            for day in range(len(y) + far):
+                s, c = s * np.cos(turn) + c * np.sin(turn), c * np.cos(turn) - s * np.sin(turn)
+                f = lev + phi * tre + s.sum()
+                d = y[day] - f if day < len(y) else 0.0
+                lev, tre, s = lev + phi * tre + a * d, phi * tre + b * slope * d, s + gain * d
+                (e if day < len(y) else out).append(d if day < len(y) else f)
+            return np.array(out) if far else np.array(e)
+        use = [i for i in range(8) if slope or i != 1]
+        E = np.array([run(np.eye(8)[i], np.zeros(80)) for i in use])                                   # misses are linear in the start, so the best start is least squares
+        z0 = np.zeros(8)
+        z0[use] = np.linalg.lstsq(-E.T, run(np.zeros(8), x[1, :80]), rcond=None)[0]
+        assert o["path"][0, 1] == approx(run(z0, x[1, :80], 10), abs=1e-4)
+        sse = (run(z0, x[1, :80]) ** 2).sum()
+        assert o["aic"][0, 1] == approx(80 * np.log(sse / 80) + 2 * (len(use) + (4 if slope else 3) + 1), abs=1e-4)
+    later = x.copy()
+    later[:, 80:] = 0
+    assert (fc.trig_season_path(later, [[a, 0, g7, g30]], per, [80], 10)["path"] == fc.trig_season_path(x, [[a, 0, g7, g30]], per, [80], 10)["path"]).all()      # nothing later is used

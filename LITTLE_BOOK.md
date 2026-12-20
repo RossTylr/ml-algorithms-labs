@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 120 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 121 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1166,6 +1166,24 @@ There is a catch. Mondays look alike, and so do January days, but one Monday doe
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `22_time_series/02_arima/01_arima_family_acf_pacf_sarimax_var.ipynb`</sub>
+
+### Prophet, TBATS & Theta
+
+Ask a bed manager why a Monday in January will be busy and she gives three reasons: it is a Monday, it is winter, and numbers have been creeping up. The methods here do the same. They split the past into parts, then add the parts up again for the days to come. The splitting is called *decomposition*, and a part that repeats is called a *season*, whether it lasts a week or a year.
+
+*Prophet* lays a ruler along the record for the slow drift. The ruler may bend on a few set days, called *changepoints*. One setting, the *prior* on bends, says how easily it bends: near 0 it stays one straight ruler; large, it bends for many a wobble. On top go two smooth repeating shapes, one for the week and one for the year. To forecast, it carries the last piece of the ruler straight on, for as long as you ask, and adds the shapes.
+
+*TBATS* keeps running ideas instead: what a normal day is now, and one hand going round a clock face for the week and another for the year. Each day's miss nudges them all. Our small version leaves out several parts of the real one, so we call it *TBATS-type*.
+
+*Theta* starts from "as lately", an average in which old days fade. From there it leans the way a straight line through the whole record points, at half that line's slope. It adds a small catch-up, since such an average runs behind a steady climb. The weekday pattern is taken out first and put back at the end.
+
+A redesigned service does not drift. It *steps*, overnight. A ruler has no steps, only bends. What that mismatch costs is the main question here.
+
+No forecast can foresee luck. Even if you knew the true average for a day, a few more or a few fewer would come. The typical size of that luck is the *floor*.
+
+> 📈 *{size(k[0])}, {k[1]}: a year ahead, {FAR[k][0.001].mean():.1f} stiffest,\n{FAR[k][0.05].mean():.1f} at the default 0.05, {FAR[k][5].mean():.1f} loosest*
+
+<sub>P4 · predict · `22_time_series/03_decomposition/01_prophet_tbats_theta.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

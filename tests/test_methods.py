@@ -16,6 +16,7 @@ from shared.methods import calculus as ca  # noqa: E402
 from shared.methods import classification as cl  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
+from shared.methods import filtering as fi  # noqa: E402
 from shared.methods import graphical as gr  # noqa: E402
 from shared.methods import linalg as la  # noqa: E402
 from shared.methods import nonparametric as npb  # noqa: E402
@@ -7710,3 +7711,189 @@ def test_sequential_phrase_lookup():
     assert got == ["B-SYM", "I-SYM", "B-SYM", "B-DUR", "I-DUR", "I-DUR", "O", "O"]
     assert sq.bio_spans(got, [8]) == [(0, 0, 1, "SYM"), (0, 2, 2, "SYM"), (0, 3, 5, "DUR")]
     assert sq.phrase_lookup({}, words, [8]) == ["O"] * 8
+
+
+# ── filtering ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def _track(seed, T=6, tracks=()):
+    """A two-number state (place, speed) with two correlated reports of it a step, some lost, and every setting drawn at random."""
+    r = np.random.default_rng(seed)
+    spd = lambda n: (lambda a: a @ a.T + 0.3 * np.eye(n))(r.normal(size=(n, n)))
+    F, H = np.array([[1, 1], [0, 1.0]]) + 0.1 * r.normal(size=(2, 2)), r.normal(size=(2, 2))
+    z = r.normal(size=(*tracks, T, 2)) * 2
+    z[..., 1, :], z[..., 4, 0] = np.nan, np.nan                                     # one row lost whole, one half lost: both are skipped
+    return {"z": z, "F": F, "Q": spd(2), "H": H, "R": spd(2), "mean": r.normal(size=2), "cov": spd(2)}
+
+
+def _condition(c, upto):
+    """The belief about the state at step `upto` by writing out the joint Gaussian of every state and report and conditioning once."""
+    T, n = upto + 1, 2
+    A = np.zeros((T * n, T * n))                                                    # states = A (start, noises)
+    for t in range(T):
+        for s in range(t + 1):
+            A[t * n:(t + 1) * n, s * n:(s + 1) * n] = np.linalg.matrix_power(c["F"], t - s)
+    S = A @ np.kron(np.diag([1.0] + [0.0] * (T - 1)), c["cov"]) @ A.T + A @ np.kron(np.diag([0.0] + [1.0] * (T - 1)), c["Q"]) @ A.T
+    mu = np.concatenate([np.linalg.matrix_power(c["F"], t) @ c["mean"] for t in range(T)])
+    rows = [t for t in range(T) if np.isfinite(c["z"][t]).all()]
+    G = np.zeros((len(rows) * 2, T * n))
+    for i, t in enumerate(rows):
+        G[2 * i:2 * i + 2, t * n:(t + 1) * n] = c["H"]
+    V = G @ S @ G.T + np.kron(np.eye(len(rows)), c["R"])
+    e = np.concatenate([c["z"][t] for t in rows]) - G @ mu
+    K = S @ G.T @ np.linalg.inv(V)
+    m, P = mu + K @ e, S - K @ G @ S
+    ll = -0.5 * (e @ np.linalg.solve(V, e) + np.linalg.slogdet(V)[1] + len(e) * math.log(2 * math.pi))
+    return m[-n:], P[-n:, -n:], ll
+
+
+def test_filtering_kalman_predict():
+    F, Q = [[1, 1], [0, 1]], [[0.09, 0], [0, 0]]
+    m, P = fi.kalman_predict([4, 1], [[0.27, 0], [0, 0]], F, Q)
+    assert m.tolist() == [5, 1] and P == approx(np.array([[0.36, 0], [0, 0]]))
+    m, P = fi.kalman_predict([0, 1], np.diag([0, 0.04]), F, np.diag([0, 0.01]), steps=3)      # spread of a place from an unsure, wandering speed
+    assert m.tolist() == [3, 1] and P[0, 0] == approx(0.04 * 9 + 0.01 * (4 + 1)) and P[1, 1] == approx(0.07)
+
+
+def test_filtering_kalman_correct():
+    o = fi.kalman_correct([5], [[0.36]], [6], [[1]], [[0.64]])
+    assert o["gain"] == approx(0.36) and o["mean"] == approx(5.36) and o["cov"] == approx(0.2304)
+    assert o["loglik"] == approx(-0.5 * (1 + math.log(2 * math.pi)))
+
+
+def test_filtering_kalman_filter():
+    o = fi.kalman_filter([[np.nan], [5.0]], [[1]], [[0.09]], [[1]], [[0.64]], [4], [[0.27]])
+    assert o["mean"][1] == approx(4.36) and o["cov"][1] == approx(0.2304) and o["cov_before"][1] == approx(0.36)
+    lost = fi.kalman_filter([[np.nan], [np.nan]], [[1]], [[0.09]], [[1]], [[0.64]], [4], [[0.27]])
+    assert lost["mean"][1] == 4 and lost["cov"][1] == approx(0.36) and lost["loglik"] == 0
+    for seed in range(6):                                                           # against conditioning one big Gaussian, at every step
+        c = _track(seed)
+        o = fi.kalman_filter(**c)
+        for t in range(6):
+            m, P, ll = _condition(c, t)
+            assert o["mean"][t] == approx(m) and o["cov"][t] == approx(P) and o["loglik_steps"][:t + 1].sum() == approx(ll)
+    c = _track(9, tracks=(3, 2))                                                    # a batch is the tracks run one by one, with noise that changes by row
+    R = np.broadcast_to(c.pop("R"), (3, 2, 6, 2, 2)) * np.arange(1, 7)[:, None, None]
+    both = fi.kalman_filter(R=R, **c)
+    one = fi.kalman_filter(R=R[2, 1], **{**c, "z": c["z"][2, 1]})
+    assert both["mean"][2, 1] == approx(one["mean"]) and both["cov"][2, 1] == approx(one["cov"]) and both["loglik"][2, 1] == approx(one["loglik"])
+
+
+def test_filtering_extended_kalman_filter():
+    sq1 = {"f": lambda x: x, "Q": [[0]], "h": lambda x: x ** 2, "R": [[2]], "mean": [1], "cov": [[1]]}
+    o = fi.extended_kalman_filter([[2.0]], jac_f=lambda x: np.eye(1), jac_h=lambda x: 2 * x[..., None], **sq1)
+    assert o["mean"][0] == approx(4 / 3) and o["cov"][0] == approx(1 / 3)
+    for seed in range(4):
+        c = _track(seed, tracks=(3,))
+        want = fi.kalman_filter(**c)
+        F, H = c.pop("F"), c.pop("H")
+        got = fi.extended_kalman_filter(f=lambda x: x @ F.T, jac_f=lambda x: F, h=lambda x: x @ H.T, jac_h=lambda x: H, **c)
+        assert all(got[k] == approx(want[k]) for k in ("mean", "cov", "loglik"))
+
+
+def test_filtering_sigma_points():
+    X, w = fi.sigma_points([1], [[1]])
+    assert X[:, 0] == approx([1, 1 + math.sqrt(3), 1 - math.sqrt(3)]) and w == approx([2 / 3, 1 / 6, 1 / 6]) and w @ X[:, 0] ** 2 == approx(2)
+    c = _track(3)
+    X, w = fi.sigma_points(np.stack([c["mean"], c["mean"] + 1]), c["cov"], spread=2.5)
+    D = X - (w[:, None] * X).sum(1, keepdims=True)
+    assert X.shape == (2, 5, 2) and w.sum() == approx(1) and (w[:, None] * X).sum(1)[1] == approx(c["mean"] + 1) and D[0].T @ (w[:, None] * D[0]) == approx(c["cov"])
+
+
+def test_filtering_unscented_kalman_filter():
+    o = fi.unscented_kalman_filter([[2.0]], lambda x: x, [[0]], lambda x: x ** 2, [[2]], [1], [[1]])
+    assert o["mean"][0] == approx(1) and o["cov"][0] == approx(0.5)
+    for seed in range(4):
+        c = _track(seed, tracks=(3,))
+        want = fi.kalman_filter(**c)
+        F, H = c.pop("F"), c.pop("H")
+        got = fi.unscented_kalman_filter(f=lambda x: x @ F.T, h=lambda x: x @ H.T, **c)
+        assert all(got[k] == approx(want[k]) for k in ("mean", "cov", "loglik"))
+    wrap = lambda a, b: (a - b + math.pi) % (2 * math.pi) - math.pi                    # a bearing just past due south, belief just short of it
+    for z in (math.pi - 0.1, -math.pi - 0.1):
+        o = fi.unscented_kalman_filter([[z]], lambda x: x, [[0]], lambda x: wrap(x, 0), [[0.01]], [math.pi + 0.1], [[0.01]], residual=wrap)
+        assert o["mean"][0] == approx(math.pi)
+
+
+def test_filtering_systematic_resample():
+    assert fi.systematic_resample([0.5, 0.1, 0.1, 0.3], 0.5).tolist() == [0, 0, 2, 3]
+    w = np.random.default_rng(1).dirichlet(np.ones(7), size=(2, 3))
+    u = np.linspace(0, 1, 2000, endpoint=False)
+    n = np.stack([(fi.systematic_resample(w, np.full((2, 3), v))[..., None] == np.arange(7)).sum(-2) for v in u])
+    assert (n >= np.floor(7 * w)).all() and (n <= np.ceil(7 * w)).all() and n.mean(0) == approx(7 * w, abs=5e-3)
+
+
+def test_filtering_particle_filter():
+    near = lambda row, x: -0.5 * (x[..., 0] - row[..., None, 0]) ** 2
+    o = fi.particle_filter([[0.0]], None, near, [[0], [1], [2]], resample_below=0)
+    assert o["weights"] == approx([0.5741, 0.3482, 0.0777], abs=5e-5) and o["mean"][0] == approx(0.5036, abs=5e-5)
+    c, gap = _track(2), {}
+    want, L, W, iR = fi.kalman_filter(**c), np.linalg.cholesky(c["Q"]), np.linalg.cholesky(c["cov"]), np.linalg.inv(c["R"])
+    move = lambda x, rng: x @ c["F"].T + rng.normal(size=x.shape) @ L.T
+
+    def fits(row, x):
+        e = row[..., None, :] - x @ c["H"].T
+        return -0.5 * ((e @ iR) * e).sum(-1) - 0.5 * np.linalg.slogdet(c["R"])[1] - math.log(2 * math.pi)
+    for N in (100, 10000):                                                          # 100 times the particles: about a tenth of the error
+        start = c["mean"] + np.random.default_rng(5).normal(size=(40, N, 2)) @ W.T
+        o = fi.particle_filter(np.broadcast_to(c["z"], (40, 6, 2)), move, fits, start, look=lambda t, x, w: t)
+        gap[N] = np.sqrt(((o["mean"] - want["mean"]) ** 2).mean())
+    assert 5 < gap[100] / gap[10000] < 20 and gap[10000] < 0.03 and o["cov"].mean(0) == approx(want["cov"], abs=0.06)
+    assert o["loglik"].mean() == approx(want["loglik"], abs=0.02) and o["seen"] == list(range(6))
+    again = fi.particle_filter(np.broadcast_to(c["z"], (40, 6, 2)), move, fits, start)
+    assert (again["mean"] == o["mean"]).all()
+    start = 2 * np.random.default_rng(7).normal(size=(50000, 1))                     # a start drawn with the filter's own seed must not move with its first step
+    o = fi.particle_filter([[np.nan], [np.nan]], lambda x, rng: x + rng.normal(size=x.shape), None, start, seed=7)
+    assert o["cov"][1, 0, 0] == approx(5, abs=0.15)
+    with pytest.raises(ValueError):
+        fi.particle_filter([[0.0]], None, lambda row, x: np.full(x.shape[:-1], -np.inf), [[0], [1]])
+
+
+ROAD = np.array([[[0, 0], [2, 0], [2, 1.0]]])                                                    # east at 0.5 a minute, then north at 0.25
+
+
+def test_filtering_road_place():
+    assert fi.road_place(ROAD, np.array([[6, 10, 0, 4]]), 4).tolist() == [[[2, 0.5], [2, 1.5], [0, 0], [2, 0]]]
+    two = np.concatenate([ROAD, ROAD + 1])                                                       # each track reads its own road, whatever the shape of u
+    assert fi.road_place(two, np.full((2, 3, 5), 2.0), 4)[:, 1, 1].tolist() == [[1, 0], [2, 1]]
+
+
+def test_filtering_road_slope():
+    assert fi.road_slope(ROAD, np.array([[2, 6]]), 4).tolist() == [[[0.5, 0], [0, 0.25]]]
+    u = np.array([[1.0, 3, 5, 9]])
+    step = (fi.road_place(ROAD, u + 1e-6, 4) - fi.road_place(ROAD, u - 1e-6, 4)) / 2e-6
+    assert fi.road_slope(ROAD, u, 4) == approx(step, abs=1e-6)
+
+
+def test_filtering_road_nearest():
+    u, per = fi.road_nearest(ROAD, [[[1, 0.3], [2.5, 0.75], [np.nan, np.nan]]], 4)
+    assert u[0, :2] == approx([2, 7]) and per[0, :2].tolist() == [2, 4] and np.isnan(u[0, 2])
+    r = np.random.default_rng(0)
+    way, xy, fine = r.normal(size=(3, 6, 2)).cumsum(1), r.normal(size=(3, 50, 2)) * 2, np.linspace(-200, 250, 450001)
+    u, _ = fi.road_nearest(way, xy, 4)
+    on = fi.road_place(way, np.broadcast_to(fine, (3, 450001)), 4)                                # against trying every point of the road
+    best = np.array([[np.linalg.norm(on[k] - q, axis=1).min() for q in xy[k]] for k in range(3)])
+    assert np.linalg.norm(fi.road_place(way, u, 4) - xy, axis=-1) == approx(best, abs=1e-3)
+
+
+def test_filtering_cheapest_road():
+    price = [[0, 5, 1], [1, 1, 1]]
+    assert fi.cheapest_road(price, (0, 0), (0, 2)) == [(0, 0), (1, 0), (1, 1), (1, 2), (0, 2)]
+    assert fi.cheapest_road(price, (0, 0), (0, 2), shut=[(1, 1)]) == [(0, 0), (0, 1), (0, 2)]
+    assert fi.cheapest_road(price, (0, 0), (0, 2), shut=[(1, 1), (0, 1)]) == []
+    with pytest.raises(ValueError):
+        fi.cheapest_road([[0, -1]], (0, 0), (0, 1))
+    P = np.random.default_rng(0).integers(1, 9, (4, 4))                                          # against every road that never visits a cell twice
+
+    def every(cell, seen, paid):
+        if cell == (3, 3):
+            yield paid
+        for i, j in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+            c = (cell[0] + i, cell[1] + j)
+            if cell != (3, 3) and c not in seen and 0 <= c[0] < 4 and 0 <= c[1] < 4:
+                yield from every(c, seen | {c}, paid + P[c])
+    assert sum(P[c] for c in fi.cheapest_road(P, (0, 0), (3, 3))[1:]) == min(every((0, 0), {(0, 0)}, 0))
+
+
+def test_filtering_timed_road():
+    way, end = fi.timed_road([(0, 0), (2, 0), (2, 1)], [4, 8], 4, 4)
+    assert way.tolist() == [[0, 0], [2, 0], [2, 0.5], [2, 1], [2, 1.5]] and end == 12
+    assert fi.road_place(way[None], np.array([[2, 10]]), 4).tolist() == [[[1, 0], [2, 0.75]]]

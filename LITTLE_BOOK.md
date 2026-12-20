@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 117 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 118 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1241,6 +1241,14 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `24_pgm/02_sequential/02_crfs.ipynb`</sub>
+
+### Bayesian Filtering — Kalman, EKF, UKF & Particle Filters
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P5 · decide · `24_pgm/03_filtering/01_bayesian_filtering_kalman_ekf_ukf_particle_filters.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

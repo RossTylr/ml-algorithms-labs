@@ -474,3 +474,10 @@
 - Sun 20 Dec 12:09 — 24.03.01 attempt 2 done by builder a5ed63ed6b5dbcb83 (cells 6, 7, 9, 10, 16; quiz Q3–Q5; W2, 2,270 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/24.03.01/check.log.
 - Sun 20 Dec 12:13 — 24.03.01 validate --execute: PASS (W2 warning), 882 method tests pass, md5 unchanged. On mains, battery 100%. Skeptic round 2 launched.
 - Sun 20 Dec 12:23 — 24.03.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Sun 20 Dec 12:24 — 22.01.01 started (P4, predict, teachback=false, no refs, no study). On mains, battery 100%. Builder launched.
+- Sun 20 Dec 12:48 — 22.01.01 attempt 1 done by builder a8cd436df4caa370a (W2, 1,974 words). Next: skeptic round 1. validate --execute running detached: scratch/22.01.01/check.log.
+- Sun 20 Dec 12:49 — 22.01.01 validate --execute: PASS (W2 warning), 897 method tests pass, md5 unchanged. On mains, battery 100%. Skeptic round 1 launched.
+- Sun 20 Dec 12:52 — 22.01.01 skeptic round 1 (a7c24147fa93d1273): REVISE, F1–F3, saved in scratch/22.01.01/round1.txt; pre-revision copy made. F-lines sent to builder a8cd436df4caa370a (attempt 2). Next: validate --execute (about 1.5 min), fresh skeptic round 2.
+- Sun 20 Dec 13:02 — 22.01.01 attempt 2 done by builder a8cd436df4caa370a (cells 6, 7, 9, 10, 14, 15, 16; quiz Q3–Q5; W2, 2,471 words). Next: fresh skeptic round 2. validate --execute running detached: scratch/22.01.01/check.log.
+- Sun 20 Dec 13:04 — 22.01.01 validate --execute: PASS (W2 warning), 897 method tests pass, md5 unchanged. On mains, battery 100%. Skeptic round 2 launched.
+- Sun 20 Dec 13:09 — 22.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

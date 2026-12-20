@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 118 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 119 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1130,6 +1130,24 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `15_neural_foundations/03_training/05_loss_functions.ipynb`</sub>
+
+## 22 — Time Series & Forecasting
+
+### Moving Averages & Exponential Smoothing
+
+Ask a ward clerk how many patients usually come in a day and she will not simply quote yesterday. She has a running idea of a normal day, and each new day nudges it. The methods here are ways of keeping that idea.
+
+A *simple moving average* (SMA) is the plain average of the last few days. A *weighted* one (WMA) listens most to the newest day and less to each day before. A *fading* one (EMA, its usual name is *exponential*) moves a fixed share of the way towards each new day, so old days fade but never quite vanish.
+
+All three make the same bargain. Average many days and the lucky and unlucky ones mostly cancel, but much of what you hold is old news, and you are late to notice winter. That lateness is called *lag*. Average few days and you are up to date, but you jump at every busy day, which may be no more than chance.
+
+*Holt-Winters* keeps several running ideas at once: what a normal day looks like now, whether that is creeping up or down (the *slope*), and how each day of the week compares with a normal day (the *weekday factor*). After each day it nudges them all. Set up for a week, as here, it has no place to remember the time of year: it meets every winter as news.
+
+No forecast can be exact. Even if you knew the true average for tomorrow, a few more or a few fewer would come, by luck. The typical size of that luck is the *floor*. Over many days no method can be expected to beat it, so each miss is shown beside it.
+
+> 📈 *{n / T:.1f} a day: least miss SMA {tot[n][*
+
+<sub>P4 · predict · `22_time_series/01_smoothing/01_moving_averages_exponential_smoothing.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

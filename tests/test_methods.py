@@ -17,6 +17,7 @@ from shared.methods import classification as cl  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
 from shared.methods import filtering as fi  # noqa: E402
+from shared.methods import forecasting as fc  # noqa: E402
 from shared.methods import graphical as gr  # noqa: E402
 from shared.methods import linalg as la  # noqa: E402
 from shared.methods import nonparametric as npb  # noqa: E402
@@ -7897,3 +7898,125 @@ def test_filtering_timed_road():
     way, end = fi.timed_road([(0, 0), (2, 0), (2, 1)], [4, 8], 4, 4)
     assert way.tolist() == [[0, 0], [2, 0], [2, 0.5], [2, 1], [2, 1.5]] and end == 12
     assert fi.road_place(way[None], np.array([[2, 10]]), 4).tolist() == [[[1, 0], [2, 0.75]]]
+
+
+# ── forecasting (22.01.01) ─────────────────────────────────────────────────────────────────────────────────────────
+def test_forecasting_smoothing_weights():
+    assert fc.smoothing_weights("simple", 4).tolist() == [0.25] * 4
+    assert fc.smoothing_weights("weighted", 4) == approx([0.4, 0.3, 0.2, 0.1])
+    assert fc.smoothing_weights("exponential", 0.5)[:3] == approx([0.5, 0.25, 0.125])
+    assert fc.smoothing_weights("exponential", 0.5, n=2) == approx([2 / 3, 1 / 3])
+    assert fc.smoothing_weights("exponential", 1).tolist() == [1]
+    for bad in (("median", 3), ("simple", 0), ("simple", 2.5), ("exponential", 0), ("exponential", 1.2)):
+        with pytest.raises(ValueError):
+            fc.smoothing_weights(*bad)
+
+
+def test_forecasting_lag_and_noise():
+    assert fc.lag_and_noise([0.25] * 4) == approx((1.5, 0.5))
+    assert fc.lag_and_noise([0.4, 0.3, 0.2, 0.1]) == approx((1.0, 0.5477), abs=1e-4)
+    ramp, x = np.arange(400.0), np.random.default_rng(0).normal(size=(400, 400))                   # the two claims, on a ramp and on pure chance
+    for kind, k in (("simple", 7), ("weighted", 10)):
+        w = fc.smoothing_weights(kind, k)
+        age, left = fc.lag_and_noise(w)
+        run = {"simple": fc.moving_average, "weighted": fc.weighted_moving_average}[kind]
+        assert run(ramp, k)[k:] == approx(ramp[k:] - age) and np.nanstd(run(x, k)) == approx(left, abs=0.01)
+    with pytest.raises(ValueError):
+        fc.lag_and_noise([1, 1])
+
+
+def test_forecasting_setting_for_age():
+    assert (fc.setting_for_age("simple", 3), fc.setting_for_age("weighted", 3), fc.setting_for_age("exponential", 3)) == (7, 10, 0.25)
+    for a in (1, 2, 5, 40):
+        age, left = zip(*(fc.lag_and_noise(fc.smoothing_weights(k, fc.setting_for_age(k, a))) for k in fc.KINDS))
+        assert age == approx([a] * 3, abs=1e-6) and left[0] == approx(left[2], abs=1e-6) == approx(1 / np.sqrt(2 * a + 1), abs=1e-6)
+        assert left[1] == approx(np.sqrt(2 * (6 * a + 3) / (3 * (3 * a + 1) * (3 * a + 2)))) and left[1] < left[0]
+    for bad in (("simple", -1), ("simple", 0.3), ("weighted", 0.5)):
+        with pytest.raises(ValueError):
+            fc.setting_for_age(*bad)
+
+
+def test_forecasting_moving_average():
+    assert np.isnan(fc.moving_average([1, 2, 3, 4], 3)[:2]).all() and fc.moving_average([1, 2, 3, 4], 3)[2:] == approx([2, 3])
+    x = np.random.default_rng(1).normal(size=(2, 3, 40))
+    assert fc.moving_average(x, 5)[1, 2, 20] == approx(x[1, 2, 16:21].mean())
+    week = np.tile([1.0, 2, 3, 4, 5, 6, 7], 5)
+    assert fc.moving_average(week, 14)[13:] == approx(np.full(22, 4)) and np.isnan(fc.moving_average([1, 2], 3)).all()
+
+
+def test_forecasting_weighted_moving_average():
+    assert fc.weighted_moving_average([1, 1, 1, 2], 4)[3] == approx(1.4)
+    x = np.random.default_rng(1).normal(size=30)
+    assert fc.weighted_moving_average(x, 6)[12] == approx(np.average(x[7:13], weights=range(1, 7)))
+
+
+def test_forecasting_exponential_smoothing():
+    assert fc.exponential_smoothing([1, 2, 2], 0.5, start=1).tolist() == [1, 1.5, 1.75]
+    assert fc.exponential_smoothing([1, 2, 2], 0.5).tolist() == [1, 1.5, 1.75]
+    x = np.random.default_rng(2).normal(size=(3, 300))
+    both = fc.exponential_smoothing(x[:, None], [0.1, 0.4], start=0)                               # a grid of alphas in one call; against the weights
+    w = fc.smoothing_weights("exponential", 0.4, n=300)
+    assert both.shape == (3, 2, 300) and both[1, 1, -1] == approx(w @ x[1, ::-1])
+    with pytest.raises(ValueError):
+        fc.exponential_smoothing(x, 1.5)
+
+
+def test_forecasting_seasonal_mean():
+    assert fc.seasonal_mean([2, 6, 4, 8], 2).tolist() == [2, 6, 3, 7]
+    x = np.random.default_rng(6).normal(size=(3, 30))
+    assert fc.seasonal_mean(x, 7)[2, 24] == approx(x[2, [3, 10, 17, 24]].mean()) and fc.seasonal_mean(x, 1)[1, -1] == approx(x[1].mean())
+
+
+def test_forecasting_holt_winters_start():
+    level, trend, season = fc.holt_winters_start([2, 6, 4, 8, 99], 2)
+    assert (level, trend) == (5, 0) and season == approx([0.6, 1.4])
+    assert fc.holt_winters_start([[2, 6, 4, 8]], 2, multiplicative=False)[2].tolist() == [[-2, 2]]
+    with pytest.raises(ValueError):
+        fc.holt_winters_start([1, 2, 3], 2)
+
+
+def test_forecasting_holt_winters():
+    o = fc.holt_winters([6], 0.5, 0.5, 0.5, level=4, season=[1.25])
+    assert o["forecast"].tolist() == [5] and o["level"] == approx(4.4) and o["trend"] == approx(0.2) and o["season"] == approx([1.375])
+    r = np.random.default_rng(3)
+    x = r.poisson(40, (2, 120)) + 1.0
+    assert fc.holt_winters(x, 0.3, level=x[:, 0])["forecast"][:, 1:] == approx(fc.exponential_smoothing(x, 0.3)[:, :-1])     # no slope, no season: the EMA
+    ramp = fc.holt_winters(np.arange(50.0), 0.3, 0.2, level=-1, trend=1, horizon=4)["forecast"]                              # a ramp it already knows is forecast exactly
+    assert np.isnan(ramp[:3]).all() and ramp[3:] == approx(np.arange(3.0, 50))
+    grid = fc.holt_winters(x[:, None], [0.1, 0.5], 0.1, [0.0, 0.2], 7, 40, 0, np.ones(7), horizon=3)["forecast"]
+    assert grid.shape == (2, 2, 120) and grid[1, 1, 60] == approx(
+        fc.holt_winters(np.r_[x[1, :58], [np.nan] * 3], 0.5, 0.1, 0.2, 7, 40, 0, np.ones(7), horizon=3)["forecast"][60])                          # day 60 from days 0 to 57 alone
+    with pytest.raises(ValueError):
+        fc.holt_winters(x, 0.1, period=7, season=[1, 1])
+
+
+@pytest.mark.parametrize("multiplicative", [True, False])
+@pytest.mark.parametrize("damping", [1.0, 0.9])
+def test_forecasting_holt_winters_matches_statsmodels(multiplicative, damping):
+    from statsmodels.tsa.holtwinters import ExponentialSmoothing
+    x = np.random.default_rng(4).poisson(45, 200) + 1.0
+    l0, b0, s0 = fc.holt_winters_start(x, 7, 4, multiplicative)
+    fit = ExponentialSmoothing(x, trend="add", damped_trend=damping < 1, seasonal="mul" if multiplicative else "add", seasonal_periods=7, initialization_method="known",
+                               initial_level=l0, initial_trend=b0 + 0.1, initial_seasonal=s0).fit(smoothing_level=0.2, smoothing_trend=0.1, smoothing_seasonal=0.15,
+                                                                                                 damping_trend=damping if damping < 1 else None, optimized=False)
+    o = fc.holt_winters(x, 0.2, 0.1, 0.15, 7, l0, b0 + 0.1, s0, multiplicative, damping)
+    assert o["forecast"] == approx(np.asarray(fit.fittedvalues), abs=1e-9)
+    ahead = np.array([fc.holt_winters(np.r_[x, np.full(h, np.nan)], 0.2, 0.1, 0.15, 7, l0, b0 + 0.1, s0, multiplicative, damping, h)["forecast"][199 + h] for h in range(1, 29)])
+    whole = np.arange(1, 29) % 7 == 0                                                              # statsmodels 0.15.0 repeats the season value from before the last update there
+    assert ahead[~whole] == approx(np.asarray(fit.forecast(28))[~whole], abs=1e-9)
+    still = np.ravel(fit.simulate(28, repetitions=1, error="add", random_errors=np.zeros((28, 1))))    # its simulation with no error uses the updated one
+    assert ahead == approx(still, abs=1e-9)
+
+
+def test_forecasting_rolling_origin():
+    o = fc.rolling_origin([1, 2, 4, 8], lambda past, h: past[-1:], first=2)
+    assert o["forecast"].tolist() == [[2], [4]] and o["actual"].tolist() == [[4], [8]] and o["origin"].tolist() == [2, 3]
+    x = np.random.default_rng(5).poisson(40, (2, 60)) + 1.0
+    fast = fc.holt_winters(x, 0.2, 0.1, 0.1, 7, 40, 0, np.ones(7), horizon=5)["forecast"]             # the one-pass forecasts never look ahead
+
+    def slow(past, h):
+        return fc.holt_winters(np.concatenate([past, np.full((2, h), np.nan)], 1), 0.2, 0.1, 0.1, 7, 40, 0, np.ones(7), horizon=h)["forecast"][:, -h:]
+    o = fc.rolling_origin(x, slow, first=20, horizon=5, step=3)
+    assert o["forecast"].shape == (2, len(o["origin"]), 5) and o["forecast"][..., 4] == approx(fast[:, o["target"][:, 4]]) and (o["actual"] == x[:, o["target"]]).all()
+    with pytest.raises(ValueError):
+        fc.rolling_origin([1, 2], lambda past, h: past[-1:], first=2)

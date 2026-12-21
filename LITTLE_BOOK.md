@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 122 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 123 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1319,6 +1319,16 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P5 · decide · `24_pgm/03_filtering/01_bayesian_filtering_kalman_ekf_ukf_particle_filters.ipynb`</sub>
+
+## 27 — Explainability
+
+### Feature Importance — MDI, Permutation, Drop-Column
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *One forest, {len(te):,} held-out admissions: MDI ranks stay {RK[*
+
+<sub>P2 · explain · `27_explainability/01_global/01_feature_importance_mdi_permutation_drop_column.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

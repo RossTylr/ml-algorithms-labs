@@ -512,3 +512,13 @@
 - Mon 21 Dec 09:14 — 22.05.01 builder finished the revision (attempt 2); gates pass in its own run. Independent re-run started.
 - Mon 21 Dec 16:29 — 22.05.01 validate --execute: PASS (no W2 now, 1,499 words), 937 method tests pass, md5 unchanged (check finished 09:24; the Mac then slept until 16:29). Ross: "carry on". Skeptic round 2 launched.
 - Mon 21 Dec 16:38 — 22.05.01 BUILT attempts=2 skeptic=REVISE standing=2; committed. Next: next.py.
+- Mon 21 Dec 16:38 — note: 22.05.01's ledger seconds (60093) include the Mac's sleeps (00:40–08:30 and 09:25–16:29).
+- Mon 21 Dec 16:39 — 27.01.01 started (attempt 1). Builder launched. On battery, 73%.
+- Mon 21 Dec 17:49 — 27.01.01 builder finished (attempt 1); gates pass in its own run. Independent re-run started.
+- Mon 21 Dec 18:02 — 27.01.01 validate --execute: PASS, 942 method tests pass, md5 unchanged. Layout of the by-hand figure not checked by eye (image viewer timed out). On battery, 44%. Skeptic round 1 launched.
+- Mon 21 Dec 18:26 — 27.01.01 skeptic round 1: REVISE (F1 TRUTH, F2 GOAL — traceable to the main loop's own brief, F3 DOMINGOS; U1 figures unseen); saved in scratch. Revision (attempt 2) to the same builder.
+- Mon 21 Dec 19:38 — session restarted mid-revision of 27.01.01; builder resumed from its transcript (attempt 2 continues), battery watch restarted. On battery, 21%.
+- Mon 21 Dec 19:43 — 27.01.01 builder finished the revision (attempt 2); gates pass in its own run. Figures still unseen by anyone (image viewer times out). Independent re-run started in the background.
+- Mon 21 Dec 19:49 — PAUSED at the user's request ("pause for now"). 27.01.01 attempt 2: independent validate --execute passes 13 of 13 gates, 943 method tests pass, md5 unchanged; the builder has viewed all five figures (the 19:43 line above, saying nobody had, was written by an older copy of this session still running beside this one). Not done: round-2 skeptic, review cell, ledger, commit; status is still "stub". Resume from scratch/27.01.01/RESUME.md. Run only ONE copy of the session when resuming.
+- Mon 21 Dec 20:49 — resumed at the user's request ("carry on overnight build"); one copy of the session running, on mains power, 8% and charging. 27.01.01: skeptic round 2 launched.
+- Mon 21 Dec 21:00 — 27.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

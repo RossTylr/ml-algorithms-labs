@@ -8443,3 +8443,71 @@ def test_patterns_cusum():
     u2, l2 = pt.cusum(z, 0.3)
     assert u2[1] == approx(pt.cusum(z[1], 0.3)[0]) and (u2 >= 0).all() and (l2 >= 0).all()
     assert pt.cusum(z[0, :6], 0.3)[0] == approx(u2[0, :6])
+
+
+# ── importance (module 27) ──────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import importance as imp  # noqa: E402
+
+_NEG_MSE = lambda y, p: -np.mean((np.asarray(y, float) - np.asarray(p, float)) ** 2)  # noqa: E731
+
+
+def test_importance_forest_from_sklearn():
+    tree = pytest.importorskip("sklearn.tree")
+    ens = pytest.importorskip("sklearn.ensemble")
+    t = tree.DecisionTreeClassifier(max_depth=1).fit([[0], [1], [2], [3]], [0, 0, 1, 1])
+    m = imp.forest_from_sklearn(t)
+    a = m["trees"][0]
+    assert a["feature"].tolist() == [0, -1, -1] and a["n"].tolist() == [4, 2, 2] and a["impurity"] == approx([0.5, 0, 0])
+    assert a["threshold"][0] == approx(1.5) and en.mdi_importance(m, 1) == approx([1])
+    rng = np.random.default_rng(11)                                              # a bootstrapped forest: sklearn's own MDI
+    X = np.c_[rng.normal(size=(300, 3)), rng.integers(0, 40, 300)]
+    y = (X[:, 0] + 0.5 * X[:, 1] + rng.normal(size=300) > 0).astype(int)
+    rf = ens.RandomForestClassifier(n_estimators=25, min_samples_leaf=3, random_state=0).fit(X, y)
+    assert en.mdi_importance(imp.forest_from_sklearn(rf), 4) == approx(rf.feature_importances_)
+
+
+def test_importance_permutation_importance_groups():
+    first = lambda X: X[:, 0]                                                    # noqa: E731
+    r = imp.permutation_importance_groups(first, [[0, 0, 5], [1, 1, 7]], [0, 1], _NEG_MSE, [[0, 1], [1], [2]],
+                                          n_repeats=30, seed=4)
+    assert r["base"] == 0 and set(r["drops"][:, 0].tolist()) <= {0.0, 1.0} and 0 < r["importance"][0] < 1
+    assert (r["drops"][:, 1:] == 0).all()
+    rng = np.random.default_rng(5)                                               # singleton groups = ensembles' version
+    X, y = rng.normal(size=(40, 3)), rng.normal(size=40)
+    lin = lambda Z: Z @ [1.0, -0.5, 0.0]                                         # noqa: E731
+    a = imp.permutation_importance_groups(lin, X, y, _NEG_MSE, [[0], [1], [2]], n_repeats=4, seed=9)
+    b = en.permutation_importance(lin, X, y, _NEG_MSE, n_repeats=4, seed=9)
+    c = imp.permutation_importance_groups(lin, X, y, _NEG_MSE, [[0], [1], [2]], n_repeats=4, seed=9, batch=True)
+    assert a["drops"] == approx(b["drops"]) and c["drops"] == approx(b["drops"]) and a["importance"][2] == 0
+
+
+def test_importance_drop_column_importance():
+    fit = lambda X, y: np.linalg.lstsq(np.c_[np.ones(len(X)), X], y, rcond=None)[0]   # noqa: E731
+    pred = lambda b, X: np.c_[np.ones(len(X)), X] @ b                                # noqa: E731
+    X, y = np.array([[0, 0, 1], [1, 1, 0], [2, 2, 0], [3, 3, 1]], float), np.array([0, 1, 2, 3], float)
+    r = imp.drop_column_importance(fit, pred, X, y, X, y, _NEG_MSE, groups=[[0], [1], [2], [0, 1]])
+    assert r["base"] == approx(0, abs=1e-12) and r["importance"] == approx([0, 0, 0, 1.25], abs=1e-12)
+    assert [k.tolist() for k in r["keep"]] == [[1, 2], [0, 2], [0, 1], [2]] and len(r["models"]) == 4
+    d = imp.drop_column_importance(fit, pred, X, y, X, y, _NEG_MSE)                  # default: each column alone
+    assert d["importance"] == approx([0, 0, 0], abs=1e-12) and len(d["keep"]) == 3
+
+
+def test_importance_risk_without_item():
+    risk = lambda v: np.full(2, 0.6 if v else 0.2)                               # noqa: E731
+    assert imp.risk_without_item([0, 1], [3, 1], risk) == approx([0.3, 0.3])
+    assert imp.risk_without_item([0, 1], [3, 1], risk, lambda v: np.log([1, 3 if v else 1])) == approx([0.3, 0.4])
+    rng = np.random.default_rng(6)                                               # equals the share readmitted in each cell of what is left
+    v, z = rng.integers(0, 3, 400_000), rng.normal(size=400_000)
+    s = (v + z > 1).astype(int)                                                  # a stand-in that depends on v alone
+    y = rng.random(400_000) < 0.1 + 0.3 * v
+    p1 = np.array([0.5 * math.erfc((1 - k) / math.sqrt(2)) for k in range(3)])
+    got = imp.risk_without_item([0, 1, 2], [1, 1, 1], lambda k: np.full(2, 0.1 + 0.3 * k), lambda k: np.log([1 - p1[k], p1[k]]))
+    assert got == approx([y[s == 0].mean(), y[s == 1].mean()], abs=5e-3)
+
+
+def test_importance_order_stability():
+    r = imp.order_stability([[3, 2, 1], [3, 1, 2]])
+    assert r["ranks"].tolist() == [[1, 2, 3], [1, 3, 2]]
+    assert r["above"][0, 1] == 1 and r["above"][1, 2] == 0.5 and r["above"][2, 1] == 0.5 and r["above"][1, 0] == 0
+    t = imp.order_stability([[1, 1]])
+    assert t["ranks"].tolist() == [[1, 1]] and (t["above"] == 0).all()

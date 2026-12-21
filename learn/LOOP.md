@@ -502,3 +502,13 @@
 - Sun 20 Dec 23:39 — 22.03.01 builder finished the revision (attempt 2); gates pass in its own run. (Correction: the code edits and the run had been done before the 20:29 stop.) Independent re-run started.
 - Sun 20 Dec 23:44 — 22.03.01 validate --execute: PASS (W2 warning), 927 method tests pass, md5 unchanged. On mains, charging. Skeptic round 2 launched.
 - Sun 20 Dec 23:56 — 22.03.01 BUILT attempts=2 skeptic=REVISE standing=2; committed. Next: next.py.
+- Sun 20 Dec 23:57 — note: 22.03.01's ledger seconds (16218) include the battery pause from 20:29 to 23:33.
+- Sun 20 Dec 23:57 — 22.05.01 started (attempt 1). Builder launched. On mains.
+- Mon 21 Dec 01:57 — Mac asleep on battery (18%, likely lid closed) since about 00:40; 22.05.01 builder mid-way, resumes when the Mac wakes. Not a stall.
+- Mon 21 Dec 08:35 — Ross: "carry on". The Mac slept 00:40–08:30; the 22.05.01 builder hung while compacting. Stopped and resumed from its transcript (attempt 1 continues). Copies of the half-built notebook and patterns.py in scratch/22.05.01/.
+- Mon 21 Dec 08:50 — 22.05.01 builder finished (attempt 1); gates pass in its own run. Independent re-run started.
+- Mon 21 Dec 08:51 — 22.05.01 validate --execute: PASS (W2 warning), 937 method tests pass, md5 unchanged. On mains. Skeptic round 1 launched.
+- Mon 21 Dec 09:00 — 22.05.01 skeptic round 1: REVISE (F1 G-gate W2, F2 🔬, F3 AMRHEIN); saved in scratch. Revision (attempt 2) sent to the same builder.
+- Mon 21 Dec 09:14 — 22.05.01 builder finished the revision (attempt 2); gates pass in its own run. Independent re-run started.
+- Mon 21 Dec 16:29 — 22.05.01 validate --execute: PASS (no W2 now, 1,499 words), 937 method tests pass, md5 unchanged (check finished 09:24; the Mac then slept until 16:29). Ross: "carry on". Skeptic round 2 launched.
+- Mon 21 Dec 16:38 — 22.05.01 BUILT attempts=2 skeptic=REVISE standing=2; committed. Next: next.py.

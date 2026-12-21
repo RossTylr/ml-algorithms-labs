@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 121 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 122 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1184,6 +1184,22 @@ No forecast can foresee luck. Even if you knew the true average for a day, a few
 > 📈 *{size(k[0])}, {k[1]}: a year ahead, {FAR[k][0.001].mean():.1f} stiffest,\n{FAR[k][0.05].mean():.1f} at the default 0.05, {FAR[k][5].mean():.1f} loosest*
 
 <sub>P4 · predict · `22_time_series/03_decomposition/01_prophet_tbats_theta.ipynb`</sub>
+
+### DTW, Matrix Profile & Changepoints
+
+Four tools, one chart of hourly heart rates.
+
+- **Dynamic time warping (DTW)** compares two patients' charts the way you would compare two people walking the same route at different speeds. It lets one chart run a little ahead of or behind the other, so a climb that began an hour earlier in one patient can still be paired with the same climb in the other. The *band* is how many hours either way a pairing may slip; with no slip allowed it is *plain distance*, hour against hour.
+- **The matrix profile** slides a window of a few hours along one patient's chart and asks, for each window, how far it is from its most similar window anywhere else in the same chart. Each window is first moved to average zero and stretched to a standard size, so only its *shape* counts. A shape that recurs is a *motif*; a shape with no look-alike is a *discord*, a candidate oddity, like one page of handwriting that matches nothing else in the notebook.
+- **PELT** works on a *finished* chart, after the stay. It cuts the chart into pieces, each described by one flat level (or one straight line), and charges a fixed price, the *penalty*, for every cut. It cuts only where the better fit is worth the price. It answers "when did it change?" with hindsight.
+- **BOCPD** (Bayesian online changepoint detection) reads the chart hour by hour, as a nurse does on a round. After each reading it updates its belief about how long ago the present stretch began. A reading that fits the old level keeps "nothing has changed" likely; one that does not moves the belief towards "it changed just now". The *hazard* is the small chance it allows, each hour, of a change. Because it uses only readings so far, it can raise an alarm while the patient is on the ward.
+- The plain rival is a **running sum (CUSUM)**: add how far each reading sits above the patient's usual, less a small *allowance*, never letting the total fall below zero, and ring when it passes a line.
+
+*Sensitivity* is the share of deteriorating patients a rule catches; *specificity* the share of never-ill patients it leaves alone. A *false alarm* is a ring for a patient who never deteriorates.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `22_time_series/05_analysis/01_dtw_matrix_profile_changepoints.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

@@ -8315,3 +8315,131 @@ def test_forecasting_trig_season_path():
     later = x.copy()
     later[:, 80:] = 0
     assert (fc.trig_season_path(later, [[a, 0, g7, g30]], per, [80], 10)["path"] == fc.trig_season_path(x, [[a, 0, g7, g30]], per, [80], 10)["path"]).all()      # nothing later is used
+
+
+# ── patterns (22.05.01) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import patterns as pt  # noqa: E402
+
+
+def test_patterns_dtw():
+    a, b = [0, 0, 1, 3], [0, 1, 3, 3]
+    assert pt.dtw(a, b, 0) == approx(math.sqrt(5)) and pt.dtw(a, b, 1) == approx(0) and pt.dtw(a, b) == approx(0)
+    rng = np.random.default_rng(31)
+    A, B = rng.normal(size=(5, 9)), rng.normal(size=(4, 9))
+    D = pt.dtw(A[:, None], B[None], 2)
+    assert D.shape == (5, 4) and D[2, 3] == approx(pt.dtw(A[2], B[3], 2))
+    assert pt.dtw(A[:, None], B[None], 0) == approx(np.sqrt(((A[:, None] - B[None]) ** 2).sum(-1)))   # band 0 is Euclidean
+    assert (pt.dtw(A[:, None], B[None], 8) <= pt.dtw(A[:, None], B[None], 2) + 1e-12).all()            # a wider band can only help
+    assert pt.dtw([0, 1], [0, 1, 1]) == approx(0)                                                        # two different records, 0 apart: not a metric
+    with pytest.raises(ValueError):
+        pt.dtw([0, 1], [0, 1, 1, 1], 1)
+
+
+def test_patterns_dtw_path():
+    d, path = pt.dtw_path([0, 0, 1, 3], [0, 1, 3, 3], 1)
+    assert d == approx(0) and path == [(0, 0), (1, 0), (2, 1), (3, 2), (3, 3)]
+    rng = np.random.default_rng(32)
+    a, b = rng.normal(size=7), rng.normal(size=6)
+    d, path = pt.dtw_path(a, b, 3)
+    assert d == approx(float(pt.dtw(a, b, 3)))
+    assert math.sqrt(sum((a[i] - b[j]) ** 2 for i, j in path)) == approx(d)                              # the path's own cost is the distance
+    steps = np.diff(np.array(path), axis=0)
+    assert path[0] == (0, 0) and path[-1] == (6, 5) and ((steps >= 0) & (steps <= 1)).all() and (steps.sum(1) >= 1).all()
+    assert max(abs(i - j) for i, j in path) <= 3
+
+
+def test_patterns_znorm_distance():
+    assert pt.znorm_distance([1, 2, 1], [1, 9, 1]) == approx(0, abs=1e-12)
+    assert pt.znorm_distance([1, 2, 3], [3, 2, 1]) == approx(2 * math.sqrt(3))
+    assert pt.znorm_distance([5, 5, 5], [1, 2, 3]) == approx(math.sqrt(3)) and pt.znorm_distance([5, 5, 5], [7, 7, 7]) == approx(0)
+    rng = np.random.default_rng(33)
+    a, b = rng.normal(size=8), rng.normal(size=8)
+    assert pt.znorm_distance(a, b) == approx(math.sqrt(2 * 8 * (1 - np.corrcoef(a, b)[0, 1])))
+    assert pt.znorm_distance(3 * a + 7, b) == approx(pt.znorm_distance(a, b))                             # level and size do not matter
+
+
+def test_patterns_matrix_profile():
+    P, idx = pt.matrix_profile([1, 2, 1, 2, 1, 9, 1, 2], 3, 1)
+    assert P[[0, 2, 4]] == approx([0, 0, 0], abs=1e-7) and idx[4] == 0
+    P, idx = pt.matrix_profile([5, 5, 5, 1, 2, 3, 7, 7, 7], 3, 1)                                           # two flat windows: 0 apart
+    assert P[[0, 6]] == approx([0, 0], abs=1e-7) and idx[0] == 6 and idx[6] == 0
+    assert pt.matrix_profile([5, 5, 5, 1, 2, 3, 4, 1], 3, 1)[0][0] == approx(math.sqrt(3))               # one flat window: √m from the rest
+    rng = np.random.default_rng(34)
+    x = rng.normal(size=(2, 30))
+    P, idx = pt.matrix_profile(x, 5, 2)
+    for r in range(2):
+        for i in range(26):
+            d = [pt.znorm_distance(x[r, i:i + 5], x[r, j:j + 5]) if abs(i - j) > 2 else np.inf for j in range(26)]
+            assert P[r, i] == approx(min(d), abs=1e-7) and idx[r, i] == int(np.argmin(d))
+    assert pt.matrix_profile(x[0], 6)[0].shape == (25,)
+    with pytest.raises(ValueError):
+        pt.matrix_profile(x[0], 1)
+
+
+def test_patterns_discords():
+    assert pt.discords([0.1, 2.0, 1.9, 0.2, 1.5, 0.3], 2, 1.0) == [(0, 1), (0, 4)]
+    assert pt.discords([[0.1, 2.0, 1.9, 0.2, 1.5, 0.3], [0, 0, 0, 0, 0, 0]], 2, 1.0) == [(0, 1), (0, 4)]
+    assert pt.discords([5.0, 5.0, 5.0], 1, 1.0) == [(0, 0), (0, 1), (0, 2)] and pt.discords([5.0, 5.0, 5.0], 3, 6.0) == []
+    rng = np.random.default_rng(39)
+    P = rng.random((3, 40))
+    for r, s in pt.discords(P, 5, 0.6):
+        assert P[r, s] > 0.6 and all(abs(s - t) >= 5 for q, t in pt.discords(P, 5, 0.6) if q == r and t != s)
+
+
+def test_patterns_segment_cost():
+    assert pt.segment_cost([0, 0, 1], 0, 3) == approx(2 / 3) and pt.segment_cost([2, 3, 3], 0, 3) == approx(2 / 3)
+    assert pt.segment_cost([1, 2, 3, 3], 0, 4, "linear") == approx(0.3) and pt.segment_cost([1, 2, 3, 3], 0, 4) == approx(2.75)
+    assert pt.segment_cost([0, 2, 4], 0, 3, sigma=2) == approx(8 / 4) and pt.segment_cost([0, 2, 4], 0, 3, "linear") == approx(0, abs=1e-12)
+    x = np.random.default_rng(35).normal(size=12)
+    for kind in ("mean", "linear"):                                                                      # the condition PELT's pruning needs
+        assert pt.segment_cost(x, 0, 12, kind) >= pt.segment_cost(x, 0, 5, kind) + pt.segment_cost(x, 5, 12, kind) - 1e-12
+
+
+def test_patterns_pelt():
+    assert list(pt.pelt([0, 0, 0, 3, 3, 3], 2)) == [3] and list(pt.pelt([0, 0, 1, 2, 3, 3], 2)) == [3]
+    assert list(pt.pelt([0, 0, 0, 3, 3, 3], 20)) == []                                                    # a dear enough cut is not made
+    rng = np.random.default_rng(36)
+
+    def best(x, pen, kind, k):                                                                           # every partition, tried one by one
+        T, out = len(x), (np.inf, None)
+        for n in range(T):
+            for cps in itertools.combinations(range(1, T), n):
+                b = [0, *cps, T]
+                if min(np.diff(b)) >= k:
+                    c = sum(pt.segment_cost(x, b[i], b[i + 1], kind) for i in range(len(b) - 1)) + pen * n
+                    out = min(out, (c, cps), key=lambda o: o[0])
+        return out[0]
+    for _ in range(40):
+        x = np.round(rng.normal(size=9) + np.repeat(rng.normal(0, 2, 3), 3), 1)
+        for kind, k in (("mean", 1), ("mean", 2), ("linear", 3)):
+            pen = float(rng.choice([0.5, 2, 4]))
+            cps = list(pt.pelt(x, pen, kind, 1.0, k))
+            b = [0, *cps, 9]
+            got = sum(pt.segment_cost(x, b[i], b[i + 1], kind) for i in range(len(b) - 1)) + pen * len(cps)
+            assert got == approx(best(x, pen, kind, k)) and (np.diff(b) >= k).all()
+    X = rng.normal(size=(3, 20))
+    assert all((a == b).all() for a, b in zip(pt.pelt(X, 3), [pt.pelt(r, 3) for r in X]))
+
+
+def test_patterns_bocpd():
+    R = pt.bocpd([0, 3], 0.1, 1.0, 0.0, 1.0)
+    new, old = 0.1 * math.exp(-9 / 4) / math.sqrt(4 * math.pi), 0.9 * math.exp(-3) / math.sqrt(3 * math.pi)   # N(3 | 0, 2) and N(3 | 0, 1.5)
+    assert R[0, :2] == approx([0.1, 0.9]) and R[1] == approx([0.1, 0.9 * new / (new + old), 0.9 * old / (new + old)])
+    assert R[1, 1] == approx(0.152, abs=5e-4) and R[1, 2] == approx(0.748, abs=5e-4)
+    x = np.r_[np.zeros(15), np.full(5, 4.0)] + np.random.default_rng(37).normal(0, 0.5, 20)
+    R = pt.bocpd(x, 0.02, 0.5, 0.0, 5.0)
+    assert R.sum(-1) == approx(np.ones(20)) and R[:, 0] == approx(np.full(20, 0.02))
+    assert R[-1].argmax() == 5 and R[14, :3].sum() < 0.05                                                 # five readings into the new level, it knows
+    cut = pt.bocpd(x[:12], 0.02, 0.5, 0.0, 5.0)
+    assert cut == approx(R[:12, :13])                                                                    # nothing later is used
+    both = pt.bocpd(np.stack([x, x[::-1]]), 0.02, 0.5, 0.0, 5.0)
+    assert both[0] == approx(R)
+
+
+def test_patterns_cusum():
+    up, lo = pt.cusum([0, 1, 2, -3], 0.5)
+    assert up == approx([0, 0.5, 2.0, 0]) and lo == approx([0, 0, 0, 2.5])
+    z = np.random.default_rng(38).normal(size=(2, 10))
+    u2, l2 = pt.cusum(z, 0.3)
+    assert u2[1] == approx(pt.cusum(z[1], 0.3)[0]) and (u2 >= 0).all() and (l2 >= 0).all()
+    assert pt.cusum(z[0, :6], 0.3)[0] == approx(u2[0, :6])

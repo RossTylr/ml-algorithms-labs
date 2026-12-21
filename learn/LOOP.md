@@ -522,3 +522,11 @@
 - Mon 21 Dec 19:49 — PAUSED at the user's request ("pause for now"). 27.01.01 attempt 2: independent validate --execute passes 13 of 13 gates, 943 method tests pass, md5 unchanged; the builder has viewed all five figures (the 19:43 line above, saying nobody had, was written by an older copy of this session still running beside this one). Not done: round-2 skeptic, review cell, ledger, commit; status is still "stub". Resume from scratch/27.01.01/RESUME.md. Run only ONE copy of the session when resuming.
 - Mon 21 Dec 20:49 — resumed at the user's request ("carry on overnight build"); one copy of the session running, on mains power, 8% and charging. 27.01.01: skeptic round 2 launched.
 - Mon 21 Dec 21:00 — 27.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Mon 21 Dec 21:00 — note: 27.01.01's ledger seconds (15703) include the 19:49–20:47 pause. All five of its figures seen by the main loop: readable.
+- Mon 21 Dec 21:00 — 27.01.02 started (attempt 1). Builder launched; brief in scratch/27.01.02/brief.md. On mains power, 15%.
+- Mon 21 Dec 22:02 — 27.01.02 builder finished (attempt 1); gates pass in its own run (1,494 words, 951 method tests, about 2 min 22 s a run). Independent re-run started.
+- Mon 21 Dec 22:05 — 27.01.02 validate --execute: PASS 13 of 13 gates, 951 method tests pass, md5 unchanged (7c100e07…). Skeptic round 1 launched. On mains, 53%.
+- Mon 21 Dec 22:20 — 27.01.02 skeptic round 1: REVISE (F1 TECHNICAL, F2 LEVEL, F3 RASHOMON); saved in scratch. All five figures seen by the main loop: readable. Revision (attempt 2) to the same builder.
+- Mon 21 Dec 22:30 — 27.01.02 builder finished the revision (attempt 2); gates pass in its own run; only cells 2, 9, 10, 16 changed (checked against pre-revision). Independent re-run started.
+- Mon 21 Dec 22:32 — 27.01.02 attempt 2 validate --execute: PASS 13 of 13 gates, 951 method tests pass, md5 unchanged (49fb81b4…). Skeptic round 2 launched.
+- Mon 21 Dec 22:48 — 27.01.02 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

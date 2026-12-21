@@ -8511,3 +8511,101 @@ def test_importance_order_stability():
     assert r["above"][0, 1] == 1 and r["above"][1, 2] == 0.5 and r["above"][2, 1] == 0.5 and r["above"][1, 0] == 0
     t = imp.order_stability([[1, 1]])
     assert t["ranks"].tolist() == [[1, 1]] and (t["above"] == 0).all()
+
+
+# ── dependence (module 27) ──────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import dependence as dp  # noqa: E402
+
+_TIMES = lambda Z: Z[:, 0] * Z[:, 1]                                             # noqa: E731  the docstrings' model
+
+
+def test_dependence_log_odds():
+    assert dp.log_odds(0.5) == 0 and dp.log_odds(0.75) == approx(LN3) and dp.log_odds([0.25, 0.75]) == approx([-LN3, LN3])
+    z = np.linspace(-6, 6, 25)
+    assert dp.log_odds(cl.sigmoid(z)) == approx(z) and np.isfinite(dp.log_odds([0.0, 1.0])).all()    # clipped, never infinite
+
+
+def test_dependence_ice_curves():
+    X = np.array([[1, 1], [2, 3]], float)
+    assert dp.ice_curves(_TIMES, X, 0, [0, 2]).tolist() == [[0, 2], [0, 6]] and X[:, 0].tolist() == [1, 2]
+    rng = np.random.default_rng(1)                                               # the same as asking one patient and one value at a time
+    X, w = rng.normal(size=(7, 3)), rng.normal(size=3)
+    f = lambda Z: np.sin(Z @ w) + Z[:, 1] * Z[:, 2]                              # noqa: E731
+    got, grid = dp.ice_curves(f, X, 2, [-1, 0.5, 2]), [-1, 0.5, 2]
+    assert got.shape == (7, 3)
+    for i in range(7):
+        for k, v in enumerate(grid):
+            assert got[i, k] == approx(f(np.r_[X[i, :2], v][None])[0])
+    own = dp.ice_curves(f, X, 2, X[:, 2])
+    assert np.diag(own) == approx(f(X))                                          # at their own value every patient keeps the model's own answer
+
+
+def test_dependence_partial_dependence():
+    assert dp.partial_dependence([[0, 2], [0, 6]]).tolist() == [0, 4]
+    tree = pytest.importorskip("sklearn.tree")                                   # scikit-learn's brute-force average, on a fitted tree
+    insp = pytest.importorskip("sklearn.inspection")
+    rng = np.random.default_rng(2)
+    X = rng.normal(size=(200, 3))
+    m = tree.DecisionTreeRegressor(max_depth=4, random_state=0).fit(X, X[:, 0] * X[:, 1] + X[:, 2])
+    ref = insp.partial_dependence(m, X, [0], kind="both", method="brute", custom_values={0: np.array([-1.0, 0.0, 1.0])})
+    ice = dp.ice_curves(m.predict, X, 0, [-1, 0, 1])
+    assert ice == approx(ref["individual"][0]) and dp.partial_dependence(ice) == approx(ref["average"][0])
+
+
+def test_dependence_centre_curves():
+    assert dp.centre_curves([[0, 2], [0, 6]], 1).tolist() == [[-2, 0], [-6, 0]]
+    assert dp.centre_curves([[0, 2], [0, 6]]).tolist() == [[0, 2], [0, 6]]
+    X = np.random.default_rng(3).normal(size=(6, 2))                             # an additive recipe: one centred curve on its own scale, a fan in risk
+    risk = lambda Z: cl.sigmoid(0.7 * Z[:, 0] - 0.4 * Z[:, 1])                   # noqa: E731
+    ice = dp.ice_curves(risk, X, 0, [0, 1, 3])
+    assert dp.centre_curves(dp.log_odds(ice)) == approx(np.tile([0, 0.7, 2.1], (6, 1))) and dp.centre_curves(ice)[:, 2].std() > 0.01
+
+
+def test_dependence_ale_curve():
+    X = np.array([[0.5, 1], [1.5, 3]])
+    assert dp.ale_curve(_TIMES, X, 0, [0, 1, 2]).tolist() == [0, 1, 4]
+    assert dp.partial_dependence(dp.ice_curves(_TIMES, X, 0, [0, 1, 2])).tolist() == [0, 2, 4]
+    assert dp.ale_curve(_TIMES, X, 0, [0, 1, 1.2, 2]).tolist() == approx([0, 1, 1, 3.4])                  # nobody in (1, 1.2]: no step
+    assert dp.ale_curve(_TIMES, [[0, 2], [1, 4]], 0, [0, 1]).tolist() == [0, 3]                          # the lowest edge belongs to the first slice
+    X = np.random.default_rng(4).normal(size=(500, 2))                           # additive model: ALE and partial dependence climb alike
+    add = lambda Z: Z[:, 0] ** 2 + 3 * Z[:, 1]                                   # noqa: E731
+    e = np.linspace(-2, 2, 9)
+    assert dp.ale_curve(add, X, 0, e) == approx(dp.centre_curves(dp.ice_curves(add, X, 0, e)).mean(0))
+
+
+def test_dependence_null_refits():
+    fit, stat = (lambda X, y: y.mean()), (lambda m: m)
+    X = np.zeros((8, 1))
+    assert dp.null_refits(fit, stat, X, np.zeros(8)).tolist() == [0.0] * 19 and dp.null_refits(fit, stat, X, np.ones(8), stop_at=0.5).tolist() == [1.0]
+    rng = np.random.default_rng(5)
+    fires = []
+    for s in range(400):                                                         # stopping early never changes the verdict; the alarm rings about 1 time in 20
+        y = (rng.random(40) < 0.3).mean() + rng.random() * 1e-9
+        jitter = lambda m, r=np.random.default_rng(s): m + r.random() * 1e-9     # noqa: E731  breaks ties, so ranks are uniform
+        full = dp.null_refits(fit, jitter, np.zeros((40, 1)), np.full(40, 0.3), seed=s)
+        jitter = lambda m, r=np.random.default_rng(s): m + r.random() * 1e-9     # noqa: E731
+        early = dp.null_refits(fit, jitter, np.zeros((40, 1)), np.full(40, 0.3), seed=s, stop_at=y)
+        assert (y > full.max()) == (y > early.max()) and early == approx(full[:len(early)])
+        fires.append(y > full.max())
+    assert 0.02 < np.mean(fires) < 0.085
+
+
+def test_dependence_product_term_tests():
+    cell = [(0, 0, 1), (1, 0, 3), (0, 1, 3), (1, 1, 1)]                          # (x, g, how many of the four have the outcome)
+    X = np.array([[x, g] for x, g, k in cell for _ in range(4)], float)
+    y = np.array([int(i < k) for _, _, k in cell for i in range(4)])
+    r = dp.product_term_tests(X, y, 0, [[1]])
+    s = 2 * (4 * (math.log(1 / 4) + 3 * math.log(3 / 4)) + 16 * math.log(2))
+    assert s == approx(4.18599, abs=1e-5) and r["stat"] == approx([s]) and r["df"].tolist() == [1] and r["converged"]
+    assert r["p"] == approx([math.erfc(math.sqrt(s / 2))]) and r["p"][0] == approx(0.04076, abs=1e-5)
+    rng = np.random.default_rng(6)
+    X = np.c_[rng.normal(size=4000), rng.normal(size=4000), rng.integers(0, 2, 4000), rng.integers(0, 2, 4000)]
+    X[:, 1] = 0.8 * X[:, 0] + 0.6 * X[:, 1]                                      # item 1 goes with item 0
+    y = (rng.random(4000) < cl.sigmoid(-1 + 0.5 * X[:, 0] ** 2)).astype(int)     # item 0 bends, the same for everyone
+    g = [[1], [2, 3]]
+    assert dp.product_term_tests(X, y, 0, g)["p"][0] < 1e-6                      # a straight line mistakes the bend for a difference
+    sq = dp.product_term_tests(X, y, 0, g, squares=[0])
+    assert (sq["p"] > 0.01).all() and sq["df"].tolist() == [1, 2]                # allowed to bend, it does not
+    y = (rng.random(4000) < cl.sigmoid(-1 + np.where(X[:, 2] == 1, 0.8, 0.0) * X[:, 0])).astype(int)
+    p = dp.product_term_tests(X, y, 0, g, squares=[0])["p"]
+    assert p[1] < 1e-6 and p[0] > 0.01                                           # a real difference, and where it is

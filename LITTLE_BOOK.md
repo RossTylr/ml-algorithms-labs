@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 127 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 128 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1329,6 +1329,14 @@ Picture a ward stocked with five new brands of dressing for the same wound, none
 > 📈 *Default arms, {N:,} patients: the fewer responders a tuned rule lost, the further below the truth its arms*
 
 <sub>P3 · decide · `21_reinforcement_learning/01_bandits/01_exploration_vs_exploitation.ipynb`</sub>
+
+### MDPs & Dynamic Programming
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Not yet stabilised. From P the best value is {V0:.3f}: {len(TR)} routes tie,\neach {len(TR[0]) - 1} moves, 1 threat square, through Role 1 (R1)*
+
+<sub>P5 · decide · `21_reinforcement_learning/02_tabular/01_mdps_dynamic_programming.ipynb`</sub>
 
 ## 27 — Explainability
 

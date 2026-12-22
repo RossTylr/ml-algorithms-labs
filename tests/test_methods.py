@@ -8921,3 +8921,177 @@ def test_bandits_rerandomisation_test():
     plain = st.two_proportion_test(W[:, 1], P[:, 1], W[:, 0], P[:, 0])
     assert r["z"] == approx(plain["z"])
     assert (plain["p"] < 0.05).mean() > 0.15 and (r["p"] <= 0.05).mean() < 0.09
+
+
+# ── mdp (21.02.01) ──────────────────────────────────────────────────────────────────────────────────────────────────
+from datasets import load_evac  # noqa: E402
+from shared.methods import mdp  # noqa: E402
+
+UP, DOWN, LEFT, RIGHT = 0, 1, 2, 3
+
+
+def _grid(terrain, threat, goal, role1=None, start=(0, 0)):
+    return {"start": start, "goal": goal, "role1": role1, "terrain": np.array(terrain), "threat": np.array(threat),
+            "step_cost": -0.04, "terrain_cost": -0.08, "threat_risk": 0.1, "role1_reward": 0.3, "goal_reward": 1.0,
+            "clock_limit": 24}
+
+
+G23 = _grid([[0, 0, 0], [0, 1, 0]], [[0, 1, 0], [0, 0, 0]], (1, 2))   # states 0–2 the top row, 3–5 the bottom; 5 the goal
+
+
+def test_mdp_evac_model():
+    m = mdp.evac_model(G23, stabilised=False)
+    assert m["P"].shape == (6, 4, 6) and m["start"] == 0 and m["terminal"].tolist() == [False] * 5 + [True]
+    assert m["R"][0, RIGHT] == approx(-0.14) and m["P"][0, RIGHT, 1] == approx(0.9) and m["hit"][0, RIGHT] == approx(0.1)
+    assert m["R"][1, UP] == approx(-0.14) and m["P"][1, UP, 1] == approx(0.9)            # a wall: stays in the threat cell
+    assert m["R"][2, DOWN] == approx(0.96) and m["arrive"][2, DOWN] == 1 and m["P"][2, DOWN].sum() == 0
+    assert m["R"][0, UP] == approx(-0.04) and m["P"][0, UP, 0] == 1                     # a wall: stays, pays the step
+    assert m["R"][3, RIGHT] == approx(-0.12) and (m["R"][5] == 0).all() and (m["P"][5] == 0).all()
+    strip = _grid([[0, 0, 0]], [[0, 0, 0]], (0, 2), role1=(0, 1))
+    s2 = mdp.evac_model(strip)                                                          # layer 0: states 0–2, stabilised: 3–5
+    assert s2["R"][0, RIGHT] == approx(0.26) and s2["P"][0, RIGHT, 4] == 1 and s2["layer"].tolist() == [0, 0, 0, 1, 1, 1]
+    assert s2["R"][4, LEFT] == approx(-0.04) and s2["P"][4, LEFT, 3] == 1 and s2["R"][3, RIGHT] == approx(-0.04)
+    s1 = mdp.evac_model(strip, stabilised=False)                                        # the cell alone: paid on every entry
+    assert s1["R"][0, RIGHT] == approx(0.26) and s1["P"][0, RIGHT, 1] == 1 and s1["R"][1, LEFT] == approx(-0.04)
+    m42 = mdp.evac_model(load_evac())
+    assert m42["P"].shape == (72, 4, 72) and (m42["P"].sum(2) + m42["arrive"] + m42["hit"] <= 1 + 1e-12).all()
+    assert (m42["P"].sum(2) + m42["arrive"] + m42["hit"])[~m42["terminal"]] == approx(1)
+    pm = mdp.evac_model(G23, stabilised=False, threat_price=0.1)                         # the cheapest road's own model
+    assert pm["R"][0, RIGHT] == approx(-0.14) and pm["P"][0, RIGHT, 1] == 1 and pm["hit"][0, RIGHT] == 0
+    pv = mdp.value_iteration(pm["P"], pm["R"])
+    assert pv["V"][0] == approx(0.80) and pv["Q"][0, RIGHT] == approx(0.78) and mdp.tied_routes(pm, pv["Q"]) == [[0, 3, 4, 5]]
+    p0 = mdp.evac_model(G23, stabilised=False, threat_price=0.0)
+    assert mdp.tied_routes(p0, mdp.value_iteration(p0["P"], p0["R"])["Q"]) == [[0, 1, 2, 5]]  # as cheapest_route at 0
+
+
+def test_mdp_q_values():
+    m = mdp.evac_model(G23, stabilised=False)
+    assert mdp.q_values(m["P"], m["R"], np.zeros(6))[0] == approx([-0.04, -0.04, -0.04, -0.14])
+    assert mdp.q_values(m["P"], m["R"], [-0.08, 0.92, 0.96, 0.84, 0.96, 0])[0, DOWN] == approx(0.80)
+    assert mdp.q_values(m["P"], m["R"], np.ones(6), gamma=0.5)[0, RIGHT] == approx(-0.14 + 0.5 * 0.9)
+
+
+def test_mdp_best_actions():
+    assert mdp.best_actions([[-0.04, -0.04, -0.04, -0.14]]).tolist() == [[True, True, True, False]]
+    assert mdp.best_actions([[0.1, 0.1 + 1e-12, 0.0, 0.2]]).tolist() == [[False, False, False, True]]
+    assert mdp.best_actions([[0.3, 0.1 + 0.2, 0.0, 0.0]]).tolist() == [[True, True, False, False]]   # rounding still ties
+
+
+def test_mdp_greedy():
+    q = [[-0.04, -0.04, -0.04, -0.14]]
+    assert mdp.greedy(q).tolist() == [0] and mdp.greedy(q, keep=[1]).tolist() == [1] and mdp.greedy(q, keep=[3]).tolist() == [0]
+
+
+def test_mdp_value_iteration():
+    m = mdp.evac_model(G23, stabilised=False)
+    v = mdp.value_iteration(m["P"], m["R"])
+    assert v["sweeps"] == 4 and v["converged"] and v["ops"] == 4 * 4 * 36
+    assert v["history"][1] == approx([-0.04, -0.04, 0.96, -0.04, 0.96, 0])
+    assert v["history"][2] == approx([-0.08, 0.92, 0.96, 0.84, 0.96, 0])
+    assert v["history"][3] == approx([0.80, 0.92, 0.96, 0.84, 0.96, 0]) and v["history"][4] == approx(v["history"][3])
+    assert v["plan"][0] == DOWN and v["Q"][0, RIGHT] == approx(0.688)
+    loop = mdp.evac_model(_grid([[0, 0, 0]], [[0, 0, 0]], (0, 2), role1=(0, 1)), stabilised=False)
+    d = mdp.value_iteration(loop["P"], loop["R"], max_sweeps=50)                       # Role 1 paid on every entry: no limit
+    assert not d["converged"] and d["history"][-1, 0] > d["history"][-11, 0] + 0.5
+    assert mdp.value_iteration(loop["P"], loop["R"], gamma=0.9)["converged"]
+
+
+def test_mdp_policy_evaluation():
+    m = mdp.evac_model(G23, stabilised=False)
+    plan = [RIGHT, RIGHT, DOWN, RIGHT, RIGHT, UP]
+    assert mdp.policy_evaluation(m["P"], m["R"], plan) == approx([0.688, 0.92, 0.96, 0.84, 0.96, 0])
+    assert mdp.policy_evaluation(m["P"], m["R"], plan, horizon=2)[0] == approx(-0.176)
+    assert mdp.policy_evaluation(m["P"], m["R"], np.tile(plan, (2, 1)), horizon=2)[0] == approx(-0.176)
+    with pytest.raises(ValueError):
+        mdp.policy_evaluation(m["P"], m["R"], [UP] * 6)
+    assert mdp.policy_evaluation(m["P"], m["R"], [UP] * 6, gamma=0.5)[0] == approx(-0.08)
+    assert mdp.policy_evaluation(m["P"], m["R"], [UP] * 6, horizon=3)[0] == approx(-0.12)   # a clock makes it finite
+
+
+def test_mdp_policy_iteration():
+    m = mdp.evac_model(G23, stabilised=False)
+    p = mdp.policy_iteration(m["P"], m["R"], [RIGHT, RIGHT, DOWN, RIGHT, RIGHT, UP])
+    assert p["rounds"] == 2 and p["history"][:, 0] == approx([0.688, 0.80]) and p["plan"][0] == DOWN
+    assert p["plans"][0][0] == RIGHT and p["ops"] == 2 * (6 ** 3 // 3 + 36 + 4 * 36)
+    m42, spec = mdp.evac_model(load_evac()), load_evac()
+    rows = m42["cell"][:, 0]
+    p42 = mdp.policy_iteration(m42["P"], m42["R"], np.where(rows < 5, DOWN, RIGHT))
+    v42 = mdp.value_iteration(m42["P"], m42["R"])
+    assert np.abs(p42["V"] - v42["V"]).max() < 1e-9 and (np.diff(p42["history"], axis=0) >= -1e-12).all()
+    assert spec["size"] == 6
+
+
+def test_mdp_backward_induction():
+    m = mdp.evac_model(G23, stabilised=False)
+    b = mdp.backward_induction(m["P"], m["R"], 3)
+    assert b["V"][2, 0] == approx(-0.08) and b["V"][3, 0] == approx(0.80) and b["plan"][0, 0] == DOWN
+    assert b["V"] == approx(mdp.value_iteration(m["P"], m["R"], max_sweeps=3)["history"])
+
+
+def test_mdp_route():
+    m = mdp.evac_model(G23, stabilised=False)
+    assert mdp.route(m, [DOWN, UP, UP, RIGHT, RIGHT, UP]) == [0, 3, 4, 5]
+    assert mdp.route(m, [UP] * 6, steps=3) == [0, 0, 0, 0]
+    timed = np.array([[UP] * 6, [DOWN, UP, UP, RIGHT, RIGHT, UP], [DOWN, UP, UP, RIGHT, RIGHT, UP]])
+    assert mdp.route(m, timed, steps=3) == [0, 0, 3, 4]                                # a clock-reading plan: row t at step t
+
+
+def test_mdp_tied_routes():
+    m = mdp.evac_model(G23, stabilised=False)
+    assert mdp.tied_routes(m, mdp.value_iteration(m["P"], m["R"])["Q"]) == [[0, 3, 4, 5]]
+    sq = mdp.evac_model(_grid([[0, 0], [0, 0]], [[0, 0], [0, 0]], (1, 1)), stabilised=False)
+    r = mdp.tied_routes(sq, mdp.value_iteration(sq["P"], sq["R"])["Q"])
+    assert sorted(r) == [[0, 1, 3], [0, 2, 3]]
+
+
+def test_mdp_route_value():
+    m = mdp.evac_model(G23, stabilised=False)
+    assert mdp.route_value(m, [0, 3, 4, 5]) == approx((0.80, 1.0))
+    assert mdp.route_value(m, [0, 3, 4, 5], horizon=2) == approx((-0.16, 0.0))
+    assert mdp.route_value(m, [0, 1, 2, 5]) == approx((0.688, 0.9))
+    spec = load_evac()
+    m42 = mdp.evac_model(spec)
+    rows = m42["cell"][:, 0]
+    for plan in (mdp.value_iteration(m42["P"], m42["R"])["plan"], np.where(rows < 5, DOWN, RIGHT)):
+        for T in (None, 24, 9):
+            path = mdp.route(m42, plan, steps=T)
+            pe = (mdp.policy_evaluation(m42["P"], x, plan, horizon=T)[m42["start"]] for x in (m42["R"], m42["arrive"]))
+            assert mdp.route_value(m42, path, T) == approx(tuple(pe))
+    other = mdp.evac_model({**spec, "threat_risk": 0.3})                                # the same states under another risk
+    path = mdp.route(m42, np.where(rows < 5, DOWN, RIGHT))
+    assert mdp.route_value(other, path)[1] == approx(0.7 ** 3)                          # down-then-right meets 3 threat cells
+
+
+def test_mdp_follow():
+    m = mdp.evac_model(G23, stabilised=False)
+    assert mdp.follow(m, [(0, 0), (1, 0), (1, 1), (1, 2)], [UP] * 6).tolist() == [DOWN, UP, UP, RIGHT, RIGHT, UP]
+    s = mdp.evac_model(_grid([[0, 0, 0]], [[0, 0, 0]], (0, 2), role1=(0, 1)))
+    assert mdp.follow(s, [(0, 0), (0, 1), (0, 2)], [UP] * 6).tolist() == [RIGHT, UP, UP, UP, RIGHT, UP]   # after Role 1: layer 1
+    with pytest.raises(ValueError):
+        mdp.follow(m, [(0, 0), (1, 1)], [UP] * 6)
+
+
+def test_mdp_cheapest_route():
+    assert mdp.cheapest_route(G23, 0.1) == [(0, 0), (1, 0), (1, 1), (1, 2)]
+    assert mdp.cheapest_route(G23, 0.0) == [(0, 0), (0, 1), (0, 2), (1, 2)]
+    z = [[0, 0, 0]] * 3
+    far = _grid(z, z, (0, 2), role1=(2, 0))                                             # direct 0.08; by Role 1 0.24 − 0.3
+    r = mdp.cheapest_route(far, 0.1)
+    assert r[:3] == [(0, 0), (1, 0), (2, 0)] and r[-1] == (0, 2) and len(r) == 7
+    assert mdp.cheapest_route({**far, "role1_reward": 0.1}, 0.1) == [(0, 0), (0, 1), (0, 2)]
+
+
+def test_mdp_walk():
+    spec = load_evac()
+    rows = mdp.evac_model(spec)["cell"][:, 0]
+    plan = np.where(rows < 5, DOWN, RIGHT)
+    w = mdp.walk({**spec, "threat_risk": 0.0}, plan, runs=5)
+    assert w["reward"] == approx([0.36] * 5) and (w["steps"] == 10).all() and w["arrived"].all() and not w["hit"].any()
+    w = mdp.walk({**spec, "threat_risk": 1.0}, plan, runs=3)
+    assert w["reward"] == approx([-1.12] * 3) and (w["steps"] == 1).all() and w["hit"].all() and not w["arrived"].any()
+    w = mdp.walk({**spec, "threat_risk": 0.0, "clock_limit": 4}, plan, runs=2)          # the clock stops it after 4 steps
+    assert w["reward"] == approx([-0.24] * 2) and not w["arrived"].any() and (w["steps"] == 4).all()
+    m = mdp.evac_model(spec)
+    v = mdp.value_iteration(m["P"], m["R"])
+    w = mdp.walk(spec, v["plan"], runs=4000)                                           # the model typed from the code agrees
+    assert abs(w["reward"].mean() - v["V"][m["start"]]) < 4 * w["reward"].std() / 4000 ** 0.5

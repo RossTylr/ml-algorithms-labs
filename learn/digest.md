@@ -2,6 +2,83 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 21.02.01
+
+BUILT — 1 reviewer finding standing (F1 GOAL from round 2) and one open question, attempt 2.
+
+**What the notebook does.** It finds the best move from every square of the `evac` generator's 6 × 6 map, from the point of injury to Role 2, with value iteration and policy iteration and no discount.
+- Threat squares end the run with chance 0.1, and slow squares cost more.
+- A Role 1 aid post can stabilise the casualty once.
+- Each plan is scored exactly and walked 20,000 times in EvacGrid.
+- Its rivals are cheapest roads with a threat square priced at +0.1 or +0.2, a threat-blind plan and two simple rules. They are compared on the default map and on 50 maps.
+
+**For Ross: the setting.**
+- The 50 maps (seeds 0–49), the toy map, the threat prices, the discounts in "Where it breaks" and the changed rules are the notebook's own assumptions. They are labelled ASSUMED but are not in `datasets/ASSUMPTIONS.md`.
+- The manifest's subject says a 4 × 4 grid; `load_evac` is 6 × 6.
+- This is a teach-back notebook: the 🗣️ paragraph is left for you.
+
+**By hand.** Both methods on a 2 × 3 toy map.
+- Value iteration stops after sweep 4. The start is worth 0.80 going down, against 0.688 through the threat square.
+- Policy iteration from "right along the top" switches once and stops at 0.800.
+- Work: 576 multiply-adds for value iteration against 504 for policy iteration.
+
+**Results.**
+- **Experiment 1 (value and policy iteration).**
+  - Value iteration stopped after 11 sweeps (228,096 multiply-adds), policy iteration after 7 rounds (1,052,352). Their values differed by at most 1.1e-16.
+  - On all 50 maps the values matched, and policy iteration used 2.23 to 4.61 times the work.
+  - Best value from the point of injury: 0.562, with arrival 0.900. Six routes of 10 moves tie for it, each through 1 threat square and Role 1.
+  - Walked 20,000 times, the plan scored 0.559 (SE 0.004), with arrival 0.898.
+  - Tied best routes per map: 1 to 96.
+- **Rivals**, scored over every tied route of their own model:
+  - the road at +0.2 matched the best on 50 of 50 maps, whichever tied road it took;
+  - the road at +0.1 matched it on 46 (largest shortfall 0.074);
+  - the threat-blind plan matched it on 6 to 33, depending on the route picked (largest shortfall 0.288 to 0.599).
+- **Where it breaks.**
+  - **No stabilised flag in the state.** Undiscounted value iteration had not stopped by sweep 200.
+    - Discounted at 0.9, 0.95 or 0.99, it chose to shuttle between Role 1 and (4, 3) and never reached Role 2.
+    - Its own model valued that at 0.104 to 5.689; under the true rules it is worth −1.490.
+  - **Wrong risk** (planned at 0.1), whichever tied route was taken:
+    - short on 17 of 50 maps at a true risk of 0 (up to 0.240);
+    - on 4 at 0.05 (up to 0.070);
+    - on 6 at 0.2 to 0.5 (up to 1.060).
+    - The threat-blind plan was short on 22 to 45 at 0.2 to 0.5.
+  - **Hostile clock**, at 12, 11 and 10 moves:
+    - short on 1, 2 and 2 maps whichever tied route was taken, and on 1, 6 and 6 for some routes;
+    - the loss that no choice of route avoids reached 0.932;
+    - on maps 16, 24, 33 and 37, a tied 10-move route arrived.
+  - **Austerity** (Role 1 cannot stabilise): short on 15 of 50 maps, by up to 0.240.
+  - **A new threat square** on a tied route: short in 168 to 586 of 666 cases, by up to 0.168 to 0.379.
+
+**The two reviews.**
+- **Round 1** found three problems, and all three were fixed:
+  - the 🔬 paragraph said every row of the transition matrix sums to less than 1, which a move onto a plain square does not;
+  - the clock failure counts and losses came from the one plan the tie order picked;
+  - so did the threat-blind counts.
+- **The revision** scored every plan over all its tied routes, including the cheapest roads and the wrong-risk, austerity and new-threat-square checks. To stay under 1,500 words it dropped the must-not bullet "value iteration is cheaper in general".
+- **What was added.**
+  - A new shared module, `shared/methods/mdp.py`, with 14 public functions; 994 method tests pass.
+  - The main loop looked at all five figures, and again at the two the revision changed.
+  - The builder also corrected its own quiz, `learn/queue/21.02.01.quiz.md`, which had repeated the false row-sum claim and the old counts.
+
+**For Ross: the standing finding.**
+- **F1 (GOAL): "Where it breaks", the clinical cell and Figure 5's left panel.**
+  - The goal is decide, but the prose reports a wrong threat risk only when the true risk is higher than planned.
+  - The notebook's own table shows the plan short on more maps when the risk is lower: 17 of 50 at 0, against 6 at 0.2 to 0.5.
+  - The figure title quotes counts its panel does not plot.
+- **Open question (U1, DOMINGOS).** Nothing records that the threat prices 0.1 and 0.2 were fixed before the 50-map comparison; "set by hand (ASSUMED)" does not say when.
+
+Lesson: when best plans tie, a count for "the plan" is a count for whichever tie the code's order picked. Score every tied plan, and report what holds under every choice and under some. A decide notebook must also report the cost of being wrong in both directions: here, overestimating the threat put the plan short on more maps, and underestimating it put it short by more.
+
+Round 2:
+F1: GOAL — /Users/rosstaylor/Code/ml-algorithms-labs/Repo/ml-algorithms-labs/21_reinforcement_learning/02_tabular/01_mdps_dynamic_programming.ipynb cells 9 (failure prose) and 10 (clinical), and the left-panel title of the second figure in cell 8 — The goal is `decide` ("the cost of being wrong in each direction matters"), but the notebook reports a wrong threat risk in one direction only. It reports the cost when the true risk is higher than the planned 0.1. It leaves out the cost when the true risk is lower, which is in its own table and hit more maps. The plan was short on 17 of 50 maps at true risk 0 (by up to 0.240) and on 4 at 0.05 (by up to 0.070), whichever tied route was taken. It was short on only 6 maps at 0.2 to 0.5. The prose mentions the lower-risk side only for the default map (0.080). So a reader cannot weigh the cost of overestimating the threat against the cost of underestimating it, which is the trade-off a decide notebook must report. — Cell 8 table rows "risk 0 plan 17 17 0.240 0.240" and "0.05 plan 4 4 0.070 0.070". Cell 9: "On 6 of 50 maps it fell short at 0.2 to 0.5". Cell 10: "That the plan tolerates a wrong risk on one map's evidence: at a true risk of 0.2 to 0.5 it fell short on 6 of 50 maps, by up to 1.060". Cell 10's "Where it breaks" bullet does not mention wrong risk at all. The figure title "Wrong risk, 0.2 to 0.5: the plan fell short on 6 of 50 maps" gives counts the panel does not plot, while the panel's own curve shows 0.240 at true risk 0.
+U1: DOMINGOS — Unknown — it would need a record that the threat prices 0.1 and 0.2 (cell 1 comment: risk × hit penalty; risk × (penalty + Role 2's reward)) were fixed before the 50-map rival comparison in cell 6. "Priced by hand" / "set by hand (ASSUMED)" does not say when.
+
+Round 1:
+F1: TECHNICAL — cell 2 (explainer, Technical paragraph) — "Rows of P sum to less than 1: the missing mass is the run ending" is false, and the convergence argument in the same paragraph only works because it is false — The same paragraph sets q = 0 off threat squares, so a move onto a plain square has P = 1 − 0 = 1 and its row sums to exactly 1. If every row summed to less than 1, no plan could run forever. Then the "plan that never ends", whose value of −∞ the undiscounted convergence argument relies on, could not exist. The square-only values could not "grow without bound" either. Cell 8's saved output shows they do (3.082 at sweep 50, 12.532 at sweep 200, converged False), because the Role 1 ↔ (4, 3) lap crosses no threat square and its rows sum to 1.
+F2: RASHOMON — cells 8 and 9 (failure), cell 10 (Clinical Reading, Results), Fig 5 middle panel — The clock failure is measured on one plan only, the one the up/down/left/right tie order picks. The claims are "fell short on 1, 3 and 3 maps, by up to 0.960 points and 1.000 of the chance of arrival", "with the clock in the state the best took 10", and "up to 3 of 50 maps, cutting arrival by up to 1.000". Yet cell 6 prints 1 to 96 tied best routes per map, and the explainer itself says optimal plans need not be unique — I re-ran the notebook's own mdp functions (scripts in /private/tmp/claude-501/s/511187165038/scratchpad/skeptic_21.02.01/py/clock_ties.py, ties_failure.py, clock_maps.py). Map 37 has 18 tied best routes of 10 and 12 moves, and the tie order picked a 12-move one. A tied 10-move plan is worth 0.580 = V* with no clock and still 0.580 under 10-, 11- and 12-move clocks; backward induction at 10 moves also gives 0.580. So the 0.960 and the 1.000 come from the tie order. On map 37, choosing a different tied route removes the loss; putting the clock in the state is not needed. Across all tied plans, the count at 10–11 moves runs from 2 maps to 6, against the reported 3. Maps 39 and 44 fall short under every tie choice; maps 16, 24, 33 and 37 fall short only under some. The largest loss that no tie choice avoids is 0.932 points and 0.900 of arrival. At 9 moves the count runs from 9 to 13, against the reported 12.
+F3: RASHOMON — cell 6 and cell 7 (Experiment 1), cell 8 (failure), cell 10 (Clinical Reading, Results), Fig 3 right panel, Fig 5 left panel — "threat-blind on 15", contrasted in Results with the +0.2 road's 50 of 50, comes from the single plan the tie order picks. So does "threat-blind on 38, by up to 1.705". When threats are ignored, many routes are equally best — I re-ran the threat-blind model from rivals() over every tied route (same folder: blind_ties.py, blind_risk.py). Each map has 1 to 102 tied threat-blind routes (median 18). A threat-blind plan matches the best on 6 maps under every tie choice and on up to 33 under some, against the reported 15. The largest shortfall runs from 0.288 under the most favourable tie choices to 0.599 under the least favourable, against the reported 0.526. At true risk 0.2 to 0.5, threat-blind plans fall short on 22 to 45 maps, against the reported 38. At risk 0.5 the largest shortfall runs from 1.370 to 1.765, against the reported 1.705.
+U1: DOMINGOS — Unknown — needs a record that the +0.2 threat price was fixed before the 50-map comparison. Cell 1 gives it as a formula, risk × (penalty + Role 2's reward). Cell 7 offers that formula only as "one reading" after the 50-of-50 match, and cell 10 says only that the price was set by hand.
+
 ## 21.01.01
 
 BUILT — 3 reviewer findings standing (F1 TECHNICAL, F2 TECHNICAL, F3 DOMINGOS from round 2), attempt 2.

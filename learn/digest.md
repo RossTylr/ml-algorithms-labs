@@ -2,6 +2,84 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 26.01.01
+
+BUILT — 2 reviewer findings standing (F1 LEVEL, F2 ASA from round 2) and two open questions, attempt 2.
+
+**What the notebook does.** It compares six ways of tuning gradient boosting on the `admissions` generator (admissions discharged alive): grid search, random search, Optuna's TPE, GP-EI, successive halving and Hyperband.
+- The tuned model ranks patients for a call list of the fifth at highest risk (ASSUMED).
+- Each search's pick is judged on 19,133 new admissions over 16 replicates.
+- The yardsticks are untuned boosting, untuned logistic regression and the generator's own risk.
+
+**For Ross: the setting.**
+- The notebook's own assumptions are labelled ASSUMED but are not in `datasets/ASSUMPTIONS.md`: the dial ranges, the call-list size, the replicate count, the fit budgets, the held dial values, and the validation sizes in "Where it breaks".
+- `load_admissions` has no `return_truth`, so the generator's own risk is rebuilt from its formula.
+- The builder notes that the generator uses unrounded age, so the rebuilt risk is the truth only up to that rounding.
+
+**By hand.** Nine settings on two dials, for one replicate:
+- the grid's best scored 0.706 and random search's best 0.708;
+- halving's pick, #0, scored 0.690 at 111 rounds;
+- #8, the best at 111 rounds, scored 0.659 at 12 rounds, ranked eighth of nine, and was cut.
+
+**Results.**
+- **Experiment 1 (coverage).**
+  - On new admissions, the generator's own risk scored AUC 0.722, logistic regression 0.715 and untuned boosting 0.658.
+  - Random search's best setting beat the grid's by +0.0021 (SE 0.0007), but its validation pick scored −0.0021 (SE 0.0019) against the grid's.
+- **Experiment 2 (Optuna history).** After 32 fits:
+  - The searches' own scores were 0.7059 (random), 0.7084 (TPE) and 0.7088 (GP-EI).
+  - The same picks scored 0.6947, 0.6981 and 0.6999 on new admissions, so each search overstated its pick by +0.0112, +0.0103 and +0.0089.
+  - Calling 200 per 1,000 new admissions, untuned boosting caught 68.919 readmissions and the picks 76.821 to 77.517.
+  - Logistic regression caught 80.564: +3.05 (SE 0.51) over GP-EI's pick, higher in 16 of 16 replicates. The generator's own risk caught 82.684.
+  - Against random search's pick, TPE's caught +0.3724 (SE 0.3007) more per 1,000 and GP-EI's +0.6958 (SE 0.5790).
+- **Experiment 3 (halving).**
+  - With all dials drawn, the 12-round order ran against the 333-round order (rank correlation −0.487, SE 0.066).
+  - The 333-round best survived the 12-round cut in 0 of 16 replicates; a random cut would keep it in 5.33.
+  - Holding the learning rate gave −0.354, and holding leaves −0.598.
+  - Holding both gave +0.070 (SE 0.101), with the best kept in 8 of 16. A random cut keeps it 8 or more times with probability 0.127.
+  - All 27 settings trained in full beat halving's pick by +0.0183 (SE 0.0029).
+- **Where it breaks.** The pick was made again on only 150 validation admissions (30.2 readmitted on average).
+  - The pick claimed 0.7209 and scored 0.6838 on new admissions.
+  - Validation AUC and new-admission AUC correlated at 0.4304 on 150 admissions, against 0.8654 on all.
+
+**The two reviews.**
+- **Round 1** found three problems, and all three were addressed:
+  - "Try the plain model first" was advice for practice that rested on the generator's additive form;
+  - "holding both removed it" read an estimate within its noise as the reversal gone;
+  - advising the choice of model on the admissions no search touched made them the selection set.
+- **The revision:**
+  - removed that advice;
+  - printed the chance level for the halving cut, using a new function, `hpo.chance_kept`;
+  - printed logistic regression's validation AUC (0.7144);
+  - added one sentence to the 🔬 Optimism paragraph.
+- **What was added.**
+  - A new shared module, `shared/methods/hpo.py`, with 9 functions; 1016 method tests pass.
+  - The main loop looked at all five figures; the revision changed none of them.
+  - The builder also aligned its own quiz.
+
+**For Ross: the standing findings.**
+- **F1 (LEVEL), the clinical cell.** "Do not choose on 150 validation admissions" turns one of three validation sizes chosen by design into a rule for practice. Whether 150 is too few depends on this generator's readmission rate and on how close the top settings are.
+- **F2 (ASA), Experiment 3 and the clinical cell.**
+  - "In no condition did the 12-round order run forwards" reads the both-held estimate as no forward order. That estimate was +0.070 (SE 0.101), with 8 of 16 kept against 5.33 expected.
+  - The must-not bullet on halving rests on this sentence.
+  - The sentence came from my own revision instruction, the second notebook running where my wording was the part flagged.
+- **Open questions (U1, DOMINGOS; U2, ASA).**
+  - Whether logistic regression's lead comes from the additive form or from boosting's variance at 2,397 training admissions needs more training admissions.
+  - Whether "small beside the SD 0.027 of one replicate's test AUC" uses the right noise needs the SD of the paired difference.
+
+Lesson: in a revision instruction, name which outputs the text must report and what it must not do, never the words to use. Twice running, the phrase I offered was the one the next reviewer flagged. And a rule for practice needs a threshold measured as one, not one of three sizes chosen by design.
+
+Round 2:
+F1: LEVEL — cell 16 (clinical), "What a clinician would do differently", third sentence — "Do not choose on 150 validation admissions" is a rule for practice built on one of three ASSUMED validation sizes in this generator. The word "here" covers the evidence, not the rule. Whether 150 is too few depends on this generator's readmission rate (about 30 readmissions in 150) and on how close the top settings are, so the sentence carries a synthetic cut-off into practice — the cell 14 code comment says "(ASSUMED sizes)"; the cell 14 output reads "readmitted among the first 150, 300, 600 and all, mean over replicates: 30.2, 61.0, 121.0, 237.1"; the 150 was a design choice, not a measured threshold.
+F2: ASA — cell 13 (Experiment 3 result) and cell 16 (fourth "must not conclude" bullet) — "In no condition did the 12-round order run forwards" treats the both-held result as no forward order. The rank correlation was +0.070 (SE 0.101), and the best setting survived the cut in 8 of 16 replicates against 5.33 expected by chance (P(≥8) = 0.127). That is a weak forward signal that did not clear a threshold, not the absence of one. The bullet "That halving finds the best setting more cheaply" gives this sentence as its reason. Yet cell 10 reads GP-EI's +0.0089 (SE 0.0052) as "overstated", so the threshold is applied unevenly — the cell 12 output reads "both held: rank correlation … +0.070 (SE 0.101) … the 333-round best kept at 12 rounds in 8 of 16" and "8 or more with probability 0.127"; the right panel of Figure 4 is titled "+0.07 both held" and plots that point above the zero line.
+U1: DOMINGOS — Unknown — whether logistic regression's lead over every tuned pick (+3.05 readmissions caught per 1,000 over GP-EI's pick, 16 of 16) comes from the generator's additive form, as the first bullet suggests, or from boosting's variance at 2,397 training admissions; deciding it needs the comparison repeated with more training admissions.
+U2: ASA — Unknown — whether "small beside the SD 0.027 of one replicate's test AUC" (cell 10) compares the paired gains (+0.0033, +0.0052) with the right noise; deciding it needs the SD of the paired test-AUC difference between the picks, which no cell prints.
+
+Round 1:
+F1: LEVEL — cell 16, "What a clinician would do differently" (cells counted from 0 in /Users/rosstaylor/Code/ml-algorithms-labs/Repo/ml-algorithms-labs/26_automl/01_hpo/01_hyperparameter_optimisation_grid_random_bayesian_hyperband.ipynb) — "Try the plain model first: untuned logistic regression caught 3.05 (SE 0.51) more readmitted patients per 1,000 than GP-EI's pick" is an instruction for practice. It has no "here" and nothing saying the result is synthetic. Its only reason is a result the notebook itself says is built into the generator. — In the same cell, the first must-not bullet says the generator is "exactly the form logistic regression fits". Cell 2 (Technical) says logistic regression "contains this model up to the rounding of age ... it has the generator's own form". Cell 6 prints logistic regression at 0.715 against the generator's own 0.722. No cell adds an interaction to the generator or changes the training size, so nothing shows the 3.05 lasting outside this generator.
+F2: ASA — cell 16, fourth "What they must not conclude" bullet, and cell 13 (Experiment 3 result) — "That halving is unsound: its early ranking stopped running backwards once the learning rate and leaves were both held" takes an estimate that is consistent with no ordering, or with a mild reversal, and reads it as the reversal being gone (cell 13: "holding both removed it"). It then uses that as a reason not to judge halving unsound. But in that condition the 12-round cut did no better than chance. — Cell 12 output, both held: the 12-round rank correlation is +0.070 (SE 0.101), so ±2 SE runs from −0.13 to +0.27. The 333-round best was kept in 8 of 16 replicates. A random cut that keeps 9 of 27 would keep it in 5.33 of 16 on average, and 8 or more happens by chance with probability 0.127. A cut at chance level drops the eventual best two times in three. No condition shows the 12-round order running forwards: all drawn −0.487, learning rate held −0.354, leaves held −0.598.
+F3: DOMINGOS — cell 16, "What a clinician would do differently", with cell 2 (Technical, "Optimism") and the outputs of cells 9 and 14 — "Choose the model for the call list by readmissions caught at the list's size on admissions no search touched ..., not by the searches' own scores" tells the clinician to choose on the very set the notebook keeps for the honest score. Choosing there makes it the selection set, and the winner's count on it is then read as honest. The cell gives no size condition, and no output shows the swap changing a choice. — The Optimism paragraph's inequality, E max_t V(λ_t) ≥ max_t T(λ_t) ≥ E T(λ̂), holds for any choice among candidates fixed in advance. Cell 14 shows the overstatement growing as the choosing set shrinks: 0.0371 on 150 admissions against 0.0112 on all. The cited 76.821–77.517 are means over 16 replicates on 19,133 new admissions. The searches' own scores rank the picks GP-EI 0.7088 > TPE 0.7084 > random 0.7059, the same order as readmissions caught (77.517 > 77.193 > 76.821; cell 9). I re-ran the comparison in /private/tmp/claude-501/s/511187165038/scratchpad/check/lr_val.py, which reproduces the random pick's 0.7059 and 0.6947 exactly. The notebook never prints logistic regression's validation AUC; in the re-run it averaged 0.7144, above all three searches' own scores. So validation AUC already chose logistic regression over the random pick in 14 of 16 replicates (new admissions: 16 of 16).
+U1: DOMINGOS — Unknown — the first must-not bullet puts logistic regression's lead over the tuned picks (+3.05 per 1,000) down to the generator's additive form. The other possible cause is boosting's variance at 2,397 training admissions. Deciding between them needs the comparison repeated at larger training sizes, or on a generator with an interaction. No cell varies either.
+
 ## 21.02.02
 
 BUILT — 3 reviewer findings standing (F1 GOAL, F2 TECHNICAL, F3 AMRHEIN from round 2) and two open questions, attempt 2.

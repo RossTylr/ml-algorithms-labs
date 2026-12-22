@@ -9208,3 +9208,96 @@ def test_td_q_learning():
 def test_td_value_error():
     assert td.value_error([1, 2], [0, 0], [1, 3]) == approx(1.8027756)
     assert td.value_error([[5, 1], [0, 3]], [0, 1], [0, 1]) == approx([0, 2])                # no weight, no error
+
+
+# ── hpo (26.01.01) ──────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import hpo  # noqa: E402
+
+
+def test_hpo_unit_to_settings():
+    S = hpo.unit_to_settings([[0.5, 0.5, 0.25], [0, 0, 0], [1, 1, 1]], [0.01, 2, 0], [1, 32, 10], log=[True, True, False],
+                             integer=[False, True, False])
+    assert S[0] == approx([0.1, 8, 2.5]) and S[1] == approx([0.01, 2, 0]) and S[2] == approx([1, 32, 10])
+    whole = hpo.unit_to_settings(np.linspace(0, 1, 201)[:, None], 2, 32, log=True, integer=True)[:, 0]
+    assert set(whole) <= set(range(2, 33)) and (np.diff(whole) >= 0).all()       # whole numbers, in order, ends kept
+    assert hpo.unit_to_settings([[0.5]], 1, 3).shape == (1, 1)
+
+
+def test_hpo_grid_unit():
+    assert hpo.grid_unit(2, 2) == approx(np.array([[0.25, 0.25], [0.25, 0.75], [0.75, 0.25], [0.75, 0.75]]))
+    assert hpo.grid_unit(3, 1)[:, 0] == approx([1 / 6, 1 / 2, 5 / 6])
+    assert hpo.grid_unit([1, 2], 2) == approx(np.array([[0.5, 0.25], [0.5, 0.75]]))
+    assert hpo.grid_unit(2, 5).shape == (32, 5) and all(len(np.unique(c)) == 2 for c in hpo.grid_unit(2, 5).T)
+    with pytest.raises(ValueError):
+        hpo.grid_unit([2, 2], 3)
+
+
+def test_hpo_random_unit():
+    U = hpo.random_unit(3, 2, seed=0)
+    assert U == approx(np.random.default_rng(0).random((3, 2))) and U.shape == (3, 2) and ((U >= 0) & (U < 1)).all()
+    assert 0.95 ** 32 == approx(0.19371, abs=1e-5)
+    miss = (hpo.random_unit(20_000 * 32, 1, seed=1).reshape(20_000, 32) < 0.95).all(1).mean()   # no draw in the top 5%
+    assert miss == approx(0.95 ** 32, abs=0.01)
+
+
+def test_hpo_axis_coverage():
+    c = hpo.axis_coverage([[0.25, 0.1], [0.75, 0.4], [0.25, 0.9]], 0, 1)
+    assert c["distinct"].tolist() == [2, 3] and c["widest_gap"] == approx([0.5, 0.5])
+    assert hpo.axis_coverage([[1], [10]], 1, 100, log=True)["widest_gap"] == approx([0.5])
+    g = hpo.axis_coverage(hpo.unit_to_settings(hpo.grid_unit(4, 2), 0, 1), 0, 1)
+    assert g["widest_gap"] == approx([0.25, 0.25]) and g["distinct"].tolist() == [4, 4]   # 1/k for k levels
+    n = 32                                                                                  # E widest gap = H_{n+1}/(n + 1)
+    w = [hpo.axis_coverage(hpo.random_unit(n, 1, seed=s), 0, 1)["widest_gap"][0] for s in range(4000)]
+    assert np.mean(w) == approx(sum(1 / k for k in range(1, n + 2)) / (n + 1), abs=0.003)
+
+
+def test_hpo_incumbent():
+    h = hpo.incumbent([0.6, 0.7, 0.65, 0.7, 0.8])
+    assert h["best"] == approx([0.6, 0.7, 0.7, 0.7, 0.8]) and h["index"].tolist() == [0, 1, 1, 1, 4]
+    assert hpo.incumbent([0.5, 0.5])["index"].tolist() == [0, 0]                   # a tie keeps the earlier trial
+
+
+def test_hpo_successive_halving():
+    table = {1: [0.5, 0.7, 0.6, 0.4], 2: [0.0, 0.71, 0.75, 0.0], 4: [0.0, 0.0, 0.8, 0.0]}
+    calls = []
+    res = hpo.successive_halving(lambda i, r: calls.append((i, r)) or table[r][i], range(4), [1, 2, 4], eta=2)
+    assert [g["kept"] for g in res["rungs"]] == [[1, 2], [2], [2]] and res["best"] == 2 and res["best_score"] == approx(0.8)
+    assert res["rounds"] == 8 and res["rounds_fresh"] == 12 and len(calls) == 7
+    tie = hpo.successive_halving(lambda i, r: 1.0, ["a", "b", "c"], [1, 3], eta=3)   # ties go to the setting listed first
+    assert tie["rungs"][0]["kept"] == ["a"] and tie["best"] == "a"
+    slow = hpo.successive_halving(lambda i, r: [0.6, 0.5][i] if r == 1 else [0.6, 0.9][i], [0, 1], [1, 2], eta=2)
+    assert slow["best"] == 0                                                         # crossing curves: the late best is dropped
+
+
+def test_hpo_hyperband_brackets():
+    b = hpo.hyperband_brackets(81, 3, 1)                                              # Li et al. (2018), Table 1
+    assert [x["s"] for x in b] == [4, 3, 2, 1, 0]
+    assert [x["n"] for x in b] == [[81, 27, 9, 3, 1], [34, 11, 3, 1], [15, 5, 1], [8, 2], [5]]
+    assert [x["r"] for x in b] == [[1, 3, 9, 27, 81], [3, 9, 27, 81], [9, 27, 81], [27, 81], [81]]
+    b = hpo.hyperband_brackets(333, 3, 12)
+    assert [x["n"] for x in b] == [[27, 9, 3, 1], [12, 4, 1], [6, 2], [4]] and b[0]["r"] == [12, 37, 111, 333]
+    assert hpo.hyperband_brackets(4, 2, 1)[1] == {"s": 1, "n": [3, 1], "r": [2, 4]}
+
+
+def test_hpo_hyperband():
+    it = iter(range(100))
+    res = hpo.hyperband(lambda i, r: r * i / 100, lambda n: [next(it) for _ in range(n)], 4, 2, 1)
+    assert [x["best"] for x in res["brackets"]] == [3, 6, 9] and [x["best_score"] for x in res["brackets"]] == approx([0.12, 0.24, 0.36])
+    assert res["best"] == 9 and res["bracket"] == 0 and res["rounds"] == 28
+    assert [x["rounds"] for x in res["brackets"]] == [8, 8, 12]
+    for x in res["brackets"]:                                                          # each bracket ran its plan
+        assert [len(g["ids"]) for g in x["rungs"]] == x["n"] and [g["r"] for g in x["rungs"]] == x["r"]
+
+
+def test_hpo_chance_kept():
+    c = hpo.chance_kept(3, 1, 2)                                                       # hand-derived: one kept of three, twice
+    assert c["p"] == approx(1 / 3) and c["expected"] == approx(2 / 3) and c["pmf"] == approx([4 / 9, 4 / 9, 1 / 9])
+    c = hpo.chance_kept(27, 9, 16)                                                     # the notebook's cut: 9 of 27, 16 replicates
+    assert c["expected"] == approx(16 / 3) and c["pmf"][0] == approx((2 / 3) ** 16) and c["pmf"].sum() == approx(1.0)
+    assert (np.arange(17) * c["pmf"]).sum() == approx(16 / 3)                          # the mean of the law is reps · p
+    rng = np.random.default_rng(0)                                                     # a random cut, simulated
+    hits = (rng.random((20000, 16)) < 9 / 27).sum(1)
+    assert (hits >= 8).mean() == approx(c["pmf"][8:].sum(), abs=0.01)
+    assert hpo.chance_kept(4, 4, 3)["pmf"] == approx([0, 0, 0, 1])                     # keeping everything keeps it every time
+    with pytest.raises(ValueError):
+        hpo.chance_kept(3, 4, 2)

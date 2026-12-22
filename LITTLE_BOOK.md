@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 128 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 129 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1337,6 +1337,16 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Not yet stabilised. From P the best value is {V0:.3f}: {len(TR)} routes tie,\neach {len(TR[0]) - 1} moves, 1 threat square, through Role 1 (R1)*
 
 <sub>P5 · decide · `21_reinforcement_learning/02_tabular/01_mdps_dynamic_programming.ipynb`</sub>
+
+## 26 — AutoML & NAS
+
+### Hyperparameter Optimisation — Grid, Random, Bayesian & Hyperband
+
+The model here predicts readmission by adding up many small decision trees — flowcharts of yes-or-no questions about the admission — one per *round*, each correcting the ones before it. Before it learns anything, someone must set its dials: how big a correction each tree makes (the *learning rate*), how many end branches a tree may have (*leaves*), how many admissions each end branch must hold (*leaf size*), how strongly large corrections are held back (*L2*), and how many rounds to run. These dials are the *hyperparameters*; one choice of all five is a *setting*. Searching for a good setting is like finding a dose on a ward: try one, watch, try another. A *grid* tries a fixed ladder of values on every dial. *Random search* draws each try at random, so the same number of tries covers more different values of each dial. A *Bayesian* search (here TPE and GP-EI, two ways of doing it) keeps a running guess, built from every result so far, of how well each untried setting would score, and tries next the one expected to improve most on the best yet. *Successive halving* starts many settings on short trials, keeps the best third, and lets only those run longer; *Hyperband* holds several such contests, from many short trials to a few full ones, and keeps the best finisher. Each try is scored on *validation admissions* — patients kept out of training — by the *AUC*: the chance that a patient who was readmitted is ranked above one who was not, where a coin toss scores one half and a perfect ranking scores one. The search keeps whichever try scored best on those same patients, and, like the highest of several blood-pressure readings, that best score tends to flatter it; the honest score comes from patients the search never saw.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `26_automl/01_hpo/01_hyperparameter_optimisation_grid_random_bayesian_hyperband.ipynb`</sub>
 
 ## 27 — Explainability
 

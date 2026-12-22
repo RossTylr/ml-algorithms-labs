@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 131 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 132 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1230,6 +1230,16 @@ To score a map, take new patients it never saw (*held-out* patients), read its h
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `11_density_estimation/02_parametric_flows/01_gmm_as_density_normalising_flows.ipynb`</sub>
+
+## 12 — Topic Modelling & Text
+
+### Topic Models — LSA, LDA & NMF
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Median coherence peaked at k = {KM[*
+
+<sub>P1 · predict · `12_text_topics/01_topic_models/01_topic_models_lsa_lda_nmf.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

@@ -9590,3 +9590,82 @@ def test_flows_flow_fit():
     assert fw.flow_logpdf(f2, X2).mean() - fw.flow_logpdf(fw.flow_init(X2, 4, 16), X2).mean() > 1
     g = fw.flow_fit(X2, 2, hidden=4, max_iter=2000, X_val=X2[:100] + [0, 3], patience=100)
     assert g["n_iter"] < 2000 and g["n_iter"] - g["best_iter"] >= 100                     # patience stops the run
+
+
+# ── topics: LDA by collapsed Gibbs, fold-in, NPMI coherence, topic matching (12.01.01) ──────────────────────────────
+from shared.methods import topics as tp  # noqa: E402
+
+
+def test_topics_gibbs_conditional():
+    p = tp.gibbs_conditional([2, 0], [3, 1], [5, 4], 0.5, 0.1, 4)
+    assert p == approx([1.435185 / 1.560185, 0.125 / 1.560185], abs=1e-6) and p == approx([0.919881, 0.080119], abs=1e-6)
+    assert tp.gibbs_conditional([0, 0], [0, 0], [0, 0], [3, 1], 1.0, 2) == approx([0.75, 0.25])   # nothing seen: the prior
+
+
+def test_topics_lda_gibbs():
+    m = tp.lda_gibbs([[2, 0], [1, 1]], 1, eta=0.5, n_iter=5, n_avg=5)
+    assert m["topic_word"][0] == approx([0.7, 0.3]) and m["doc_topic"] == approx(np.ones((2, 1)))
+    assert m["loglik"] == approx([math.lgamma(1) - 2 * math.lgamma(0.5) + math.lgamma(3.5) + math.lgamma(1.5) - math.lgamma(5)] * 5)
+    alpha, eta = np.array([1.0, 0.2]), 0.5                         # exact posterior by enumerating all 2³ assignments
+    toks, num, Z = [(0, 0), (1, 0), (1, 1)], np.zeros((2, 2)), 0.0
+    for z in itertools.product(range(2), repeat=3):
+        ndt, nwt = np.zeros((2, 2)), np.zeros((2, 2))
+        for (d, w), t in zip(toks, z):
+            ndt[d, t] += 1
+            nwt[t, w] += 1
+        lp = sum(math.lgamma(ndt[d, t] + alpha[t]) for d in range(2) for t in range(2))
+        lp += sum(math.lgamma(nwt[t, w] + eta) for t in range(2) for w in range(2)) - sum(math.lgamma(nwt[t].sum() + 1) for t in range(2))
+        Z += math.exp(lp)
+        num += math.exp(lp) * (ndt + alpha) / (ndt.sum(1, keepdims=True) + alpha.sum())
+    assert (num / Z)[1] == approx([0.805921, 0.194079], abs=1e-6)
+    s = tp.lda_gibbs([[1, 0], [1, 1]], 2, alpha=alpha, eta=eta, n_iter=200_000, n_avg=199_000, seed=0)
+    assert s["doc_topic"] == approx(num / Z, abs=0.003)
+    g = np.random.default_rng(30)                                  # two topics on disjoint words are found again
+    C = np.zeros((60, 6), int)
+    C[:30, :3], C[30:, 3:] = g.poisson(3, (30, 3)), g.poisson(3, (30, 3))
+    f = tp.lda_gibbs(C, 2, n_iter=200, seed=1)
+    assert np.sort(f["topic_word"][:, :3].sum(1)) == approx([0, 1], abs=0.02)
+    top = f["doc_topic"].argmax(1)                                  # each half of the notes in its own topic
+    assert len(set(top[:30])) == 1 and len(set(top[30:])) == 1 and top[0] != top[-1]
+    assert f["topic_word"].sum(1) == approx([1, 1]) and f["doc_topic"].sum(1) == approx(np.ones(60))
+    assert np.array_equal(f["z"], tp.lda_gibbs(C, 2, n_iter=200, seed=1)["z"])                       # the seed fixes the run
+    with pytest.raises(ValueError):
+        tp.lda_gibbs([[1, -1]], 2)
+
+
+def test_topics_lda_transform():
+    phi = [[1, 0], [0, 1]]
+    th = tp.lda_transform([[3, 0], [1, 1], [0, 0]], phi, alpha=0.5)
+    assert th[0] == approx([0.875, 0.125]) and th[2] == approx([0.5, 0.5]) and th.sum(1) == approx(np.ones(3))
+    assert th[1] == approx([0.5, 0.5])
+    assert tp.lda_transform([[2, 5]], [[0.3, 0.7]]) == approx(np.ones((1, 1)))                         # k = 1: all in the one topic
+    phi2 = np.array([[0.9, 0.1], [0.2, 0.8]])                      # one word: the exact posterior mean, by hand
+    p = 0.5 * phi2[:, 0] / (0.5 * phi2[:, 0]).sum()
+    assert tp.lda_transform([[1, 0]], phi2, alpha=0.5, n_iter=40_000, burn=0)[0] == approx((p + 0.5) / 2, abs=0.005)
+    with pytest.raises(ValueError):
+        tp.lda_transform([[1, 0, 0]], phi)
+
+
+def test_topics_npmi_coherence():
+    a, b, c, d, e = [1, 1, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1], [1, 0, 1, 0], [1, 1, 1, 1]
+    B = np.array([a, b, c, d, e, e]).T                             # notes × words
+    assert tp.npmi_coherence(B, [[0, 1], [0, 2], [0, 3]]) == approx([1, -1, 0])
+    assert tp.npmi_coherence(B, [[0, 1, 2]]) == approx([-1 / 3])
+    assert tp.npmi_coherence(B, [[0, 4], [4, 5]]) == approx([0, 0])       # a word in every note: exactly 0; two: set to 0
+    assert tp.npmi_coherence(2 * B, [[0, 1, 2]]) == approx([-1 / 3])       # counts or presence alike
+    g = np.random.default_rng(31)
+    X = (g.random((400, 3)) < [0.3, 0.6, 0.5]).astype(int)
+    p, pij = X.mean(0), (X[:, 0] * X[:, 1]).mean()
+    assert tp.npmi_coherence(X, [[0, 1]])[0] == approx(math.log(pij / (p[0] * p[1])) / -math.log(pij))
+
+
+def test_topics_match_topics():
+    match, cos = tp.match_topics([[1, 0, 0], [0, 1, 0]], [[0, 2, 0], [1, 0, 1]])
+    assert match.tolist() == [1, 0] and cos == approx([1 / math.sqrt(2), 1])
+    g = np.random.default_rng(32)
+    A = g.random((5, 9))
+    perm = g.permutation(5)
+    match, cos = tp.match_topics(A, 3 * A[perm])                    # a relabelled, rescaled copy is paired back exactly
+    assert (perm[match] == np.arange(5)).all() and cos == approx(np.ones(5))
+    with pytest.raises(ValueError):
+        tp.match_topics(A, A[:2])

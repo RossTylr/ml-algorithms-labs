@@ -2,6 +2,97 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 12.01.01
+
+BUILT — 2 reviewer findings standing (F1 and F2, both 🔬, from round 2) and two open questions, attempt 2.
+
+**What the notebook does.** It fits three topic models (LSA, NMF, and LDA by collapsed Gibbs sampling) to the `notes` generator's synthetic triage notes. It asks two questions:
+- Do a note's topics predict its urgency and complaint on unseen notes as well as its words do?
+- Do the most coherent topics predict best?
+
+The set-up:
+- Five draws of 5,000 training notes, each scored on 5,000 held-out notes, with k from 2 to 20 topics.
+- The yardsticks are one logistic regression on every word, and the generator's own chance of urgent.
+- The three experiments were pre-registered in their heading cells, each with the result that would count against the method.
+
+**For Ross: the setting.**
+- The notebook's own assumptions are labelled ASSUMED but are not in `datasets/ASSUMPTIONS.md`:
+  - the k range and the sample sizes;
+  - the best of 3 starts for NMF and LDA (5 at k = 6);
+  - α = η = 1/k and 500 sweeps;
+  - coherence over each topic's top 5 words, and the 0.95 recovery bar;
+  - the classifier (L2 logistic regression, C = 1);
+  - the k = 10 refit and the four cut-offs in "Where it breaks".
+- The shared tokeniser keeps letters only, so no age reaches any topic model. "45yo" becomes "yo", which the stop list drops along with "presents" and "with"; 69 words remain, 10.87 per note.
+- My brief was wrong on three points, and the builder followed the code. It counted CountVectorizer's tokens, not the shared tokeniser's. It left "for" off its list of shared words. And it said template topics are perfectly coherent, which did not hold.
+
+**By hand.** LDA with k = 2 on ten notes:
+- One collapsed-Gibbs step re-deals 'throat' in note D with chances 0.4389 and 0.5611, and draws topic 1 (u = 0.0074).
+- NPMI on the ten notes is 1.0000 for 'sore, throat' and 'two, days', 0.2218 for 'throat, runny' and 0.1787 for 'throat, days'.
+- Over the first 5,000 training notes of draw 42, the last two move apart, to 0.6228 and −0.0072, while the two fixed phrases stay at 1.0000. So a pair can score 1 without naming a complaint.
+
+**Results.**
+- **Experiment 1 (topics vs coherence).**
+  - Median coherence peaked at k = 5 (LSA), 7 (NMF) and 8 (LDA).
+  - From k = 8, every method's complaint accuracy was 0.99 or more in every draw. Its urgency AUC was within −0.012 to +0.004 of the classifier given all 69 words.
+  - The result against choosing k by coherence occurred for LSA: k = 20 beat each draw's coherence-chosen k by +0.030 AUC (SE 0.002). For NMF and LDA it occurred in some draws only.
+  - The result against topics as a predictor did not occur. Topics trailed the words in all five draws only at k ≤ 8, and for LDA at k = 20.
+- **Experiment 2 (heatmap, k = 6).**
+  - At least one topic went to a duration or closing phrase in every draw for LSA, and with each draw's best-fitting start in every draw for NMF and four of five for LDA. So the result against reading six topics as six complaints occurred.
+  - The other starts disagreed: 10 of 20 other NMF starts and 8 of 20 other LDA starts had no template-led topic.
+- **Experiment 3 (coherence vs complaint share).**
+  - Over 3,135 topics, Spearman ρ was 0.528–0.722 (LSA), 0.446–0.591 (NMF) and 0.010–0.204 (LDA). The result against coherence did not occur, though LDA's link was weak.
+  - 'On and off for months' scored 0.732, near the top.
+- **Where it breaks (age).**
+  - Refitted with the 77 age tokens as words, urgency AUC moved at most 0.001.
+  - With ages dropped, patients over 70 had a mean chance of urgent of 0.419–0.448, against an observed 0.506–0.526, and AUC within the group 0.002–0.006 below the generator's.
+  - Sensitivity depended on the cut-off (ASSUMED): the methods trailed the generator's by 0.120–0.165 at 0.5 and were within 0.010 at 0.55.
+  - Age tokens beside LDA's topics lifted the over-70 mean to 0.512–0.535, but AUC only by +0.003 (SE 0.001). The generator's age term is worth +0.013 (SE 0.001).
+
+**The two reviews.**
+- **Round 1** found three problems, and all three were addressed:
+  - the clinical cell's age bullet rested on sensitivity at an unnamed 0.5 cut-off, and the gap closed at 0.55;
+  - the 🔬 paragraph derived Gibbs convergence from irreducibility and invariance without aperiodicity, as did `lda_gibbs`'s docstring;
+  - Figure 1 redrew numbers printed just above it, and no conclusion rested on it.
+- **The revision:**
+  - made cell 14 print calibration by age group and by complaint, within-group AUC paired by draw, and a sweep over four cut-offs (ASSUMED), and rested the age bullet on the numbers that need no cut-off;
+  - named all four conditions for convergence, in the explainer and in the docstring;
+  - rebuilt Figure 1 as NPMI against the number of notes counted, with a sentence resting on it.
+- **What was added.**
+  - A new shared module, `shared/methods/topics.py`, with 5 functions; 1046 method tests pass.
+  - The main loop looked at all five figures, and at Figure 1 again after the revision. The revision changed no other figure.
+  - The builder aligned its own quiz.
+  - The battery pause stopped the build once, and it resumed from Experiment 1.
+
+**For Ross: the standing findings.**
+- **F1 (🔬), the clinical cell's "What a clinician would do differently".**
+  - It offers "give it age directly" as the fix for the over-70 shortfall. The only model the notebook gave age to is LDA's topics plus the 77 age tokens, and its outputs do not back the fix without a condition.
+  - Within each age group it ranked patients worse than LDA without age: −0.006 (over 70) and −0.009 (70 or under) below the generator's, against −0.002 and −0.005.
+  - Its gain turns on the cut-off, as the shortfall does. Over 70, at 0.55 and 0.6, its sensitivity was +0.149 and +0.076 above the generator's and its specificity −0.146 and −0.071 below. It came closer than LDA without age only at 0.45 and 0.5.
+  - By complaint it ran high for respiratory, abdominal and minor (0.571, 0.503 and 0.108, against 0.520, 0.455 and 0.065) and low for cardiac and neuro (0.833 and 0.873, against 0.910 and 0.975).
+  - So the clinical cell holds the cost of leaving age out to the cut-off, but not the fix.
+- **F2 (🔬), the explainer's NMF paragraph.**
+  - "The factorisation is not unique (HW = (HD)(D⁻¹W) for any positive diagonal D), so the topics depend on the start" gives a reason that cannot produce the result.
+  - Rescaling by D leaves the loss and each topic's direction, top words, cosine and η² unchanged. Only the non-convexity the same sentence names, with its different local optima, can move them.
+  - That is what Experiment 2 shows: NMF starts differed in training loss by 27.3–53.9, matched topics fell to cosine 0.035, and 10 of 20 other starts had no template-led topic.
+- **Open question (U1, DOMINGOS), raised in both rounds.** Cell 10 reads a pattern seen in the best starts only, cardiac and respiratory sharing a topic beside a template-led topic, as "this frees a topic". The reverse reading fits the same rows. Deciding needs the merge recorded for the other 40 NMF and LDA starts.
+- **Open question (U2, RASHOMON).** The clinical Results bullet for Experiment 2, "in every draw for LSA and NMF", holds for each draw's best-fitting start only. Whether the other starts fit about as well needs each start's total training loss printed beside the best-minus-worst gaps.
+
+Lesson: a fix the clinical cell recommends is a claim, held to the same evidence as the failure it fixes. Here the revision's own new outputs (the age-token model's within-group AUC and its cut-off sweep) qualified the fix, and the recommendation stood unchanged. A symmetry offered as the reason results depend on the start must be one that changes what is compared. Round 2 flagged nothing the revision wrote: both findings sat in sentences round 1 had passed, in cells round 1 named, which the revision was asked to re-audit sentence by sentence.
+
+Round 2:
+F1: 🔬 — cell 16 (What a clinician would do differently), resting on cells 14–15 — "give it age directly" is offered as the fix for the over-70 failure, but the only model the notebook gave age to (77 age tokens beside LDA's topics) does not support that unconditionally. Like the shortfall without age, the benefit turns on the cut-off, and the model ranked patients worse within each age group. The clinical cell says only that the cost of leaving age out "turns on the cut-off"; cell 15 reports only the fix's mean lift (0.512–0.535) and AUC +0.003 (SE 0.001) — cell 14 output, over 70, paired by draw against the generator's: at cut-offs 0.55 and 0.6 the model with age had sensitivity +0.149 (SE 0.013) and +0.076 (SE 0.010) and specificity −0.146 (SE 0.015) and −0.071 (SE 0.011); LDA without age had +0.000/+0.000 and −0.004/+0.002. The model with age was closer only at 0.45 and 0.5. Within-group AUC minus the generator's was −0.006 (over 70) and −0.009 (70 or under), against −0.002 and −0.005 without age. Over-70 mean chance of urgent: respiratory 0.571, abdominal 0.503, minor 0.108 against the generator's 0.520, 0.455, 0.065; cardiac 0.833 and neuro 0.873 against 0.910 and 0.975.
+F2: 🔬 — cell 2 (🔬 NMF) — "the factorisation is not unique (HW = (HD)(D⁻¹W) for any positive diagonal D), so the topics depend on the start (Experiment 2)" gives a reason that cannot produce what Experiment 2 shows. A positive diagonal rescaling leaves HW, and so the loss, unchanged. It also leaves each topic's direction, top words, cosine and η² unchanged. Only the non-convexity the sentence also names (different local optima) can make topics depend on the start — cell 9 output: NMF starts differ in training loss by 27.3–53.9 (squared error), matched topics fall to cosine 0.035, and 10 of 20 other starts have no template-led topic. The cell 2 Scores paragraph pairs topics by cosine, which ignores scale, so no rescaling could produce any of these.
+U1: DOMINGOS — Unknown — cell 10's "one reading is that this frees a topic" reads a pattern seen together in the best starts only (cardiac and respiratory sharing a topic, plus a template-led topic) as a cause. The reverse fits the same rows equally well: the always-together words of 'on and off for months' take a topic, which forces together the two complaints that share 'shortness of breath'. Deciding it needs the merge recorded for the 40 other NMF and LDA starts against their template-led counts; cell 9 records it for the best start only.
+U2: RASHOMON — Unknown — the clinical Results bullet for Experiment 2 ("in every draw for LSA and NMF") holds for the best-fitting start only. 10 of 20 other NMF starts and 8 of 20 other LDA starts had no template-led topic. Whether those starts fit about as well needs the total training loss printed beside the best-minus-worst gaps (27.3–53.9 squared error; 1,787.2–19,578.3 nats).
+
+Round 1:
+F1: 🔬 — cell 16 (What they must not conclude, second bullet), drawing on cells 14–15 — The bullet's only evidence is "sensitivity over 70 was 0.588–0.676 without it (the generator's own chance: 0.745–0.792)". That gap exists only because of the assumed 0.5 cut-off, and it is gone at 0.55. The clinical cell never names the cut-off, and the "(ASSUMED)" that cell 15 attached is dropped, so a threshold effect reads as the size of the topics' age failure. — Cell 1 prints respiratory's chance as 0.4, × 1.3 above age 70, which is 0.52, just over 0.5. A model that cannot see age gives these patients the age-averaged chance (0.452 for LSA, draw 42, re-run). So at 0.5 the generator flags them and the topic models do not. Cell 14 prints the over-70 within-group AUC as 0.850–0.889 (LSA), 0.854–0.890 (NMF) and 0.853–0.888 (LDA), against the generator's 0.856–0.888, so ranking within the group is unharmed. I re-ran cell 14's k = 10 fits with the same seeds; they reproduce the 0.5 sensitivities to the digit. Over-70 sensitivity minus the generator's at other cut-offs: at 0.55, −0.003 to +0.031 (LSA), −0.014 to +0.004 (NMF), +0.000 (LDA); at 0.6, −0.033 to −0.003; at 0.45, −0.293 to −0.158. The evidence that does not depend on a cut-off is printed in cell 14 but not cited in the bullet: mean chance over 70 of 0.419–0.448 against an observed 0.506–0.526, and the generator's age term of +0.013 AUC. Scripts: /private/tmp/claude-501/s/511187165038/scratchpad/chk1201/cutoff_all.py, /private/tmp/claude-501/s/511187165038/scratchpad/chk1201/lsa_check.py
+F2: 🔬 — cell 2 (🔬 Technical, LDA) — "The chain is irreducible for α, η > 0 and leaves p(z | w) invariant, so its draws converge in distribution to p(z | w)" draws a convergence guarantee from two conditions that do not give it. Convergence in distribution also needs aperiodicity. A chain that always swaps two states is irreducible, leaves the uniform law invariant, and never converges. — The missing condition does hold here: every full conditional (n_dt + α)(n_tw + η)/(n_t + Vη) is positive, so a sweep can leave every label where it is. But the paragraph never says so, and presents the result as following from the two conditions it names. The lda_gibbs docstring in /Users/rosstaylor/Code/ml-algorithms-labs/Repo/ml-algorithms-labs/shared/methods/topics.py, which the notebook calls, makes the same two-condition argument.
+F3: FIGURES — cell 4 (by-hand, Figure 1) — Both panels redraw numbers the same cell prints directly above them, and no conclusion rests on the figure. — The left panel draws the printed chances 0.4389 and 0.5611 as 0.44 and 0.56, annotated with the same arithmetic. The right panel draws the printed NPMI values 1.0000, 1.0000, 0.2218 and 0.1787 as four bars. Cell 3 cites "(Figure 1)" only after quoting those four values, and no later cell refers to it, so removing it changes no conclusion. The notebook has exactly the five figures G5 counts (5/5), so this figure fills the count. Its legend also puts the duration phrase 'two, days' and the complaint phrase 'sore, throat' in one class ("two words of one fixed phrase"). So it does not carry the template-versus-complaint point that Experiment 3 turns on.
+U1: 🗣️ — Unknown — The Plain paragraph is the deferred teachback, and no cell writes out LSA, NMF or LDA in full. Cell 16 has its own glossary but uses those three names, 'draws' and 'classifier' without defining them. Deciding this check needs the Plain paragraph, which is not yet written.
+U2: DOMINGOS — Unknown — Cell 10's "one reading is that this frees a topic" ties cardiac and respiratory sharing a topic to one topic going to 'on and off for months'. In LSA draw 44 the printed tables show no shared topic, yet two topics were template-led. For NMF and LDA it would need the shared-topic table for the 18 other starts that had no template-led topic, and no cell prints it.
+
 ## 11.02.01
 
 BUILT — 2 reviewer findings standing (F1 and F2, both 🔬, from round 2) and one open question, attempt 2.

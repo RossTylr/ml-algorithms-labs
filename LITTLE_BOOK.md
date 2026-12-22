@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 129 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 130 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1200,6 +1200,22 @@ Four tools, one chart of hourly heart rates.
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `22_time_series/05_analysis/01_dtw_matrix_profile_changepoints.ipynb`</sub>
+
+## 11 — Density Estimation
+
+### Kernel Density Estimation — Bandwidth, Kernels & Multivariate
+
+A **reference range** is the span of readings that holds the middle 95% of healthy people; a reading outside it is unusual for a healthy person, a reason to look again rather than a diagnosis. To draw one, picture each healthy patient's bm_02 reading as a spadeful of sand tipped onto a ruler. Where readings crowd, the sand piles high; where they are few, it lies thin. The outline of the pile is a **kernel density estimate** (KDE): *density* because its height shows how crowded the readings are at each value, *kernel* for the shape of one spadeful (a bell, a dome that stops dead, or a flat brick). The width of each spadeful is the **bandwidth**. Too narrow, and the pile is a row of spikes that copies these patients' quirks; too wide, and it is a low mound that blurs real shape and, by spreading sand past the outermost readings, tends to push the range outwards. The range is read off the pile: walk along the ruler until 2.5% of the sand lies behind you, then on until 97.5% does.
+
+Two ways to choose the width. **Silverman's rule** is a formula: from how spread out the readings are and how many there are, it gives a width a little narrower than the one that comes closest, on average, to a bell-shaped true curve. **Cross-validation** works by trial: hide one patient, build the pile from everyone else and see how high it stands at the hidden reading; do this for every patient and keep the width under which the hidden readings stand highest overall, where one reading left with almost no sand counts heavily against a width.
+
+These patients are simulated, so the true curve is known. The **integrated squared error** (ISE) adds up the squared gaps between the estimated curve and the true one along the ruler. A clinic cannot know that; it can count how many new healthy patients fall outside the range, which should be one in twenty.
+
+To let the range move with age, tip the sand onto a map instead, age across and reading up. The pile becomes a ridge, and its **contours** (lines of equal height, as on a walker's map) ring the crowded middle. A contour is not a range for an age; for that, slice the ridge at one age and walk along the slice to its 2.5% and 97.5% points. Where few patients of that age were seen, the slice rests on little sand and its range is less sure.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `11_density_estimation/01_kde/01_kernel_density_estimation_bandwidth_kernels_multivariate.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

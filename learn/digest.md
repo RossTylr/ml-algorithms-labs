@@ -2,6 +2,55 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 11.01.01
+
+BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision.
+
+**What the notebook does.** It draws a reference range for `bm_02`, a simulated test value that rises with age in healthy people, from kernel density estimates on the `screening` generator's healthy patients. Each range is scored two ways:
+- against the true curve (ISE), which only a simulation can compute;
+- by the share of new healthy patients outside it, which a clinic can count.
+
+The three experiments:
+- **Experiment 1:** bandwidth and kernel.
+- **Experiment 2:** Silverman's rule against leave-one-out cross-validation over 50 draws, on `bm_02` and on two lopsided markers made from it.
+- **Experiment 3:** a 2D KDE of age and `bm_02`, read as contours and as slices by age.
+
+**For Ross: the setting.**
+- The widths, kernels, draws, cross-validation grid, lopsided markers, Scott's rule and age bands are the notebook's own assumptions. They are labelled ASSUMED but are not in `datasets/ASSUMPTIONS.md`.
+- `load_screening(return_truth=True)` returns only the strong, weak and collinear markers and the prevalence, not the generating terms its docstring promises. The answer key was rebuilt from the formula.
+
+**By hand.** Six healthy patients, with Gaussian bumps of width 0.5:
+- the curve's height is 0.5401 at 0 and 0.0033 at +2;
+- Silverman's rule gives h = 0.238, and leave-one-out cross-validation picks 0.774.
+
+**Results.**
+- **Experiment 1 (bandwidth).**
+  - The width moved the ISE 19.3-fold; the kernel moved it at most 1.22-fold.
+  - At Silverman's width the range left 0.0471 of new healthy patients outside; at 4 times that width it left 0.0114. The true range left 0.0498.
+- **Experiment 2 (Silverman vs cross-validation).**
+  - On `bm_02` the ISE difference, Silverman minus cross-validation, was +0.00001 (SE 0.00002), with Silverman lower in 20 of 50 draws.
+  - On the two lopsided markers it was −0.00187 (SE 0.00065) and −0.01034 (SE 0.00255), with Silverman lower in 35 and 37 of 50.
+  - On `bm_02` the sample centiles left 0.0511 of new healthy patients outside, Silverman's curve 0.0459 and cross-validation's 0.0438.
+- **Experiment 3 (2D contours).**
+  - At age 80 the 95% contour held −1.30 to +2.20, the slice −1.52 to +2.51 and the truth −1.424 to +2.496. So a contour is not a range by age.
+  - Ranges by age left 0.0367 to 0.0469 outside in each age band. The single all-ages range left 0.0817 outside at 18–30 and 0.0807 at 80 and over.
+- **Where it breaks.**
+  - Over 50 draws, the upper limit's SD was 0.083 at age 55, 0.320 at 20 and 0.394 at 90.
+  - Fitted to all patients, unwell included, the upper flag caught 0.1222 of new diseased patients instead of 0.2084 (truth 0.2248).
+
+**The review.** Round 1 passed with no findings. The reviewer re-derived the explainer's claims, including the kernel constants, AMISE, the CV–KL identity and the conditioning. It also checked the answer key against `load_screening`.
+
+**What was added.** A new shared module, `shared/methods/kde.py`, with 12 functions; 1029 method tests pass. The main loop looked at all five figures.
+
+**For Ross: my brief had two errors.** The builder caught both, and neither was quoted:
+- the age-rounding shift is up to 0.00107, not "below 0.001";
+- my probe's counts by age included the unwell.
+
+Lesson: scoring each range both against the truth and by a count a clinic could make gave every claim a measured answer. This notebook passed at the first review.
+
+Round 1:
+PASS.
+
 ## 26.01.01
 
 BUILT — 2 reviewer findings standing (F1 LEVEL, F2 ASA from round 2) and two open questions, attempt 2.

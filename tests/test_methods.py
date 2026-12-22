@@ -9301,3 +9301,145 @@ def test_hpo_chance_kept():
     assert hpo.chance_kept(4, 4, 3)["pmf"] == approx([0, 0, 0, 1])                     # keeping everything keeps it every time
     with pytest.raises(ValueError):
         hpo.chance_kept(3, 4, 2)
+
+
+# ── kde (11.01.01) ──────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import kde  # noqa: E402
+
+PHI = [0.3989422804014327, 0.24197072451914337, 0.05399096651318806, 0.0044318484119380075]   # φ(0), φ(1), φ(2), φ(3)
+
+
+def test_kde_kernel_pdf():
+    assert kde.kernel_pdf(0) == approx(0.39894228) and kde.kernel_pdf(1) == approx(0.24197072)
+    assert kde.kernel_pdf(0, "epanechnikov") == approx(0.33541020) and kde.kernel_pdf(0, "box") == approx(0.28867513)
+    assert kde.kernel_pdf(math.sqrt(5), "epanechnikov") == approx(0.0, abs=1e-12) and kde.kernel_pdf(2, "box") == 0.0
+    u = np.linspace(-8, 8, 160001)
+    for k in kde.KERNELS:                                                              # area 1, mean 0, variance 1
+        f = kde.kernel_pdf(u, k)
+        assert np.trapezoid(f, u) == approx(1, abs=1e-4) and np.trapezoid(u * u * f, u) == approx(1, abs=1e-3)
+    with pytest.raises(ValueError):
+        kde.kernel_pdf(0, "triangle")
+
+
+def test_kde_kernel_cdf():
+    u = np.linspace(-4, 4, 4001)
+    for k in kde.KERNELS:
+        assert kde.kernel_cdf(0, k) == approx(0.5)
+        keep = np.abs(np.abs(u) - math.sqrt(3)) > 0.01                                  # away from the box's jumps
+        assert np.allclose(np.gradient(kde.kernel_cdf(u, k), u)[keep], kde.kernel_pdf(u, k)[keep], atol=2e-3)   # the cdf integrates the pdf
+    assert kde.kernel_cdf(math.sqrt(5) / 2, "epanechnikov") == approx(0.84375)
+    assert kde.kernel_cdf(math.sqrt(3) / 2, "box") == approx(0.75) and kde.kernel_cdf(1.959964) == approx(0.975, abs=1e-6)
+    assert kde.kernel_cdf(10, "box") == 1.0 and kde.kernel_cdf(-10, "epanechnikov") == 0.0
+
+
+def test_kde_kde_pdf():
+    assert kde.kde_pdf(1, [0, 1, 3], 1) == approx((PHI[1] + PHI[0] + PHI[2]) / 3) == approx(0.23163466)
+    assert kde.kde_pdf(0, [0], 2) == approx(0.19947114)
+    assert kde.kde_pdf([1, 1], [0, 1, 3], 1, weights=[2, 2, 2]) == approx([0.23163466] * 2)   # weights rescale to 1
+    assert kde.kde_pdf(1, [0, 3], 1, weights=[1, 0]) == approx(PHI[1])
+    x = np.linspace(-10, 14, 24001)
+    for k in kde.KERNELS:                                                              # every estimate has area 1
+        assert np.trapezoid(kde.kde_pdf(x, [0, 1, 3, 3.5], 0.7, k), x) == approx(1, abs=1e-4)
+    big = kde.kde_pdf(np.linspace(-3, 3, 3000), np.linspace(-1, 1, 2000), 0.3)        # chunked path = one pass
+    assert big[1500] == approx(float(np.mean(kde.kernel_pdf((np.linspace(-3, 3, 3000)[1500] - np.linspace(-1, 1, 2000)) / 0.3) / 0.3)))
+    with pytest.raises(ValueError):
+        kde.kde_pdf(0, [0, 1], 0)
+
+
+def test_kde_kde_cdf():
+    assert kde.kde_cdf(1, [0, 1, 3], 1) == approx(0.45469829)
+    x = np.linspace(-6, 9, 3001)
+    for k in ("gaussian", "epanechnikov"):                                             # its slope is kde_pdf
+        F, f = kde.kde_cdf(x, [0, 1, 3], 0.8, k), kde.kde_pdf(x, [0, 1, 3], 0.8, k)
+        assert np.allclose(np.gradient(F, x)[5:-5], f[5:-5], atol=5e-3) and F[0] == approx(0, abs=1e-6) and F[-1] == approx(1)
+    assert kde.kde_cdf([0, 1.5], [0, 3], 1, "box") == approx([0.25, 0.5])              # half of the first brick; all of it
+
+
+def test_kde_kde_quantile():
+    assert kde.kde_quantile([0], 0.975, 2) == approx(3.91992797, abs=1e-8)
+    assert kde.kde_quantile([0], 0.75, 1, "box") == approx(0.86602540, abs=1e-8)
+    assert kde.kde_quantile([0, 10], 0.25, 1, "box") == approx(0.0, abs=1e-8)
+    assert kde.kde_quantile([0, 10], 0.5, 1, "box") == approx(math.sqrt(3), abs=1e-8)   # flat stretch: the left end
+    d = [-1.2, 0.3, 0.4, 2.5]
+    for k in kde.KERNELS:                                                              # quantile inverts the cdf
+        Q = kde.kde_quantile(d, [0.025, 0.5, 0.975], 0.6, k)
+        assert kde.kde_cdf(Q, d, 0.6, k) == approx([0.025, 0.5, 0.975], abs=1e-8)
+    assert kde.kde_quantile([1, 2], 0.5, 1, weights=[3, 0]) == approx(1.0, abs=1e-8)
+
+
+def test_kde_silverman_bandwidth():
+    assert kde.silverman_bandwidth([1, 2, 3, 4, 5]) == approx(0.97358462)
+    assert kde.silverman_bandwidth([0, 0, 0, 0, 1, 2]) == approx(0.9 * (0.75 / 1.34) * 6 ** -0.2)   # IQR 0.75: IQR/1.34 < s = √0.7
+    assert kde.silverman_bandwidth([0, 0, 0, 0, 0, 9]) == approx(0.9 * np.std([0, 0, 0, 0, 0, 9], ddof=1) * 6 ** -0.2)   # IQR 0: falls back to s
+    z = np.random.default_rng(0).normal(size=200_000)                                 # Normal data: 0.9 σ n^(−1/5)
+    assert kde.silverman_bandwidth(z) == approx(0.9 * 200_000 ** -0.2, rel=0.01)
+    with pytest.raises(ValueError):
+        kde.silverman_bandwidth([3, 3, 3])
+
+
+def test_kde_scott_bandwidth():
+    assert kde.scott_bandwidth([[0, 0], [2, 0], [0, 2], [2, 2]]) == approx(0.83994737 * np.eye(2))
+    assert kde.scott_bandwidth([1, 2, 3, 4, 5]) == approx(np.array([[1.31326390]])) and math.sqrt(kde.scott_bandwidth([1, 2, 3, 4, 5])[0, 0]) == approx(1.14597727)
+    X = np.random.default_rng(1).multivariate_normal([0, 0], [[2, 1], [1, 3]], 500)
+    from scipy.stats import gaussian_kde
+    assert kde.scott_bandwidth(X) == approx(gaussian_kde(X.T).covariance)              # scipy's 'scott' covariance
+    D = kde.scott_bandwidth(X, diagonal=True)
+    assert D[0, 1] == 0 and D[1, 0] == 0 and np.diag(D) == approx(np.diag(kde.scott_bandwidth(X)))
+
+
+def test_kde_likelihood_cv():
+    r = kde.likelihood_cv([0, 1, 3], [1, 2])
+    assert r["score"] == approx([-2.51260140, -2.13353768]) and r["h"] == 2 and r["index"] == 1
+    f = [(PHI[1] + PHI[3]) / 2, (PHI[1] + PHI[2]) / 2, (PHI[3] + PHI[2]) / 2]
+    assert r["score"][0] == approx(np.mean(np.log(f)))
+    assert kde.likelihood_cv([0, 1, 3], [1, 1])["index"] == 0                          # a tie keeps the first
+    assert kde.likelihood_cv([0, 1, 3], [0.5], "box")["score"][0] == -np.inf          # no neighbour within √3·0.5
+    assert kde.likelihood_cv([0, 0, 1, 1], [0.01, 0.1, 1])["h"] == 0.01                 # every reading tied: smallest h wins
+    assert kde.likelihood_cv([0, 0, 1], [0.01, 0.1, 1])["score"][0] == -np.inf          # one untied reading scores log 0
+    z = np.random.default_rng(2).normal(size=400)                                     # Normal data: CV near the AMISE optimum
+    best = kde.likelihood_cv(z, np.linspace(0.1, 1.0, 46))["h"]
+    assert 0.2 < best < 0.65
+
+
+def test_kde_ise():
+    assert kde.ise([0, 1, 2], [0, 1, 0], [0, 0, 0]) == approx(1.0)
+    x = np.linspace(-8, 8, 4001)
+    phi = np.exp(-x * x / 2) / math.sqrt(2 * math.pi)                                  # ∫ φ² = 1/(2√π)
+    assert kde.ise(x, phi, 0 * x) == approx(1 / (2 * math.sqrt(math.pi)), abs=1e-6) and kde.ise(x, phi, phi) == 0
+
+
+def test_kde_kde_nd_pdf():
+    assert kde.kde_nd_pdf([[0, 0], [1, 0]], [[0, 0]], np.eye(2)) == approx([0.15915494, 0.09653235])
+    assert kde.kde_nd_pdf([[1, 0]], [[0, 0], [2, 0]], np.eye(2)) == approx([0.09653235])
+    X = np.random.default_rng(3).multivariate_normal([0, 0], [[2, 1], [1, 3]], 300)
+    from scipy.stats import gaussian_kde
+    P = np.random.default_rng(4).normal(size=(50, 2))
+    assert kde.kde_nd_pdf(P, X, kde.scott_bandwidth(X)) == approx(gaussian_kde(X.T)(P.T))   # scipy agrees
+    assert kde.kde_nd_pdf([[0.3]], [[0.0], [1.0]], [[0.49]]) == approx([kde.kde_pdf(0.3, [0, 1], 0.7)])   # d = 1 is kde_pdf
+
+
+def test_kde_conditional_mixture():
+    m = kde.conditional_mixture([[0, 0], [2, 2]], 1, [[1, 0.5], [0.5, 1]])
+    assert m["weights"][0] == approx([0.5, 0.5]) and m["means"][0] == approx([0.5, 1.5])
+    assert m["sd"] == approx(0.86602540) and m["n_eff"] == approx([2.0])
+    X = np.random.default_rng(5).multivariate_normal([0, 0], [[2, 1], [1, 3]], 200)
+    H = kde.scott_bandwidth(X)
+    a, y = 0.7, np.linspace(-9, 9, 1801)                                               # the slice is the joint, rescaled
+    joint = kde.kde_nd_pdf(np.c_[np.full_like(y, a), y], X, H)
+    mm = kde.conditional_mixture(X, a, H)
+    cond = (mm["weights"][0] * np.exp(-0.5 * ((y[:, None] - mm["means"][0]) / mm["sd"]) ** 2)).sum(1) / (mm["sd"] * math.sqrt(2 * math.pi))
+    assert cond == approx(joint / np.trapezoid(joint, y), rel=1e-6, abs=1e-12)
+    assert mm["means"][0] == approx(X[:, 1] + H[0, 1] / H[0, 0] * (a - X[:, 0]))
+
+
+def test_kde_conditional_quantile():
+    assert kde.conditional_quantile([[0, 0]], 2, 0.975, [[1, 0.5], [0.5, 1]]) == approx(np.array([[2.69737860]]), abs=1e-8)
+    assert kde.conditional_quantile([[0, 0], [2, 2]], 1, [0.5], [[1, 0.5], [0.5, 1]]) == approx(np.array([[1.0]]), abs=1e-8)
+    X = np.random.default_rng(6).multivariate_normal([0, 0], [[2, 1], [1, 3]], 150)
+    H, a = kde.scott_bandwidth(X), [-1.0, 0.5]
+    Q = kde.conditional_quantile(X, a, [0.025, 0.975], H)
+    y = np.linspace(-15, 15, 30001)                                                    # check against the joint, integrated
+    for k, ak in enumerate(a):
+        j = kde.kde_nd_pdf(np.c_[np.full_like(y, ak), y], X, H)
+        F = np.cumsum(j) / j.sum()
+        assert np.interp([0.025, 0.975], F, y) == approx(Q[k], abs=2e-3)

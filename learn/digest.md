@@ -2,6 +2,25 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 12.02.01
+
+BUILT; 0 standing (round 2 PASS; round 1's four findings, F1 LEVEL, F2 DOMINGOS, F3 🔬 and F4 FIGURES, were fixed by the revision); it trains Word2Vec, GloVe and FastText on synthetic triage notes and tests whether their vectors name an unseen patient's complaint better than word counts, with few labels and with misspelt symptoms.
+
+Lesson: Round 1's chief mistake, fixed: GloVe's fall with window size was read as a window effect, but it appeared only under the over-training the notebook itself diagnosed, so a setting the notebook flags as harmful must be varied too before an effect is credited to the factor the experiment varied.
+
+Round 2:
+VERDICT: PASS
+Checks run (round 2; round-1 F1 LEVEL, F2 DOMINGOS, F3 Technical register, F4 FIGURES each fixed; changed cells 2, 9, 10, 15, 16 attacked): G-gate, GOAL, LEVEL, FORMULA, TRUTH (load_notes offers no return_truth; scored against _SYMPTOMS), PREREG, ABSTAIN, Technical register, Plain register, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, SHCHUR, ZENG, LOTTERY, LLM, PROSPECTIVE, JAGGED
+ATTEMPTS: 1 (no ledger row for 12.02.01 yet)
+
+Round 1:
+VERDICT: REVISE
+F1: LEVEL — cell 16 (Clinical Reading, What a clinician would do differently) — gives clinicians unscoped rules for practice from a synthetic generator, and contradicts the same cell's scope line — "Use word counts when spelling is clean and labelled notes are few (Experiment 2), and FastText where symptoms are misspelt (Experiment 3)" against "no claim about real triage notes, their misspellings or synonyms"; both results belong to this generator: word counts reach 0.982 with 5 labels per complaint on a 69-word vocabulary whose complaints share six words (cell 1: breath, headache, of, pain, shortness, to), and FastText's 0.9966 at q = 1 rests on the ASSUMED one-edit typo (cell 12) in a vocabulary where one shared letter piece puts a new word on that piece's single owner at cosine 1.00 ('emesis' → 'this' via 'is>', 'delirium' → 'sputum' via 'um>')
+F2: DOMINGOS — cells 9 (CENTRAL, right-panel title "GloVe 0.960 → 0.868"), 10 and 16 (Results, Experiment 2) — GloVe's fall with window is reported as a window effect, but it appears only with the over-training the notebook itself diagnoses in Where it breaks, and Experiment 2 never varies epochs to separate the two — cell 14: at window 5 GloVe scored 0.963 at 5 epochs and 0.882 at the 50 epochs Experiment 2 used, about the same drop as window 1 to window 5 at 50 epochs (0.960 to 0.882); re-fit check, draws 42 and 43: at 5 epochs GloVe scores 0.964, 0.968, 0.964 at windows 1, 5, 12; at 50 epochs 0.966, 0.901, 0.862
+F3: 🔬 — cell 2 (Technical register, GloVe) and cell 15 (Why) — "Pairs with X_ij = 0 are absent from J, so J does not constrain their inner products" and "nothing in J says how far apart two complaints' words sit" do not hold for a 20-dimensional fit, and the Why rests on them — w_iᵀw̃_j is an entry of WW̃ᵀ, whose rank-20 form over 69 words has 20·(2·69 − 20) = 2,360 free values against the 2,831 non-zero entries J fits (cell 14 output), so absent pairs are set through each word's other pairs; the cell's own reading that cardiac and msk share 'pain' and 'to' is one such route; re-fit check, draw 42, three starts: the never-seen cross-complaint w_iᵀw̃_j averaged +2.5 against +1.8 for seen pairs and correlated 0.51–0.76 between starts (seen pairs 0.97–0.99), so J pulls complaints together and no term pushes them apart; the zeros-set-to-1 refit adds that push and cannot tell this reading from "unconstrained"
+F4: FIGURES — cell 9 (CENTRAL suptitle) and cell 10 — the headline "at window 1 the words before 'pain' sat together across complaints; from window 2 the complaints separated" hangs the window-1 shortfall on three word pairs that cannot account for it and still sit together after the complaints separate — the 38 one-complaint words (cell 1: 5, 5, 8, 5, 7, 8) give 107 same-complaint and 596 different-complaint pairs, so the 3 pain-word pairs can lower the AUC by at most 3/596 = 0.005, against window-1 shortfalls of 0.034 (Word2Vec) and 0.040 (FastText); the figure's middle panel shows them still above other pairs at window 2, where AUC is already 1.000 (0.56 against 0.30), and at window 12 (0.40 against 0.28)
+ATTEMPTS: 1 (no ledger row for 12.02.01 yet)
+
 ## 12.01.01
 
 BUILT — 2 reviewer findings standing (F1 and F2, both 🔬, from round 2) and two open questions, attempt 2.

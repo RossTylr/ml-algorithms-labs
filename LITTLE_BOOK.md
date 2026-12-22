@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 132 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 133 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1240,6 +1240,14 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Median coherence peaked at k = {KM[*
 
 <sub>P1 · predict · `12_text_topics/01_topic_models/01_topic_models_lsa_lda_nmf.ipynb`</sub>
+
+### Word Embeddings — Word2Vec, GloVe & FastText
+
+A new nurse who has never met the word "wheeze" can still guess it belongs with chest complaints: in handovers it keeps turning up beside "cough", "fever" and "sputum". A word embedding makes that guess with numbers. Each word gets a *vector*, a list of numbers (here 20) that works like a grid reference on a map, and training tends to put words that keep the same company near each other. Nearness is measured by *cosine similarity*: picture each word as an arrow from the centre of the map to its grid reference; cosine is 1 when two arrows point the same way and 0 when they are at right angles (unrelated). The *window* sets how far the company stretches: the words up to, say, 5 places either side, within one note. **Word2Vec** learns by a guessing game (for each word, is this neighbour a real one from the note, or a word picked at random?), and every guess nudges the numbers. **GloVe** first counts how often each pair of words shares a window, then sets the numbers so that each pair's two vectors, multiplied entry by entry and added up, plus an allowance for how common each word is, match those counts on a log scale, where each doubling of a count adds the same amount; pairs never seen together have no count to match, so where they end up is left to each word's other pairs. **FastText** plays Word2Vec's game but builds each word's vector from the word itself and its overlapping pieces of 3 to 6 letters, so a misspelling it never saw, such as "coughh", is placed by the pieces it shares with "cough": by its letters, not its meaning. To name a complaint, a note becomes the average of its words' vectors, and a *classifier* (a rule fitted to notes whose complaint is known) reads that average. An *analogy* question, "sore is to throat as runny is to ?", asks whether the step from one word to its partner points the same way across pairs. The map is not unique: training from a different starting point can give different distances that match the notes equally well.
+
+> 📈 *Word2Vec, FastText: {mean(*
+
+<sub>P1 · predict · `12_text_topics/02_embeddings/01_word_embeddings_word2vec_glove_fasttext.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

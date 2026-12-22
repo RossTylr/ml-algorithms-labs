@@ -9669,3 +9669,161 @@ def test_topics_match_topics():
     assert (perm[match] == np.arange(5)).all() and cos == approx(np.ones(5))
     with pytest.raises(ValueError):
         tp.match_topics(A, A[:2])
+
+
+# ── embeddings: Word2Vec (SGNS), FastText, GloVe, neighbours, analogies, note vectors (12.02.01) ──────────────────────
+from shared.methods import embeddings as em  # noqa: E402
+
+
+def test_embeddings_tokenise():
+    assert em.tokenise(["45yo presents with Chest pain, 7/10."], stop=["yo"]) == [["presents", "with", "chest", "pain"]]
+    assert em.tokenise(["", "A-b"]) == [[], ["a", "b"]]
+
+
+def test_embeddings_encode():
+    e = em.encode([["b", "a", "b"], ["c"]])
+    assert e["vocab"] == ["a", "b", "c"] and e["ids"].tolist() == [1, 0, 1, 2]
+    assert e["starts"].tolist() == [0, 3, 4] and e["counts"].tolist() == [1, 2, 1]
+    f = em.encode([["b", "a", "b"], ["c"]], vocab=["b", "c"])
+    assert f["ids"].tolist() == [0, 0, 1] and f["starts"].tolist() == [0, 2, 3]
+
+
+def test_embeddings_context_pairs():
+    assert em.context_pairs(["a", "b", "c"], 1) == [("a", "b", 1), ("b", "a", 1), ("b", "c", 1), ("c", "b", 1)]
+    two = em.context_pairs(["a", "b", "c"], 2)
+    assert ("a", "c", 2) in two and ("c", "a", 2) in two and len(two) == 6
+
+
+def test_embeddings_cooccurrence():
+    enc = {"ids": np.array([0, 1, 2]), "starts": np.array([0, 3]), "vocab": ["a", "b", "c"]}
+    X = em.cooccurrence(enc, 2)
+    assert X.tolist() == [[0, 1, 0.5], [1, 0, 1], [0.5, 1, 0]]
+    assert em.cooccurrence(enc, 2, "uniform")[0, 2] == 1
+    two = {"ids": np.array([0, 1, 2]), "starts": np.array([0, 2, 3]), "vocab": ["a", "b", "c"]}   # no pair across notes
+    assert em.cooccurrence(two, 5)[1, 2] == 0 and em.cooccurrence(two, 5)[0, 1] == 1
+    rep = {"ids": np.array([0, 0]), "starts": np.array([0, 2]), "vocab": ["a"]}
+    assert em.cooccurrence(rep, 1)[0, 0] == 2                     # a word repeated within the window: its own diagonal
+    with pytest.raises(ValueError):
+        em.cooccurrence(enc, 2, "flat")
+
+
+def test_embeddings_sgns_step():
+    w, cp, cn, loss = em.sgns_step([0.5, 0], [1, 0], [[0, 1]], 0.1)
+    assert w == approx([0.537754, -0.05], abs=1e-6) and cp == approx([1.018877, 0], abs=1e-6)
+    assert cn[0] == approx([-0.025, 1]) and loss == approx(1.167224, abs=1e-6)
+    g = np.random.default_rng(40)                                  # the step is −lr × the loss gradient (central differences)
+    w0, c0, N0 = g.normal(size=4), g.normal(size=4), g.normal(size=(3, 4))
+    L = lambda w, c, N: -math.log(1 / (1 + math.exp(-w @ c))) - sum(math.log(1 / (1 + math.exp(n @ w))) for n in N)
+    w1, c1, N1, l0 = em.sgns_step(w0, c0, N0, 1e-3)
+    assert l0 == approx(L(w0, c0, N0))
+    eps, e = 1e-6, np.eye(4)
+    gw = np.array([(L(w0 + eps * e[k], c0, N0) - L(w0 - eps * e[k], c0, N0)) / (2 * eps) for k in range(4)])
+    gc = np.array([(L(w0, c0 + eps * e[k], N0) - L(w0, c0 - eps * e[k], N0)) / (2 * eps) for k in range(4)])
+    assert (w1 - w0) / 1e-3 == approx(-gw, abs=1e-6) and (c1 - c0) / 1e-3 == approx(-gc, abs=1e-6)
+
+
+def test_embeddings_word2vec():
+    enc = em.encode([["a", "b"]])
+    m0 = em.word2vec(enc, dim=3, window=1, negative=0, epochs=0, seed=7)
+    m1 = em.word2vec(enc, dim=3, window=1, negative=0, epochs=1, lr=0.1, seed=7)
+    W0 = m0["W"]
+    assert np.allclose(m0["C"], 0) and np.allclose(m1["W"], W0)    # C starts at 0, so the first epoch moves only C
+    assert m1["C"][1] == approx(0.05 * W0[0]) and m1["C"][0] == approx(0.025 * W0[1])
+    _, c_b, _, _ = em.sgns_step(W0[0], np.zeros(3), np.zeros((0, 3)), 0.1)            # the same two sgns_step calls
+    _, c_a, _, _ = em.sgns_step(W0[1], np.zeros(3), np.zeros((0, 3)), 0.05)
+    assert m1["C"][1] == approx(c_b) and m1["C"][0] == approx(c_a)
+    g = np.random.default_rng(41)                                  # two groups of words that never share a note
+    notes = [list(g.choice(list("abcd"), 6)) for _ in range(150)] + [list(g.choice(list("wxyz"), 6)) for _ in range(150)]
+    enc2 = em.encode(notes)
+    m = em.word2vec(enc2, dim=8, window=3, negative=3, epochs=5, seed=3)
+    U = m["W"] / np.linalg.norm(m["W"], axis=1, keepdims=True)
+    S = U @ U.T
+    assert S[:4, :4][np.triu_indices(4, 1)].min() > S[:4, 4:].max() and S[4:, 4:][np.triu_indices(4, 1)].min() > S[:4, 4:].max()
+    assert m["loss"][-1] < m["loss"][0] and m["vocab"] == list("abcdwxyz")
+    again = em.word2vec(enc2, dim=8, window=3, negative=3, epochs=5, seed=3)
+    assert np.array_equal(m["W"], again["W"])                      # the seed fixes the run
+    small = em.encode(notes[:3] + notes[-3:])                      # compiled loop and plain Python agree exactly
+    rng_a, rng_b = np.random.default_rng(5), np.random.default_rng(5)
+    args = lambda r: (small["ids"], small["starts"], np.arange(9, dtype=np.int64), np.arange(8, dtype=np.int64),
+                      (r.random((8, 4)) - 0.5) / 4, np.zeros((8, 4)), 2, 2, 2, 0.05,
+                      np.cumsum(small["counts"] ** 0.75 / (small["counts"] ** 0.75).sum()), r, np.zeros(2), np.zeros(4), np.zeros(4))
+    A, B = args(rng_a), args(rng_b)
+    em._compiled()[0](*A)
+    em._sg(*B)
+    assert np.allclose(A[4], B[4], atol=1e-12) and np.allclose(A[5], B[5], atol=1e-12) and np.allclose(A[12], B[12])
+    with pytest.raises(ValueError):
+        em.word2vec(enc, window=0)
+
+
+def test_embeddings_char_ngrams():
+    assert em.char_ngrams("cough", 3, 4) == ["<co", "cou", "oug", "ugh", "gh>", "<cou", "coug", "ough", "ugh>"]
+    assert len(em.char_ngrams("cough")) == 5 + 4 + 3 + 2
+    assert em.char_ngrams("ab", 3, 6) == ["<ab", "ab>"] and em.char_ngrams("cough", 4, 3) == []
+
+
+def test_embeddings_fasttext():
+    g = np.random.default_rng(42)
+    notes = [list(g.choice(["cough", "wheeze", "fever", "ankle", "fell"], 4)) for _ in range(40)]
+    enc = em.encode(notes)
+    w2v = em.word2vec(enc, dim=5, window=2, negative=2, epochs=2, seed=9)
+    ft0 = em.fasttext(enc, dim=5, window=2, negative=2, epochs=2, seed=9, minn=4, maxn=3)
+    assert np.array_equal(ft0["W"], w2v["W"]) and np.array_equal(ft0["C"], w2v["C"]) and ft0["grams"] == {}
+    one = em.fasttext(em.encode([["cough", "cough"]]), dim=4, window=1, negative=0, epochs=1, minn=3, maxn=4)
+    assert len(one["Z"]) == 1 + 9 and one["W"][0] == approx(one["Z"].mean(0))
+    ft = em.fasttext(enc, dim=5, window=2, negative=2, epochs=2, seed=9)
+    rows = [0] + [ft["grams"][q] for q in em.char_ngrams(ft["vocab"][0])]
+    assert ft["W"][0] == approx(ft["Z"][rows].mean(0)) and ft["loss"].shape == (2,)
+
+
+def test_embeddings_fasttext_vector():
+    m = em.fasttext(em.encode([["cough", "cough"]]), dim=4, window=1, negative=0, epochs=1, minn=3, maxn=4)
+    shared = ["<co", "cou", "oug", "ugh", "<cou", "coug", "ough"]
+    assert em.fasttext_vector(m, "coughs") == approx(m["Z"][[m["grams"][q] for q in shared]].mean(0))
+    assert em.fasttext_vector(m, "xyz") is None and em.fasttext_vector(m, "cough") == approx(m["W"][0])
+
+
+def test_embeddings_glove():
+    assert (10 / 100) ** 0.75 == approx(0.177828, abs=1e-6)
+    m = em.glove([[0, 10], [10, 0]], dim=2, epochs=3000, lr=0.05, seed=1)
+    fit = [m["W"][0] @ m["Wt"][1] + m["b"][0] + m["bt"][1], m["W"][1] @ m["Wt"][0] + m["b"][1] + m["bt"][0]]
+    assert fit == approx([math.log(10)] * 2, abs=1e-3) and m["loss"][-1] < 1e-6 < m["loss"][0]
+    assert m["vectors"] == approx(m["W"] + m["Wt"])
+    X = np.array([[0, 3, 1, 0], [3, 0, 2, 0], [1, 2, 0, 5], [0, 0, 5, 1]], float)       # compiled and plain Python agree
+    outs = []
+    for fn in (em._compiled()[1], em._glove):
+        r = np.random.default_rng(2)
+        rows, cols = np.nonzero(X)
+        W, Wt, b, bt = r.random((4, 3)), r.random((4, 3)), r.random(4), r.random(4)
+        loss = np.zeros(4)
+        fn(rows.astype(np.int64), cols.astype(np.int64), np.log(X[rows, cols]), np.minimum(1, (X[rows, cols] / 100) ** 0.75),
+           W, Wt, b, bt, np.ones((4, 3)), np.ones((4, 3)), np.ones(4), np.ones(4), 4, 0.05, r, loss, np.arange(len(rows), dtype=np.int64))
+        outs.append((W, loss))
+    assert np.allclose(outs[0][0], outs[1][0], atol=1e-12) and np.allclose(outs[0][1], outs[1][1])
+    with pytest.raises(ValueError):
+        em.glove([[0, -1], [1, 0]])
+
+
+def test_embeddings_nearest():
+    idx, cos = em.nearest([[1, 0], [1, 1], [0, 1], [-1, 0]], 0, k=2)
+    assert idx.tolist() == [1, 2] and cos == approx([1 / math.sqrt(2), 0], abs=1e-12)
+    idx, cos = em.nearest([[1, 0], [1, 1], [0, 1], [-1, 0]], [0, 2], k=1, exclude=[2])
+    assert idx.tolist() == [1] and cos == approx([1 / math.sqrt(2)])
+
+
+def test_embeddings_analogy():
+    E = [[1, 0], [0, 1], [1, 0.2], [0.2, 1], [-1, 0], [1, 0.3]]
+    assert em.analogy(E, 0, 1, 2).tolist() == [3] and em.analogy(E, 0, 1, 2, how="only-c").tolist() == [5]
+    U = np.array(E) / np.linalg.norm(E, axis=1, keepdims=True)
+    q = U[1] - U[0] + U[2]
+    assert q == approx([-0.019419, 1.196116], abs=1e-6) and U[3] @ q == approx(1.169080, abs=1e-6)
+    assert U[5] @ q == approx(0.325101, abs=1e-6) and U[5] @ U[2] == approx(0.995580, abs=1e-6)
+    assert em.analogy(E, [0, 0], [1, 2], [2, 1]).tolist() == [3, 3]                   # 3CosAdd is symmetric in b and c
+    with pytest.raises(ValueError):
+        em.analogy(E, 0, 1, 2, how="mul")
+
+
+def test_embeddings_note_vectors():
+    F, used = em.note_vectors([["a", "b", "z"], ["z"]], [[1, 0], [0, 2]], ["a", "b"])
+    assert F.tolist() == [[0.5, 1], [0, 0]] and used.tolist() == [2, 0]
+    F, used = em.note_vectors([["z"]], [[1, 0], [0, 2]], ["a", "b"], oov=lambda w: [4, 4])
+    assert F.tolist() == [[4, 4]] and used.tolist() == [1]

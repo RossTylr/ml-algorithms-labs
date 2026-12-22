@@ -9443,3 +9443,150 @@ def test_kde_conditional_quantile():
         j = kde.kde_nd_pdf(np.c_[np.full_like(y, ak), y], X, H)
         F = np.cumsum(j) / j.sum()
         assert np.interp([0.025, 0.975], F, y) == approx(Q[k], abs=2e-3)
+
+
+# ── flows, and drawing new patients from a mixture (11.02.01) ───────────────────────────────────────────────────────
+from shared.methods import flows as fw  # noqa: E402
+
+
+def _fixed_step(s=math.log(2), t=1.0):
+    """A coupling step that keeps reading 0 and whose network gives s and t whatever its input (W1 = W2 = 0, b2 = (s, t))."""
+    return {"keep": np.array([0]), "move": np.array([1]),
+            "params": [np.zeros((1, 1)), np.zeros(1), np.zeros((1, 2)), np.array([s, t])]}
+
+
+def _random_flow(n_steps=3, hidden=5, seed=1):
+    """A flow with non-zero output weights, so every term of the forward pass and the gradient is exercised."""
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(40, 2)) * [2, 0.5] + [1, -2]
+    m = fw.flow_init(X, n_steps, hidden, seed)
+    for stp in m["steps"]:
+        stp["params"][2][:] = rng.normal(0, 0.4, stp["params"][2].shape)
+        stp["params"][3][:] = rng.normal(0, 0.4, stp["params"][3].shape)
+    return m, X
+
+
+def _fd_jacobian(fun, x, h=1e-6):
+    x = np.asarray(x, float)
+    J = np.zeros((len(x), len(x)))
+    for j in range(len(x)):
+        e = np.zeros(len(x))
+        e[j] = h
+        J[:, j] = (fun(x + e) - fun(x - e)) / (2 * h)
+    return J
+
+
+def test_mixtures_sample():
+    args = ([0.25, 0.75], [[-10, 0], [10, 0]], [np.eye(2), np.diag([4, 0.25])])
+    X, z = mx.sample(*args, 200_000, seed=0)
+    assert (z == 0).mean() == approx(0.25, abs=0.005)
+    assert X[z == 0].mean(0) == approx([-10, 0], abs=0.02) and X[z == 0].std(0) == approx([1, 1], abs=0.02)
+    assert X[z == 1].mean(0) == approx([10, 0], abs=0.02) and X[z == 1].std(0) == approx([2, 0.5], abs=0.02)
+    assert np.array_equal(mx.sample(*args, 10, seed=3)[0], mx.sample(*args, 10, seed=3)[0])   # the seed fixes the draw
+
+
+def test_flows_flow_init():
+    m = fw.flow_init([[1, 1], [-1, -1]], 2, hidden=3)
+    assert m["mean"] == approx([0, 0]) and m["sd"] == approx([1, 1])
+    assert m["steps"][0]["keep"].tolist() == [0] and m["steps"][0]["move"].tolist() == [1]
+    assert m["steps"][1]["keep"].tolist() == [1] and m["steps"][1]["move"].tolist() == [0]
+    W1, b1, W2, b2 = m["steps"][0]["params"]
+    assert W1.shape == (1, 3) and b1.shape == (3,) and W2.shape == (3, 2) and not W2.any() and not b2.any()
+
+
+def test_flows_coupling_step():
+    Y, ld = fw.coupling_step(_fixed_step(), [[0.5, 1]])
+    assert Y[0] == approx([0.5, 3]) and ld[0] == approx(0.69314718)
+    m, X = _random_flow()
+    stp = m["steps"][1]
+    U = (X[:5] - m["mean"]) / m["sd"]
+    Y, ld = fw.coupling_step(stp, U)
+    assert Y[:, 1] == approx(U[:, 1])                                                     # step 1 keeps reading 1
+    for u, l in zip(U, ld):                                                               # logdet = log|det J|, J by differences
+        J = _fd_jacobian(lambda v: fw.coupling_step(stp, v[None])[0][0], u)
+        assert l == approx(math.log(abs(np.linalg.det(J))), abs=1e-7)
+
+
+def test_flows_coupling_inverse():
+    assert fw.coupling_inverse(_fixed_step(), [[0.5, 3]])[0] == approx([0.5, 1])
+    m, X = _random_flow()
+    U = (X - m["mean"]) / m["sd"]
+    for stp in m["steps"]:
+        assert fw.coupling_inverse(stp, fw.coupling_step(stp, U)[0]) == approx(U, abs=1e-12)
+
+
+def test_flows_flow_forward():
+    m = fw.flow_init([[1, 3], [3, 7]], 2, hidden=3)
+    Z, ld = fw.flow_forward(m, [[2, 5], [3, 9]])
+    assert Z == approx(np.array([[0, 0], [1, 2]])) and ld == approx([-0.69314718] * 2)
+    m, X = _random_flow()
+    Z, ld = fw.flow_forward(m, X[:5])
+    for x, l in zip(X[:5], ld):                                     # the chain rule, against the whole flow's Jacobian
+        J = _fd_jacobian(lambda v: fw.flow_forward(m, v[None])[0][0], x)
+        assert l == approx(math.log(abs(np.linalg.det(J))), abs=1e-7)
+
+
+def test_flows_flow_logpdf():
+    m = fw.flow_init([[1, 1], [-1, -1]], 1, hidden=2)                                   # a fresh flow: the standard normal
+    assert fw.flow_logpdf(m, [[0, 0], [1, 2]]) == approx([-1.83787707, -4.33787707])
+    m, X = _random_flow()                                                                 # a density: area 1
+    g0 = m["mean"][0] + m["sd"][0] * np.linspace(-20, 20, 1601)
+    g1 = m["mean"][1] + m["sd"][1] * np.linspace(-20, 20, 1601)
+    G0, G1 = np.meshgrid(g0, g1)
+    p = np.exp(fw.flow_logpdf(m, np.c_[G0.ravel(), G1.ravel()])).reshape(G0.shape)
+    assert np.trapezoid(np.trapezoid(p, g0, axis=1), g1) == approx(1, abs=1e-4)
+
+
+def test_flows_flow_inverse():
+    m = fw.flow_init([[1, 3], [3, 7]], 2, hidden=3)
+    assert fw.flow_inverse(m, [[1, 2]])[0] == approx([3, 9])
+    m, X = _random_flow()
+    assert fw.flow_inverse(m, fw.flow_forward(m, X)[0]) == approx(X, abs=1e-10)
+
+
+def test_flows_flow_sample():
+    m = fw.flow_init([[1, 3], [3, 7]], 2, hidden=3)
+    Z = np.random.default_rng(7).standard_normal((4, 2))
+    assert fw.flow_sample(m, 4, seed=7) == approx(np.c_[2 + Z[:, 0], 5 + 2 * Z[:, 1]])
+    m, X = _random_flow()
+    S = fw.flow_sample(m, 1000, seed=3)
+    assert fw.flow_forward(m, S)[0] == approx(np.random.default_rng(3).standard_normal((1000, 2)), abs=1e-9)
+
+
+def test_flows_flow_loss_grad():
+    m = fw.flow_init([[1, 1], [-1, -1]], 1, hidden=2)
+    out = fw.flow_loss_grad(m, [[1, 1], [-1, -1]])
+    dW1, db1, dW2, db2 = out["grads"][0]
+    assert out["loss"] == approx(2.83787707) and db2 == approx([0, 0], abs=1e-12) and not dW1.any() and not db1.any()
+    m, X = _random_flow()                                                                 # every weight, by differences
+    out = fw.flow_loss_grad(m, X)
+    assert out["loss"] == approx(-fw.flow_logpdf(m, X).mean()) and out["logp"] == approx(fw.flow_logpdf(m, X))
+    for stp, gs in zip(m["steps"], out["grads"]):
+        for p, g in zip(stp["params"], gs):
+            num = np.zeros_like(p)
+            for idx in np.ndindex(p.shape):
+                old = p[idx]
+                p[idx] = old + 1e-6
+                up = -fw.flow_logpdf(m, X).mean()
+                p[idx] = old - 1e-6
+                down = -fw.flow_logpdf(m, X).mean()
+                p[idx] = old
+                num[idx] = (up - down) / 2e-6
+            assert g == approx(num, abs=1e-7)
+
+
+def test_flows_flow_fit():
+    rng = np.random.default_rng(0)
+    X, Xv = (rng.normal(size=(n, 2)) * [2, 0.5] + [1, -2] for n in (600, 300))
+    f = fw.flow_fit(X, 2, hidden=8, max_iter=300, X_val=Xv)
+    assert f["best_iter"] == f["history"]["iter"][int(np.argmax(f["history"]["val"]))]   # the best validation weights
+    assert fw.flow_logpdf(f, Xv).mean() == approx(max(f["history"]["val"]))
+    gain = -fw.flow_loss_grad(f["final"], X)["loss"] - fw.flow_logpdf(fw.flow_init(X, 2, 8), X).mean()
+    assert 0 <= gain < 0.05                                       # a fresh flow is already the ML normal: little to gain
+    c = rng.choice([-3.0, 3.0], 600)
+    X2 = np.c_[c + 0.3 * rng.normal(size=600), 0.3 * rng.normal(size=600)]
+    f2 = fw.flow_fit(X2, 4, hidden=16, lr=1e-2, max_iter=400)
+    assert f2["n_iter"] == 400 and f2["best_iter"] == 400                                 # no X_val: the last weights
+    assert fw.flow_logpdf(f2, X2).mean() - fw.flow_logpdf(fw.flow_init(X2, 4, 16), X2).mean() > 1
+    g = fw.flow_fit(X2, 2, hidden=4, max_iter=2000, X_val=X2[:100] + [0, 3], patience=100)
+    assert g["n_iter"] < 2000 and g["n_iter"] - g["best_iter"] >= 100                     # patience stops the run

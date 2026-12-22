@@ -2,6 +2,85 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 11.02.01
+
+BUILT — 2 reviewer findings standing (F1 and F2, both 🔬, from round 2) and one open question, attempt 2.
+
+**What the notebook does.** It fits Gaussian mixtures and normalising flows (affine coupling steps) to two shapes from `synthetic.clustering_variants`, `variable_density` and `moons`, read as pairs of lab values from patient groups (ASSUMED).
+- Each model is scored by its mean log density on new patients minus the truth's on the same patients (0 is the true map).
+- Mixture size is chosen on a validation third, with BIC alongside; flow steps are chosen on validation, with early stopping.
+- There are five training draws per shape, each tested on a fresh draw.
+
+**For Ross: the setting.**
+- The notebook's own assumptions are labelled ASSUMED but are not in `datasets/ASSUMPTIONS.md`:
+  - the five draws and the validation third;
+  - the grids of mixture sizes and coupling steps;
+  - the flow's 32 hidden units, learning rate 0.005 and 3,000 iterations;
+  - the 100,000 draws and the 0.4 distance in "Where it breaks";
+  - the tenth-of-the-truth yardstick and the reading-1 integration grids.
+- Reading the two shapes as lab values is ASSUMED; no real test stands behind them.
+- Both truths are mixtures of round bells, the mixture's own form. The notebook names that as one reading of the mixture's lead.
+
+**By hand.** Three patients, A = (−1, 0), B = (0, 0) and C = (1.5, 1):
+- two bells of SD 0.5 give log densities −1.1444, −2.4516 and −3.6447;
+- one hand-set coupling step gives −3.0087, −1.8379 and −2.7329, and running it backwards returns reading 2 exactly.
+
+**Results.**
+- **Experiment 1 (log-likelihood).**
+  - On `variable_density` the mixture's test score peaked at k = 3 (−0.016). By k = 40 its fitting score was +0.372 and its test score −0.636.
+  - Validation picked k = 3 on four `variable_density` draws and 4 on draw 1; BIC picked 3 on all five.
+  - On `moons` the test score peaked at k = 10 (−0.064), ten bells for two arcs. Validation picked 10 or 12; BIC picked 8, or 6 on draw 3.
+  - The validation-chosen flow averaged −0.101 and −0.105, against the mixture's −0.018 and −0.065.
+  - Flow minus mixture was −0.083 (SE 0.018), behind on all five `variable_density` draws, and −0.040 (SE 0.011), ahead only on `moons` draw 4 (+0.006).
+- **Experiment 2 (flow steps).**
+  - One coupling step left reading 1 exactly normal (largest gaps 3.4e-08 and 7.2e-08).
+  - A second step gained +0.264 (SE 0.076) and +0.308 (SE 0.011), on all five draws of both shapes.
+  - Stopped at their best validation score, 16 steps scored −0.098 and −0.114. Left running for 3,000 iterations they scored −0.435 and −0.553, with training scores above the truth's (+0.195, +0.101).
+  - On `moons`, 8 steps averaged −0.477. Draw 2's 8-step flow scored −0.128 on validation and −1.824 on test.
+  - In that draw one test patient, at (−1.16, −0.26), scored −1,325.8 against the truth's −6.95. Without that patient the score was −0.506.
+- **Where it breaks.**
+  - Of 100,000 draws per model, the share more than 0.4 from every `moons` arc point was 0.00002 to 0.00006 for the truth, 0.00037 to 0.00134 for the mixture and 0.00156 to 0.00764 for the flow.
+  - The flow scored 1 to 14 of 999 `variable_density` test patients under a tenth of their true density, and 3 to 12 of 1000 on `moons`; the mixture scored 0 to 2.
+  - On `variable_density` draw 0 the flow's lowest patient scored −46.42, against the mixture's −10.42 and the truth's −9.80.
+
+**The two reviews.**
+- **Round 1** found three problems, and all three were addressed:
+  - the 🔬 Topology paragraph set the image of a latent disc against a mixture's high-density sets, and "Where it breaks" turned that into "a flow cannot split into islands", which the notebook's own peak counts contradict;
+  - "a collapse validation missed" named an untested cause for `moons` draw 2's 8-step test score, which the reviewer traced to one patient;
+  - the flows' overfitting was explained without the 666–667 patients they were fitted on.
+- **The revision:**
+  - restated the Topology paragraph for the disc's image only, with a lower bound on the density along a joining path, and left the cause of the off-arc streaks untested;
+  - made cell 9 print each flow's number of weights and each shape's lowest early-stopped test patient, and reported that patient in place of "collapse";
+  - named the 666–667 fitting patients as untested in Experiment 2, in "Where it breaks" and in the first must-not.
+- **What was added.**
+  - A new shared module, `shared/methods/flows.py`, with 9 functions, and `sample` in `mixtures.py`; 1040 method tests pass.
+  - The main loop looked at all five figures; the revision changed none of them.
+  - The builder aligned six lines of its own quiz.
+
+**For Ross: the standing findings.**
+- **F1 (🔬), Experiment 2 and Figure 3.**
+  - "`moons` six for four" counts peaks on the integration grid.
+  - The reviewer refitted draw 0's 16-step flow. Two of the six peaks sit two grid steps apart, and on finer grids the peak left at 1.42 is a ripple of 0.07% of its height.
+  - So the flow's curve has the truth's four peaks, while the text and the panel title say it invented two.
+- **F2 (🔬), the explainer.**
+  - "Converges to a stationary point, not necessarily the global maximum" assumes a bounded likelihood.
+  - With a full covariance per bell there is no global maximum: a bell shrinking onto one patient sends the likelihood to infinity.
+  - The notebook's mixtures carry a 1e-6 ridge that keeps it finite. `mixtures.py` documents the ridge; the explainer omits it.
+- **Open question (U1, LOTTERY), raised in both rounds.** Every flow starts from seed 42. Telling whether the step-count results and the flow-minus-mixture gaps come from the model or from that one start needs several starting seeds per draw.
+
+Lesson: a count read off a grid (peaks, pieces, crossings) belongs to the grid until a finer grid gives the same count, so print it at two spacings, with a size threshold, before writing it. State an algorithm's guarantee with the conditions its own module states. This time the revision instruction named requirements only, and round 2 flagged nothing the revision wrote: both findings sat in sentences round 1 had passed.
+
+Round 2:
+F1: 🔬 — cell 10 (Experiment 2 result) and cell 9 (Figure 3, lower-right panel title "16 steps 6") — The sentence "moons six for four" is wrong. The 16-step flow's reading-1 curve has the truth's four peaks, and the count of six is an artefact of the integration grid. — Cell 9 prints the six peaks at [-0.94 0.01 0.92 1.42 1.92 1.94]. The peaks at 1.92 and 1.94 are only two reading-1 grid steps apart, and the dashed curve in Figure 3 shows one peak there and none at 1.42. I refitted draw 0's 16-step flow, which reproduces the printed peaks exactly. With reading 2 integrated at spacing 0.00125 or 0.0003 instead of 0.005, the notebook's own peak rule finds five peaks: [-0.94, 0.01, 0.92, 1.42, 1.93]. The one at 1.42 is a ripple: prominence 0.00013 on a height of 0.174, which is 0.07%. The other four have prominence 0.16 to 0.62 and sit at the truth's peaks (-0.92, 0.08, 0.92, 1.92). Scripts: /private/tmp/claude-501/s/511187165038/scratchpad/chk/peaks2.py and /private/tmp/claude-501/s/511187165038/scratchpad/chk/peaks3.py. The prose and the panel title tell the reader the flow invented two extra modes on moons. In fact it recovered the truth's four.
+F2: 🔬 — cell 2 (explainer, 🔬 "Two densities") — The sentence "fitted by EM …, which never lowers the training log-likelihood and converges to a stationary point, not necessarily the global maximum" presents as a result something that holds only when the likelihood is bounded. With full Σⱼ and k ≥ 2, a bell centred on one fitting patient with Σⱼ → 0 sends the likelihood to +∞. So there is no global maximum, and EM can run into that singularity. — The module the notebook calls states this in the sentence the explainer left out. /Users/rosstaylor/Code/ml-algorithms-labs/Repo/ml-algorithms-labs/shared/methods/mixtures.py, em() docstring: "With a covariance per component, ℓ is unbounded (a component on one patient, its variance → 0); reg keeps it finite". Every mixture in cell 6 (k up to 40 on 666–667 patients) is fitted with that 1e-6 ridge. m_step's docstring says the ridge is "not part of the maximiser", and neither the 🔬 nor the 💻 paragraph mentions it.
+U1: LOTTERY — Unknown — Every flow_fit call in cell 6 uses seed=SEED (42), so each step count on each draw has one initialisation. Deciding whether the step count and model class, or seed 42, explain moons draw 2's 8-step collapse (-0.128 on validation, -1.824 on test, cell 9) and the flow-minus-mixture gaps (-0.083 and -0.040) would need the flows refitted from several initialisation seeds.
+
+Round 1:
+F1: TECHNICAL — cell 2 (explainer, Technical paragraph "Topology") and cell 12 (Where it breaks, "Bridges on moons") — the explainer compares the flow's set {x : ‖f(x)‖ ≤ ρ} with a mixture's "high-density sets [that] can fall apart into islands", which is a different kind of set. Cell 12 turns this into "a flow cannot split into islands", which is false: a flow's high-density sets break into islands just as a mixture's do, and only the image of a latent disc has to stay in one piece — the notebook's own 16-step flow gives reading 1 separate peaks at −5.05 and 5.18 (cell 9 output; Figure 3, bottom left). Re-running that variable_density draw-0 fit with the same seeds reproduces cell 6's test gap of −0.168, and its set {q ≥ c} is two separate pieces at every level from 0.02 to 0.08, as the truth's is. The moons draw-0 flow (gap −0.132, as cell 6 prints) splits at level 0.3 into two main pieces holding 0.376 and 0.331 of its mass. Scripts: /private/tmp/claude-501/s/511187165038/scratchpad/chk/islands.py and /private/tmp/claude-501/s/511187165038/scratchpad/chk/islands_moons.py
+F2: TECHNICAL — cell 10 (Experiment 2 result) and cell 13 (What they must not conclude) — "a collapse validation missed" and the must-not "That validation rules out collapse" present an untested reading as a result. No cell looks at that flow's patients, and the −1.824 comes from one patient, not a collapse — re-running cell 6's fit for moons draw 2 with 8 steps reproduces validation −0.128 and test −1.824 to the digit. It gives one test patient at (−1.16, −0.26) a log density of −1,325.8 against the truth's −6.95. Without that patient the draw's gap is −0.506; without the worst three it is −0.101; the median patient's gap is −0.062. This is the same patient cell 11 already prints as the lowest-scored patient for the chosen 4-step flow on that draw (flow −17.33, truth −6.95). Script: /private/tmp/claude-501/s/511187165038/scratchpad/chk/collapse.py
+F3: DOMINGOS — cells 10, 12 and 13 — the flows' overfitting and their worst patients are explained by iterations, the truth's form and untuned settings, never by the 666–667 patients they were fitted on, so more data is ignored as the fix — at 32 hidden units a coupling step has 1×32 + 32 + 32×2 + 2 = 130 weights. So the 8- and 16-step flows fit 1,040 and 2,080 weights to 666–667 patients, reached their best validation score at median iterations 170 to 710, and after 3,000 iterations sat +0.047 to +0.195 above the truth on their fitting patients (cell 9). Cell 12 places the flow's worst variable_density patients 0.55 to 3.88 from the nearest fitting patient. Cell 13 gives only "both truths are mixtures of round bells ... and the flow's settings were ASSUMED, not tuned" as reasons the ranking may not hold.
+U1: LOTTERY — Unknown — every flow starts from seed 42 (the same first-layer weights on all five draws for a given number of steps), while every mixture keeps the best of 3 k-means starts. Telling whether the flow-minus-mixture gaps (−0.083, SE 0.018; −0.040, SE 0.011) and the moons 8-step result come from the model or from its starting point would need each flow refitted from several initialisation seeds per draw.
+
 ## 11.01.01
 
 BUILT — PASS G1–G16, skeptic PASS (attempt 1). No findings stand; round 1 passed with no revision.

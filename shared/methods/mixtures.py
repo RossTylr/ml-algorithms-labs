@@ -19,7 +19,7 @@ from scipy.special import logsumexp
 from . import clustering as _cu
 
 __all__ = ["log_gaussian", "e_step", "m_step", "init_params", "em", "gmm", "n_parameters", "bic_aic",
-           "posterior_gap"]
+           "posterior_gap", "sample"]
 
 SEED = 42
 COV_TYPES = ("full", "tied", "diag", "spherical")
@@ -270,3 +270,26 @@ def posterior_gap(resp, ref) -> tuple[float, np.ndarray]:
     cost = np.abs(resp[:, :, None] - ref[:, None, :]).sum(0)
     rows, match = linear_sum_assignment(cost)
     return float(cost[rows, match].sum() / (2 * len(resp))), match
+
+
+def sample(weights, means, covs, n: int, seed: int = SEED) -> tuple[np.ndarray, np.ndarray]:
+    """n new patients drawn from a Gaussian mixture → (X, labels): each patient's readings and the component drawn.
+
+    🗣️ Plain: to make up a patient the way the mixture says patients arise, first pick one of its bells, each with a
+    chance equal to its weight (its share of patients); then draw the readings from that bell. Repeat n times. The
+    made-up patients are spread exactly as the mixture's density says they should be.
+    💻 Developer: rng = default_rng(seed); labels = rng.choice(k, n, p=weights); L = cholesky(covs);
+    X = means[labels] + L[labels] @ ε, ε = rng.standard_normal((n, d)). O(n·d² + k·d³) time, O(n·d) memory.
+    🔬 Technical: ancestral sampling from p(x) = Σⱼ πⱼ N(x | μⱼ, Σⱼ): z ~ Categorical(π), then x = μ_z + L_z ε with
+    Σ_z = L_z L_zᵀ and ε ~ N(0, I), so x | z ~ N(μ_z, Σ_z) and the marginal of x is the mixture.
+
+    Hand-derived: weights (¼, ¾), means (−10, 0) and (10, 0), covariances I and diag(4, 1/4): over 200,000 draws
+    a share ¼ (to 0.005) has label 0; those patients have mean (−10, 0) and SDs (1, 1), the rest mean (10, 0) and SDs
+    (2, ½), each to 0.02.
+    """
+    w, means, covs = np.asarray(weights, float), np.asarray(means, float), np.asarray(covs, float)
+    rng = np.random.default_rng(seed)
+    labels = rng.choice(len(w), n, p=w / w.sum())
+    L = np.linalg.cholesky(covs)
+    eps = rng.standard_normal((n, means.shape[1]))
+    return means[labels] + np.einsum("nij,nj->ni", L[labels], eps), labels

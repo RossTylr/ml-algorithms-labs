@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 130 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 131 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1216,6 +1216,20 @@ To let the range move with age, tip the sand onto a map instead, age across and 
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `11_density_estimation/01_kde/01_kernel_density_estimation_bandwidth_kernels_multivariate.ipynb`</sub>
+
+### GMM as Density & Normalising Flows
+
+Picture each patient as a dot on a chart, placed by two lab values. A *density* is a smooth map of the crowd of dots: high where many patients sit, low where few do. Its height at a new patient's dot says how typical that pair of values is, the job a reference range does for a single value.
+
+A *Gaussian mixture* (GMM) draws the map as a few bell-shaped hills added together. Each hill is a *Gaussian*: a bell with a centre, a spread and a tilt, weighted by its share of the patients. Think of tipping out a few heaps of sand.
+
+A *normalising flow* starts from one hill and reshapes the ground under it, like stretching and sliding a rubber sheet. Each *coupling step* holds one value still and uses it to decide how far to stretch and shift the other. Where the sheet is stretched the sand is spread thinner, so the height drops by the same factor; the flow counts every stretch, which is how it knows the height exactly. The sheet can bend and squeeze but never tear. It can still pile the sand into separate peaks, but the patch that held the middle of the first hill stays in one piece wherever it is moved: if that patch covers two separate crowds, a strip of it runs between them, and the flow can thin the sand on that strip only by stretching it hard. Sand left on the strip is a bridge between the crowds.
+
+To score a map, take new patients it never saw (*held-out* patients), read its height at each, take the logarithm (the *log density*, which turns tiny heights into large negative numbers) and average: the *held-out log-likelihood*. Higher is better. A score on the patients the map was drawn from flatters it, because the map can bend to their quirks. We made these data, so the true map is known; on average no map can beat it, and each model is reported as its gap below the truth on the same patients.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `11_density_estimation/02_parametric_flows/01_gmm_as_density_normalising_flows.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

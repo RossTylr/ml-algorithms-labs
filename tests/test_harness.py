@@ -171,3 +171,53 @@ def test_next_teachback_previous_in_topic_then_every_fifth(tmp_path):
     built("02_eigenvalues_decomposition.ipynb"); built("03_svd_low_rank_approximation.ipynb")
     ledger(("00.01.01", "BUILT", "PASS", 0), ("00.01.02", "BUILT", "PASS", 0), ("00.01.03", "BUILT", "REVISE", 3))
     assert nxt() == ("00.02.01", False)  # first in its topic: another topic's findings do not carry over
+
+
+def test_digest_add_puts_the_entry_first_and_the_recurrence_report_counts_it(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import ledger
+    digest = tmp_path / "digest.md"
+    digest.write_text("# Skeptic Digest\n\nNewest first.\n\n## 00.01.01\n\nRound 1:\nF1: GOAL — cell 3 — old — evidence\n")
+    r1, r2 = tmp_path / "round1.txt", tmp_path / "round2.txt"
+    r1.write_text("```\nVERDICT: REVISE\nF1: DOMINGOS — cell 5 — a — b\nF2: BOX — cell 7 — c — d\nATTEMPTS: 1\n```\n")
+    r2.write_text("VERDICT: REVISE\nF1: LEVEL — cell 16 — e — f\nU1: RASHOMON — Unknown — g\n")
+    ledger.digest_add("00.01.02", "BUILT — 1 standing.", "One lesson.", [str(r2), str(r1)], path=digest)
+    text = digest.read_text()
+    assert text.index("## 00.01.02") < text.index("## 00.01.01") and text.startswith("# Skeptic Digest\n\nNewest first.\n\n## 00.01.02")
+    assert text.index("Round 2:") < text.index("Round 1:") and "```" not in text and "Lesson: One lesson." in text
+    monkeypatch.setattr(ledger, "DIGEST", digest)
+    ledger.digest()  # parses without error; the checks below are counted by notebook
+
+
+def test_show_changed_lists_only_cells_that_differ(tmp_path):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import show
+    from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook, new_output
+    def nb(text, out):
+        c = new_code_cell("print(1)", outputs=[new_output("stream", name="stdout", text=out)])
+        return new_notebook(cells=[new_markdown_cell("hook"), c, new_markdown_cell(text)])
+    old, new = nb("result 0.81", "0.81\n"), nb("result 0.84", "0.84\n")
+    assert show.changes(new, old) == {1: "text output changed", 2: "source changed"}
+    assert show.changes(old, old) == {}
+    out = show.show(new, keep={2})
+    assert "[cell 2 · untagged · markdown]" in out and "print(1)" not in out
+
+
+def test_tokens_counts_from_the_t0_command_and_only_subagents_launched_after_it(tmp_path):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import tokens
+    def msg(mid, n, tools=()):
+        content = [{"type": "tool_use", "id": t, "name": name, "input": inp} for t, name, inp in tools]
+        return json.dumps({"message": {"id": mid, "usage": {"input_tokens": n, "output_tokens": 1}, "content": content}})
+    sub = tmp_path / "s1" / "subagents"
+    sub.mkdir(parents=True)
+    (tmp_path / "s1.jsonl").write_text("\n".join([
+        msg("a", 100, [("t-old", "Agent", {"prompt": "Build x"})]),                     # an earlier notebook
+        msg("b", 10, [("t-start", "Bash", {"command": "date +%s > scratch/01.01.01/.t0"})]),
+        msg("b", 20),                                                                    # the same message, final usage
+        msg("c", 30, [("t-new", "Agent", {"prompt": "Build y"})]),
+        msg("d", 40, [("t-end", "Bash", {"command": "echo $(( $(date +%s) - $(cat scratch/01.01.01/.t0) ))"})])]))
+    for name, tid, n in (("agent-old", "t-old", 1000), ("agent-new", "t-new", 5)):
+        (sub / f"{name}.meta.json").write_text(json.dumps({"toolUseId": tid}))
+        (sub / f"{name}.jsonl").write_text(msg(name, n))
+    assert tokens.count("s1", "01.01.01", tmp_path) == (6, 21 + 31 + 41)  # reading .t0 at the end is not a start

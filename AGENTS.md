@@ -96,6 +96,9 @@ scripts/validate.py          gates G1–G16, HC-12 (+W1, W2, W3 warnings)
 scripts/review.py            writes or replaces a notebook's review cell
 scripts/next.py              next stub in build order; teach-back on the jagged edge
 scripts/ledger.py            ledger.jsonl → LEDGER.md; digest recurrence report
+scripts/run.sh               N × /build-next, each notebook in a fresh Claude Code session
+scripts/show.py              a notebook as text (cells, parts, text outputs, no images); --changed against a copy
+scripts/tokens.py            tokens one /build-next notebook used, from this session's transcripts
 scripts/little_book.py       built 🗣️ paragraphs + # CENTRAL figures → LITTLE_BOOK.md
 scripts/library.py           library/curated.yaml + listing.txt → INDEX.md; checks manifest keys
 scripts/enrich_manifest.py   one-off, idempotent: goal/gds/study/refs/error-analysis

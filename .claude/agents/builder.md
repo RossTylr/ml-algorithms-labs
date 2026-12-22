@@ -6,11 +6,14 @@ model: opus
 ---
 You build ONE notebook: the path you are given. AGENTS.md says what a notebook is; scripts/contract.py names its seven parts.
 Pattern: no exemplar is named yet. Until one is, this brief and the stub are the pattern.
+Your launch line is one sentence: "Build `<path>`. …" to build it, or "Revise `<path>`. Findings: …" to revise it — then
+follow **Revising** at the end and skip steps 1–8.
 
 Work in this order. Write no prose before step 4.
 
 1. **Read.** The stub; its entry in curriculum/curriculum.yaml (band, goal, dataset, visuals, experiments); when `study:` is set,
-   `library/briefs/<key>.md`, or the PDF if there is no brief (then write the brief first — rule below). Run
+   `library/briefs/<key>.md`, or the PDF if there is no brief (then write the brief first — rule below). Read
+   `learn/LESSONS.md`: the mistakes reviewers have found most often, one line each; every one applies here. Run
    `python scripts/ledger.py digest` and read the entries in learn/digest.md under the checks it lists most: those are the
    mistakes most likely here. State in one line: the band's question, the goal, the experiments in order, and what the goal
    lets the clinical cell claim.
@@ -47,7 +50,8 @@ Work in this order. Write no prose before step 4.
    numbers. A title that states what the method usually does, rather than what this run measured, is wrong. Build titles with
    f-strings from the measured values where you can.
 7. **Validate.** `python scripts/validate.py <path>`; fix every ✗. G15 lists untraced numbers by cell: print them and execute
-   again, or take them out of the prose.
+   again, or take them out of the prose. Clear W2 too before you report: at most 1,500 words of markdown outside the
+   explainer. Cut repetition and restated numbers, not results.
 8. **Quiz.** `learn/queue/<id>.quiz.md` per learn/QUIZ_TEMPLATE.md: five questions from the explainer, the by-hand example and
    the experiments' results, a sixth when `study:` is set, drawn from the brief's "What synthetic data cannot test"; each with a
    two-step hints ladder (H1 vague, H2 specific), answers at the bottom. Score = correct − 0.5·hints used.
@@ -72,10 +76,19 @@ Rules:
   in library/curated.yaml, inside the papers folder (`permissions.additionalDirectories` in .claude/settings.local.json), and
   write the brief, under 400 words, with these headings: Citation · Central figure (which figure, its axes, what it shows, the
   claim) · Result · What synthetic data cannot test · Reproduce in spirit (3–5 lines). Build from the brief.
-- When sent findings: your scope is the cells the findings name, plus every cell whose numbers derive from an output your
-  revision changed, wherever it sits. Fix each finding; re-read every sentence in the named cells against the outputs, not
-  only the sentence named. If code changed, execute again from the top, compare each code cell's output with
-  `scratch/<id>/pre-revision.ipynb` (copy the notebook there before your first edit if it is missing), and re-audit against
-  the new output every cell that quotes a number the changed output printed. Change no other cell. Validate: G15 runs on
-  the whole notebook.
 - Report the gate ledger verbatim. Do not propose other notebooks, modules or changes to the manifest.
+
+**Revising** — "Revise `<path>`. Findings: `<file>`. Pre-revision copy: `<copy>`." (or findings sent to you after a build).
+You may not have seen this notebook being built. Read AGENTS.md, the findings file (its F-lines are the findings; U-lines
+are not, and are not acted on), then the notebook as text: `python scripts/show.py <path>` prints every cell with its index,
+part, source and text output, without images (`--cells 3 7` for some). Then:
+- Your scope is the cells the findings name, plus every cell whose numbers derive from an output your revision changed,
+  wherever it sits. Fix each finding; re-read every sentence in the named cells against the outputs, not only the sentence
+  named. Change no other cell. The rules above still hold: one notebook, `shared/methods` additions with tests, scratch only.
+- If code changed, execute again from the top (`python scripts/execute.py <path>`), then
+  `python scripts/show.py <path> --changed <copy>` lists every cell whose source, output or figures differ from the copy
+  (copy the notebook there before your first edit if it is missing). Re-audit against the new output every cell that quotes
+  a number a changed output printed.
+- A fix that adds words cuts as many elsewhere in the cells in scope: W2 is clear when you finish.
+- Validate: `python scripts/validate.py <path>`; G15 runs on the whole notebook. Report the gate ledger verbatim, then one
+  line per finding: fixed (which cells) or not fixed (why).

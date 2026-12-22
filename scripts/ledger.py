@@ -5,6 +5,8 @@
         --gates "13/13 pass" --skeptic REVISE --findings-standing 2 --tokens 91000 --seconds 540
     python scripts/ledger.py summary
     python scripts/ledger.py digest     # each named check, by distinct notebooks raised against (D-10); edits no file
+    python scripts/ledger.py digest-add --id 00.01.01 --summary "..." --lesson "..." round2.txt round1.txt
+                                        # a new entry at the top of learn/digest.md, each round file verbatim
     python scripts/ledger.py clear-halt "<what you did>"   # a person at a terminal, after reading learn/HALT; records, removes, commits
 """
 from __future__ import annotations
@@ -83,7 +85,7 @@ def add(a) -> None:
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "id": a.id, "path": a.path, "attempt": a.attempt, "verdict": a.verdict,
         "gates": a.gates, "skeptic": a.skeptic, "findings": a.findings,
-        "tokens": a.tokens, "usd": a.usd, "seconds": a.seconds, "understood": None,
+        "tokens": a.tokens, "tokens_main": getattr(a, "tokens_main", None), "usd": a.usd, "seconds": a.seconds, "understood": None,
         "abstained": a.abstained, "exploratory": a.exploratory, "by": a.by,
         "findings_standing": a.findings_standing,
     }
@@ -107,6 +109,7 @@ def summary() -> list[str]:
     accepted = {r["id"] for r in recs if r["verdict"] == "ACCEPTED"}  # counted apart, so pass^1 / pass@3 stay the agent's
     revise = [r for r in recs if r["verdict"] == "REVISE"]
     tok = sorted(r["tokens"] for r in built if r.get("tokens"))
+    main_tok = sorted(r["tokens_main"] for r in built if r.get("tokens_main"))
     sec = sorted(r["seconds"] for r in built if r.get("seconds"))
     usd = sorted(r["usd"] for r in built if r.get("usd") is not None)
     med = lambda xs: xs[len(xs) // 2] if xs else "—"
@@ -122,7 +125,8 @@ def summary() -> list[str]:
         f"**Built** {len(built)} · **Re-verdict to built** {len(reverdict)} (harness or human) · **Accepted** {len(accepted)} (human) · "
         f"**Revise cycles** {len(revise)} · **Blocked** {len(blocked)} · "
         f"**Findings standing** {sum((r.get('findings_standing') or 0) for r in latest.values())} · "
-        f"**Median tokens/built** {med(tok)} · **Median seconds/built** {med(sec)}", "",
+        f"**Median tokens/built** {med(tok)} (builders and reviewers) · **Median main-session tokens/built** {med(main_tok)} "
+        f"({len(main_tok)} of {len(built)} BUILT rows carry it) · **Median seconds/built** {med(sec)}", "",
         f"**pass^1** {rate(first)} — BUILT at the first attempt, over notebooks with any row  ",
         f"**pass@3** {rate(ever)} — BUILT within three attempts, over the same notebooks  ",
         f"**Median usd/built** {med(usd)} ({len(usd)} of {len(built)} BUILT rows carry usd)", "",
@@ -159,6 +163,23 @@ def digest() -> None:
         print(f"{len(ids):>3}  {check}")
 
 
+def digest_add(nid: str, summary: str, lesson: str, rounds: list[str], path=None) -> None:
+    """Put a new entry at the top of the digest (newest first): `## <id>`, the summary, the lesson, then each round file
+    verbatim under "Round n:", newest first. The round number comes from the file name (round2.txt → Round 2)."""
+    path = Path(path or DIGEST)
+    text = path.read_text() if path.exists() else "# Skeptic Digest\n\n"
+    parts = [f"## {nid}", "", summary.strip(), ""]
+    if lesson.strip():
+        parts += [f"Lesson: {lesson.strip()}", ""]
+    for f in rounds:
+        m = re.search(r"round(\d+)", Path(f).name)
+        body = [l for l in Path(f).read_text().strip().splitlines() if not l.strip().startswith("```")]
+        parts += [f"Round {m[1]}:" if m else f"{Path(f).name}:", *body, ""]
+    entry = "\n".join(parts) + "\n"
+    i = text.find("\n## ")
+    path.write_text(text[: i + 1] + entry + text[i + 1:] if i >= 0 else text.rstrip("\n") + "\n\n" + entry)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("add")
@@ -169,8 +190,12 @@ def main() -> int:
     p.add_argument("--abstained", type=int, default=0); p.add_argument("--exploratory", type=int, default=0)
     p.add_argument("--by", default="builder", help="builder; human for a person's /skeptic; harness for a re-verdict")
     p.add_argument("--findings-standing", type=int, help="reviewer findings left in the notebook's review cell")
+    p.add_argument("--tokens-main", type=int, help="the /build-next session's own tokens (scripts/tokens.py)")
     sub.add_parser("summary")
     sub.add_parser("digest", help="recurrence report from learn/digest.md, for the D-10 decision; edits no file")
+    d = sub.add_parser("digest-add", help="a new entry at the top of learn/digest.md, the round files verbatim")
+    d.add_argument("--id", required=True); d.add_argument("--summary", required=True); d.add_argument("--lesson", default="")
+    d.add_argument("rounds", nargs="*", help="reviewer output files, newest first (scratch/<id>/round2.txt round1.txt)")
     c = sub.add_parser("clear-halt", help="a person has dealt with learn/HALT: record it, remove the file, commit both")
     c.add_argument("reason", help="what you did")
     a = ap.parse_args()
@@ -178,6 +203,8 @@ def main() -> int:
         add(a)
     elif a.cmd == "digest":
         digest()
+    elif a.cmd == "digest-add":
+        digest_add(a.id, a.summary, a.lesson, a.rounds)
     elif a.cmd == "clear-halt":
         clear_halt(a.reason)
     else:

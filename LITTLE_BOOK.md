@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 126 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 127 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1319,6 +1319,16 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P5 · decide · `24_pgm/03_filtering/01_bayesian_filtering_kalman_ekf_ukf_particle_filters.ipynb`</sub>
+
+## 21 — Reinforcement Learning
+
+### Exploration vs Exploitation
+
+Picture a ward stocked with five new brands of dressing for the same wound, none known to heal better. Each time a patient needs one, the nurse can *exploit*, reaching for the brand with the best record so far (the largest share of its patients healed), or *explore*, trying a brand that has had fewer goes, since one that failed once may still be the best. A *bandit rule* makes that choice patient by patient; the name comes from slot machines, "one-armed bandits", each paying out at its own unknown rate. Here the brands are five treatments in a trial: each treatment is an *arm*, a *response* is a patient getting better, and an arm's *response rate* is the share of its patients who respond. The usual trial design, *equal allocation*, only explores: every arm gets the same number of patients, in shuffled order. Four *adaptive* rules learn as they go. *Explore then commit* gives each arm the same few patients, then everyone after them the arm with the best record. *ε-greedy* (epsilon-greedy) gives the arm with the best record, except that with a small chance, ε, a patient gets an arm picked at random. *UCB* (upper confidence bound) scores each arm as its record plus a bonus for having had few patients, and gives the highest score; the bonus shrinks as an arm is tried. *Thompson sampling* draws, for each arm, one response rate that its record makes plausible, and gives the arm with the highest draw; an arm with few patients draws widely, so it still wins at times. It starts from a *prior*, a first guess worth a set number of imaginary patients. How much a rule explores is set by its *dial*: the few patients, ε, the size of the bonus, or the prior. *Responders lost*, also called *regret*, adds up how many more patients would on average have responded had everyone got the truly best arm; only a *simulation*, a trial played out by computer from response rates set in advance, can count it. A rule that loses fewer responders gives the worse arms fewer patients, and which patients they get depends on how earlier patients did; the trial's answer about those arms rests on them. This notebook measures both sides on the same simulated trials.
+
+> 📈 *Default arms, {N:,} patients: the fewer responders a tuned rule lost, the further below the truth its arms*
+
+<sub>P3 · decide · `21_reinforcement_learning/01_bandits/01_exploration_vs_exploitation.ipynb`</sub>
 
 ## 27 — Explainability
 

@@ -2,6 +2,65 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 21.01.01
+
+BUILT — 3 reviewer findings standing (F1 TECHNICAL, F2 TECHNICAL, F3 DOMINGOS from round 2), attempt 2.
+
+**What the notebook does.** It compares exploration and exploitation on `synthetic.bandit_arms(5, 42)`, whose response rates are 0.300, 0.530, 0.443, 0.389 and 0.212 (arm 2 best, 0.087 ahead). Five rules are marked against the known rates: equal allocation, explore then commit, ε-greedy, UCB and Thompson sampling. Each rule's dial is tuned on 2,000 tuning arm sets and scored on 2,000 fresh ones, at 100 and 1,000 patients.
+
+**For Ross: the setting.** The arm sets, dial grids, trial lengths, drift patterns and period counts are the notebook's own assumptions. They are labelled ASSUMED but are not in `datasets/ASSUMPTIONS.md`.
+
+**By hand.** UCB1 chooses arms for ten patients, with every index printed.
+
+**Results.**
+- **Experiment 1 (regret).**
+  - At 1,000 patients on fresh trials, the tuned rules lost 21.876 to 43.958 responders, against 133.323 for equal allocation.
+  - ε-greedy led Thompson by 0.28 (SE 0.13) at 100 patients, and trailed it by 6.47 (SE 0.80) at 1,000.
+- **On the default arms**, the fewer responders a tuned rule lost, the further below the truth its reported rates came out:
+
+  | Rule | Responders lost | Reported rates against the truth, on average |
+  |---|---|---|
+  | UCB | 23.0 | 0.097 low |
+  | Thompson | 33.1 | 0.048 low |
+  | Equal allocation | 155.3 | +0.000 |
+
+  - All 33 adaptive dials came out below the truth.
+  - Equal allocation named the wrong arm in 0.043 of single trials, Thompson in 0.021.
+- **Where it breaks.** Two equal arms, with the usual two-proportion test:
+  - with a response rate rising over the trial, the adaptive rules raised false alarms in 0.332 to 0.868 of trials, against 0.044 under equal allocation;
+  - with the rate falling, 0.000 to 0.047;
+  - without drift, Thompson's false alarms were already 0.152;
+  - comparing within ten periods gave 0.018 to 0.116 with rising drift;
+  - re-running Thompson on each trial's own outcomes held 0.044 to 0.050.
+
+**The two reviews.**
+- **Round 1** found three problems, and all three were addressed:
+  - the clinical cell's false-alarm claim did not say which direction of drift;
+  - an average error of 0.001 was read as each trial's error;
+  - noise in the tuning minimum was read as an effect of trial length.
+- **What was added.** A new shared module, `shared/methods/bandits.py`; 979 method tests pass. The main loop looked at all five figures.
+
+**For Ross: the standing findings.**
+- **F1, in the explainer.** The counted loss is said to have the same expectation as the pseudo-regret "and more spread". The reviewer's re-run found less spread for UCB at c = 0.25 (SD 24.08 against 25.55).
+- **F2, in the explainer.** "c < 1 carries no such guarantee" is false for 1/√2 < c < 1. There, α-UCB with α = 4c² > 2 has a logarithmic bound. No result changes, because every c < 1 on the grid is at most 0.7.
+- **F3, in Experiment 1.** The revision's "their tuned moves did not hold up" takes the fresh-trial minimum as the true best dial.
+  - For UCB the move did hold: c = 0.15 lost 6.04 against 6.31 for c = 0.25 at 100 patients, and 29.21 against 21.88 at 1,000.
+  - For ε-greedy and Thompson it is unresolved.
+
+Lesson: a fix that swaps "the tuned dial moved" for "the fresh-trial minimum did not" trades one noisy minimum for another. Compare the two dials paired on the same fresh trials, with their SE, before saying a move held or failed. And "same expectation, more spread" holds only under its theorem's conditions; adaptive allocation can make the outcome noise covary with the regret.
+
+Round 2:
+F1: TECHNICAL — cell 2 (explainer, Technical paragraph) — "the counted loss Σₜ (yₜ(a*) − yₜ(aₜ)) has the same expectation and more spread" is stated as a general result, but it fails for the notebook's own winning rule. Less spread means the outcome noise covaries negatively with the pseudo-regret, which adaptive allocation allows — I re-ran cell 6's default-arm trials with the same outcome table and seed; the re-run reproduces the printed 23.0 / 33.1 / 43.7 / 51.5 / 155.3 lost. For UCB c = 0.25 the pseudo-regret SD is 25.55 and the counted-loss SD is 24.08; paired-bootstrap 95% CI of the difference −2.36 to −0.57. Thompson m = 0.5 is a tie (17.76 vs 17.80). Scripts: /private/tmp/claude-501/s/511187165038/scratchpad/chk/spread.py and /private/tmp/claude-501/s/511187165038/scratchpad/chk/fresh.py
+F2: TECHNICAL — cell 2 (explainer, Technical paragraph) — "c < 1 carries no such guarantee" is false for 1/√2 < c < 1 — the notebook's index wins/pulls + c·√(2 ln t / pulls) is α-UCB's μ̂ + √(α ln t / 2N) with α = 4c². For α > 2, Bubeck and Cesa-Bianchi (2012, Theorem 2.1) bound it by Σ_{j: Δⱼ>0} (8c² ln n / Δⱼ + α/(α − 2)), a logarithmic bound of the same form with a leading constant below UCB1's 8. The sentence holds only for c ≤ 0.707. That range happens to cover every c < 1 the grid searched (0 to 0.7), so no result changes; the claim as written is wrong.
+F3: DOMINGOS — cell 7 (Experiment 1 result, "Tuning and length changed the order") — "ε-greedy's, UCB's and Thompson's stayed at 0.10, 0.20 and 0.25, so their tuned moves did not hold up" treats the fresh-trial minimum as the true best dial. That minimum is itself a minimum of noisy scores, the optimism cell 2 warns about. For UCB the notebook's own fresh scores show the move held — cell 6 dial table, fresh columns: at 100 patients c = 0.15 lost 6.04 against 6.31 at c = 0.25; at 1,000 patients c = 0.25 lost 21.88 against 29.21 at c = 0.15 (paired on the same fresh trials: +0.27, SE 0.11; −7.33, SE 0.92). The fresh minimum c = 0.20 is within one paired SE of the tuned dial at each length (−0.07, SE 0.10 at 100; +0.53, SE 0.64 at 1,000). For Thompson and ε-greedy the 1,000-patient tuned dial trailed by 0.70 (SE 0.47) and 0.93 (SE 0.58): unresolved, not refuted. Scripts: /private/tmp/claude-501/s/511187165038/scratchpad/chk/move.py and /private/tmp/claude-501/s/511187165038/scratchpad/chk/fresh.py
+
+Round 1:
+F1: LEVEL — cell 10 (Clinical Reading, opening paragraph) — The sentence "Wrong one way, an adaptive rule skews reported rates and, if response drifts over the trial, raises false alarms" is written as a general fact about real trials. The notebook only raised false alarms when the response rate was rising. When the rate was falling, false alarms went down under every adaptive rule. — Cell 8 table, ordinary test, no drift → falling: explore then commit 0.051 → 0.047, ε-greedy 0.050 → 0.036, UCB 0.034 → 0.000, Thompson 0.152 → 0.045. The rise to 0.332–0.868 appears only in the rising rows.
+F2: TECHNICAL — cell 10 (What a clinician would do differently, first bullet) — The bullet says "equal allocation reported every default-arm rate within 0.001 of the truth". That 0.001 is the error averaged over 2,000 trials (the bias), not how close any one trial's reported rate came. The advice "if it is the answer… equal allocation" rests on this. — Cell 6 prints the 0.001 figures under the header "observed response rate minus the true rate, averaged over trials". In those same default-arm trials, equal allocation named the wrong arm in 0.043 of runs ("wrong arm named 0.043"). That could not happen if each trial's rates were within 0.001 of the truth, because arm 2 leads arm 3 by 0.087 (cell 1).
+F3: DOMINGOS — cell 7 ("So did length") — The bullet says "Every tuned dial moved with length … tuning needs the length in advance, Thompson a prior too". For ε-greedy and Thompson this treats noise in the tuning minimum as an effect of trial length. — Cell 6 dial table, fresh trials at 1,000 patients: the dial tuned for 100 patients did better than the dial tuned for 1,000. ε-greedy: ε = 0.1 lost 34.57, ε = 0.07 lost 35.50. Thompson: m = 0.25 lost 28.33, m = 0.5 lost 29.03. UCB's best fresh dial was c = 0.2 at both lengths (5.97 and 21.35). Only explore then commit's move from 5 to 30 holds on the fresh trials (8.67 at 100 patients, 43.96 at 1,000).
+U1: TECHNICAL — Unknown — Cells 7 and 10 say the order "turned on length" (ε-greedy ahead of Thompson by 0.28, SE 0.13, at 100 patients). For 100 patients, Thompson's tuning chose m = 0.25, the lowest value on its grid, and fresh losses were still falling towards that edge (7.73 at m = 0.5, 7.39 at m = 0.25). Deciding whether the lead comes from length or from the grid's edge needs Thompson scored at m below 0.25.
+U2: TECHNICAL — Unknown — Cell 2 says UCB with c < 1 "carries no such guarantee". If "such" means any logarithmic regret bound, the claim fails for c above about 0.71: the index c·√(2 ln t/Nⱼ) is α-UCB with α = 4c², which has such a bound whenever α > 2. Deciding it needs the sentence to say whether it means only Auer et al.'s Theorem 1.
+
 ## 27.02.02
 
 BUILT — 2 reviewer findings standing (F1 TECHNICAL, F2 DOMINGOS from round 2) and one open question, attempt 2.

@@ -547,3 +547,12 @@
 - Tue 22 Dec 02:29 — 27.02.02 attempt 2 validate --execute: PASS 13 of 13 gates, re-executes clean, 970 method tests pass, md5 unchanged (d111ac15…). Skeptic round 2 launched.
 - Tue 22 Dec 02:48 — 27.02.02 skeptic round 2: REVISE — F1 TECHNICAL (17 and 23 sit on a floor the set-up fixes), F2 DOMINGOS (anchor precision is the search's own biased estimate). U1 RASHOMON open. No second revision; finishing as BUILT with 2 standing. Digest numbers checked against saved outputs.
 - Tue 22 Dec 02:48 — 27.02.02 BUILT attempts=2 skeptic=REVISE standing=2; committed. Next: next.py.
+- Tue 22 Dec 02:48 — 21.01.01 started (attempt 1). Builder launched; brief in scratch/21.01.01/brief.md.
+- Tue 22 Dec 03:43 — 21.01.01 builder reported: gates pass, run 23 s, 1,495 words outside explainer, new shared/methods/bandits.py (8 functions, 8 tests; 979 method tests). Independent check running.
+- Tue 22 Dec 03:43 — 21.01.01: all five figures exported and viewed by the main loop; titles agree with the plotted values.
+- Tue 22 Dec 03:43 — 21.01.01 attempt 1 validate --execute: PASS 13 of 13 gates, re-executes clean, 979 method tests pass, md5 unchanged (03220503…). Skeptic round 1 launched.
+- Tue 22 Dec 03:56 — 21.01.01 skeptic round 1: REVISE — F1 LEVEL (false alarms rose only with rising drift; falling lowered them), F2 TECHNICAL (0.001 is the mean error, not each trial's), F3 DOMINGOS (only explore-then-commit's dial move holds on fresh trials). U1, U2 unknowns. Findings verified against cells 6–8, 10. Revision sent to the builder (attempt 2); pre-revision copy saved.
+- Tue 22 Dec 04:03 — 21.01.01 builder reported revision (attempt 2): F1–F3 fixed in cells 7 and 10 only (no code change), 1,499 words outside explainer, gates pass; it also aligned its own quiz file (learn/queue/21.01.01.quiz.md) with the corrected claims — accepted (ASSUMED: the quiz travels with the notebook). Compare and independent check running.
+- Tue 22 Dec 04:04 — 21.01.01 attempt 2 validate --execute: PASS 13 of 13 gates, re-executes clean, 979 method tests pass, md5 unchanged (2a83be56…). Skeptic round 2 launched.
+- Tue 22 Dec 04:20 — 21.01.01 skeptic round 2: REVISE — F1 TECHNICAL (more spread claim fails for UCB c = 0.25), F2 TECHNICAL (no guarantee for c < 1 false for 1/√2 < c < 1), F3 DOMINGOS (fresh minimum taken as truth; UCB's move held). No second revision; finishing as BUILT with 3 standing. Digest numbers checked against saved outputs.
+- Tue 22 Dec 04:20 — 21.01.01 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.

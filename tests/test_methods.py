@@ -8827,3 +8827,97 @@ def test_local_nearest_change():
     assert c["value"] == approx([0.4]) and c["distance"] == approx([0.6])               # a tie goes to the smaller value
     c = lc.nearest_change(lambda Z: Z[:, 0] + Z[:, 1], [[1, 1]], [[0.5], [0.5]], [1, 1], 2)
     assert c["item"].tolist() == [0]                                                  # and across items to the lower index
+
+
+# ── bandits (21.01.01) ──────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import bandits as bd  # noqa: E402
+
+
+def test_bandits_ucb_index():
+    assert bd.ucb_index(1, 1, 5, 1) == approx(2.79412258)
+    assert bd.ucb_index(0, 1, 5, 1) == approx(1.79412258)
+    assert bd.ucb_index(2, 4, 10, 0.5) == approx(1.03649176)
+    assert bd.ucb_index([1, 0], [1, 1], 5) == approx([2.79412258, 1.79412258])
+    assert bd.ucb_index(3, 4, 7, 0) == approx(0.75)                                    # c = 0: the observed rate, the greedy rule
+
+
+def test_bandits_allocate():
+    Y = np.zeros((1, 12, 2), bool)
+    Y[..., 0] = True                                                                  # arm 0 always responds, arm 1 never
+    assert bd.allocate(Y, "egreedy", 0.0)[0].tolist() == [0, 1] + [0] * 10
+    assert bd.allocate(Y, "ucb", 1.0)[0, :3].tolist() == [0, 1, 0]
+    e = bd.allocate(Y, "etc", 2, seed=3)[0]
+    assert sorted(e[:4].tolist()) == [0, 0, 1, 1] and (e[4:] == 0).all()
+    assert sorted(bd.allocate(Y[:, :4], "equal", seed=4)[0].tolist()) == [0, 0, 1, 1]
+    assert (bd.allocate(Y, "etc", 6) == bd.allocate(Y, "equal")).all()                 # m·k ≥ n never commits: equal allocation
+    T = bd.allocate(np.repeat(Y[:, :3], 40000, 0), "thompson", (1, 1), seed=5)        # Beta(2, 1) against Beta(1, 2): 5/6
+    split = T[:, 0] != T[:, 1]
+    assert abs((T[split, 2] == 0).mean() - 5 / 6) < 0.015
+    rng = np.random.default_rng(6)                                                    # every UCB choice is a largest index
+    Z, rows = rng.random((50, 30, 4)) < [0.2, 0.4, 0.5, 0.6], np.arange(50)
+    A, P, W = bd.allocate(Z, "ucb", 0.5, seed=7), np.zeros((50, 4)), np.zeros((50, 4))
+    for t in range(30):
+        if t < 4:
+            assert (A[:, t] == t).all()
+        else:
+            v = bd.ucb_index(W, P, t, 0.5)
+            assert (v[rows, A[:, t]] >= v.max(1) - 1e-12).all()
+        P[rows, A[:, t]] += 1
+        W[rows, A[:, t]] += Z[rows, t, A[:, t]]
+    with pytest.raises(ValueError):
+        bd.allocate(Y, "softmax", 1.0)
+
+
+def test_bandits_tally():
+    Y = np.zeros((1, 3, 2), bool)
+    Y[0, 0, 0] = True                                                                 # the arms given gave 1, 0, 0
+    P, W = bd.tally([[0, 1, 0]], Y)
+    assert P.tolist() == [[2, 1]] and W.tolist() == [[1, 0]]
+    P, W = bd.tally([[0, 1, 0]], Y, upto=2)
+    assert P.tolist() == [[1, 1]] and W.tolist() == [[1, 0]]
+
+
+def test_bandits_regret():
+    assert bd.regret([[0, 1, 0]], [0.3, 0.5])[0] == approx([0.2, 0.2, 0.4])
+    assert bd.regret([[0, 1], [1, 1]], [[0.3, 0.5], [0.6, 0.1]]) == approx(np.array([[0.2, 0.2], [0.5, 1.0]]))
+    rng = np.random.default_rng(8)                                                    # same mean as the responders counted
+    p = np.array([0.3, 0.5, 0.4])
+    Y = rng.random((4000, 200, 3)) < p
+    arm = bd.allocate(Y, "egreedy", 0.2, seed=9)
+    counted = Y[:, :, 1].sum(1) - np.take_along_axis(Y, arm[..., None].astype(int), 2)[..., 0].sum(1)
+    assert abs(bd.regret(arm, p)[:, -1].mean() - counted.mean()) < 0.5
+
+
+def test_bandits_named_arm():
+    assert bd.named_arm([[2, 1, 0]], [[1, 1, 0]]).tolist() == [1]
+    assert {int(bd.named_arm([[2, 2]], [[1, 1]], seed=s)[0]) for s in range(20)} == {0, 1}
+    assert bd.named_arm([[0, 3]], [[0, 0]]).tolist() == [1]                            # an arm nobody had is never named
+
+
+def test_bandits_ucb1_bound():
+    assert bd.ucb1_bound([0.5, 0.3], 100) == approx(185.06478107)
+    assert bd.ucb1_bound([0.5, 0.3], 100) > 100 * 0.2                                  # above the worst possible: rules nothing out
+
+
+def test_bandits_stratified_test():
+    r = bd.stratified_test([[0, 0, 1, 1, 0, 1, 1, 1]], [[0, 0, 1, 0, 1, 1, 1, 1]], 2)
+    assert r["z"] == approx(1.0) and r["p"] == approx(0.31731051)
+    a, y = np.array([0, 0, 0, 1, 1, 1, 1, 0, 1, 0]), np.array([1, 0, 0, 1, 1, 0, 1, 0, 1, 1])
+    z = st.two_proportion_test(y[a == 1].sum(), (a == 1).sum(), y[a == 0].sum(), (a == 0).sum())["z"]
+    assert bd.stratified_test([a], [y], 1)["z"] == approx(z * math.sqrt(9 / 10))       # one period: pooled z × √((N − 1)/N)
+
+
+def test_bandits_rerandomisation_test():
+    y, arm = np.array([[1, 0, 1]] * 2, bool), np.array([[0, 1, 0], [0, 1, 1]])
+    r = bd.rerandomisation_test(y, arm, "egreedy", 1.0, reruns=4000, seed=1)
+    assert r["z"] == approx([-1.7320508, -0.8660254])
+    assert abs(r["p"][0] - 0.5) < 0.03 and r["p"][1] == 1
+    rng = np.random.default_rng(2)                                                    # two equal arms whose rate rises 0.3 to 0.7
+    Y = np.repeat(rng.random((400, 300, 1)) < np.linspace(0.3, 0.7, 300)[None, :, None], 2, 2)
+    A = bd.allocate(Y, "thompson", (1, 1), seed=3)
+    yy = Y[:, :, 0]
+    r = bd.rerandomisation_test(yy, A, "thompson", (1, 1), reruns=50, seed=4)
+    P, W = bd.tally(A, Y)
+    plain = st.two_proportion_test(W[:, 1], P[:, 1], W[:, 0], P[:, 0])
+    assert r["z"] == approx(plain["z"])
+    assert (plain["p"] < 0.05).mean() > 0.15 and (r["p"] <= 0.05).mean() < 0.09

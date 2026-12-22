@@ -9827,3 +9827,66 @@ def test_embeddings_note_vectors():
     assert F.tolist() == [[0.5, 1], [0, 0]] and used.tolist() == [2, 0]
     F, used = em.note_vectors([["z"]], [[1, 0], [0, 2]], ["a", "b"], oov=lambda w: [4, 4])
     assert F.tolist() == [[4, 4]] and used.tolist() == [1]
+
+
+# ── ranking: referral matrix, walk matrix, PageRank, HITS (13.01.01) ──────────────────────────────────────────────────
+from shared.methods import ranking as rk  # noqa: E402
+
+FIG3 = ([0, 0, 1, 2], [1, 2, 2, 0], 3)                                       # Page et al.'s Figure 3: A → B, A → C, B → C, C → A
+
+
+def test_ranking_adjacency():
+    A = rk.adjacency(*FIG3)
+    assert A.tolist() == [[0, 1, 1], [0, 0, 1], [1, 0, 0]]
+    assert A.sum(0).tolist() == [1, 1, 2] and A.sum(1).tolist() == [2, 1, 1]
+    assert rk.adjacency([0, 0], [1, 1], 2, weight=[2, 3]).tolist() == [[0, 5], [0, 0]]       # repeated edges add
+    with pytest.raises(ValueError):
+        rk.adjacency([0], [3], 3)
+
+
+def test_ranking_walk_matrix():
+    assert rk.walk_matrix(rk.adjacency(*FIG3)).tolist() == [[0, 0.5, 0.5], [0, 0, 1], [1, 0, 0]]
+    S = rk.walk_matrix(rk.adjacency([0, 0, 1, 1, 2], [1, 2, 2, 3, 0], 4))
+    assert S[1].tolist() == [0, 0, 0.5, 0.5] and S[3].tolist() == [0.25] * 4 and S.sum(1) == approx(np.ones(4))
+    assert rk.walk_matrix(np.zeros((2, 2)), teleport=[3, 1]).tolist() == [[0.75, 0.25], [0.75, 0.25]]
+    with pytest.raises(ValueError):
+        rk.walk_matrix([[0, -1], [1, 0]])
+
+
+def test_ranking_pagerank():
+    A = rk.adjacency(*FIG3)
+    one = rk.pagerank(A, d=1.0, max_iter=1)
+    assert one["scores"] == approx([1 / 3, 1 / 6, 1 / 2]) and one["iterations"] == 1 and not one["converged"]
+    assert rk.pagerank(A, d=1.0, tol=1e-12)["scores"] == approx([0.4, 0.2, 0.4], abs=1e-10)
+    r = rk.pagerank(A, d=0.85, tol=1e-13)
+    assert np.round(r["scores"], 4).tolist() == [0.3878, 0.2148, 0.3974] and r["converged"]
+    rA, rB, rC = r["scores"]
+    assert [rA, rB, rC] == approx([0.05 + 0.85 * rC, 0.05 + 0.425 * rA, 0.05 + 0.85 * (0.5 * rA + rB)])
+    exact = 0.15 * np.linalg.solve(np.eye(3) - 0.85 * rk.walk_matrix(A).T, np.full(3, 1 / 3))
+    assert r["scores"] == approx(exact, abs=1e-12)
+    dl = r["deltas"]
+    assert (dl[1:] <= 0.85 * dl[:-1] + 1e-15).all()                          # δ_{k+1} ≤ d·δ_k
+    A4 = rk.adjacency([0, 0, 1, 1, 2], [1, 2, 2, 3, 0], 4)                    # a dangling unit: mass is kept
+    assert rk.pagerank(A4, d=0.85)["scores"].sum() == approx(1.0)
+    assert rk.pagerank(A, d=0.0)["scores"] == approx([1 / 3] * 3)
+    assert rk.pagerank(A, d=0.5, teleport=[1, 0, 0])["scores"].sum() == approx(1.0)
+    with pytest.raises(ValueError):
+        rk.pagerank(A, d=1.5)
+
+
+def test_ranking_hits():
+    A = rk.adjacency(*FIG3)
+    one = rk.hits(A, max_iter=1)
+    assert one["hub"] == approx([0.5, 1 / 3, 1 / 6]) and one["authority"] == approx([1 / 9, 1 / 3, 5 / 9])
+    h = rk.hits(A, tol=1e-12)
+    phi = (1 + math.sqrt(5)) / 2
+    assert h["authority"] == approx([0, 1 / (1 + phi), phi / (1 + phi)], abs=1e-9)
+    assert h["hub"] == approx([phi / (1 + phi), 1 / (1 + phi), 0], abs=1e-9) and h["converged"]
+    assert np.linalg.eigvalsh(A.T @ A) == approx([(3 - math.sqrt(5)) / 2, 1, (3 + math.sqrt(5)) / 2])
+    B = rk.adjacency([0, 0, 1, 1], [2, 3, 2, 3], 4)                           # two referrers, two receivers: a = h = equal shares
+    hb = rk.hits(B)
+    assert hb["authority"] == approx([0, 0, 0.5, 0.5]) and hb["hub"] == approx([0.5, 0.5, 0, 0])
+    with pytest.raises(ValueError):
+        rk.hits(np.zeros((2, 2)))
+    with pytest.raises(ValueError):
+        rk.hits(rk.adjacency([0], [1], 2), start=[0, 1])                      # the start sits only on a unit that refers no one

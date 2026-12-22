@@ -2,6 +2,26 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 13.01.01
+
+BUILT; 0 standing (round 2 PASS; round 1's five findings, F1 and F4 🔬, F2 and F3 🗣️ and F5 FIGURES, were fixed by the revision); it runs PageRank and HITS by hand on the paper's three-page example and then on 20 synthetic referral networks, asking how well each finds the units the generator makes referrals converge on, and what sets how long a refresh takes.
+
+Lesson: Round 1's chief mistake, fixed: a paper's parameter was matched to today's convention instead of derived from the paper's own equation (PageRank's ‖E‖₁ = 0.15 gives d = 1/1.15 ≈ 0.870, not 0.85), and the error sat first in the library brief, which every later notebook reads.
+
+Round 2:
+VERDICT: PASS
+Checks run: round-1 F1–F5 all fixed (F1: the 🔬 now derives d = 1/(1 + ‖E‖₁) = 1/1.15 ≈ 0.870 from eq. 1. This matches the paper's Definition 1, §2.7 and §6 and cell 4's printed A 0.3894, B 0.2128, C 0.3978. The 🗣️, cell 7 and the CENTRAL legend now call 0.85 networkx's default. F2: cells 0, 2 and 13 now say the hubs sought are HITS's authorities and that the hub score rates sending. F3: cell 13 now says the generator, which draws receivers by specialty and site alone (datasets/__init__.py load_referrals), cannot answer the premise. F4: the 🔬 now gives the closed-class condition for d = 1, confirmed by a periodic-class test (oscillates) and a two-class test (the limit depends on the start). F5: the by-hand suptitle now reports the shrinkage rates 0.7071, 0.6010 and 0.3820 that the right panel plots). The changed cells 0, 2, 4, 6, 7 and 13 were checked against G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, 🔬, 🗣️, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, SHCHUR, ZENG, LOTTERY, LLM, PROSPECTIVE and JAGGED (two attempts: the build and one revision).
+ATTEMPTS: 2
+
+Round 1:
+VERDICT: REVISE
+F1: 🔬 — cell 2 (explainer, 🔬), carried into cell 2 🗣️, cell 6's CENTRAL figure and cell 7 — "(Page et al. 1998, eq. 1 with E = (1 − d)v; the paper's ‖E‖₁ = 0.15 gives d = 0.85)" is false — The paper's Definition 1 reads "R′(u) = c Σ R′(v)/N_v + cE(u) (1) such that c is maximized and ‖R′‖₁ = 1", and later "most experiments with an E vector that is uniform over all web pages with ‖E‖₁ = 0.15". Summing (1) over u, with dangling links removed as the paper does, gives 1 = c(1 + ‖E‖₁), so c = 1/1.15 ≈ 0.870: a jump with chance 0.130, not 0.15. Equivalently, E = (1 − d)v in (1) gives damping 1/(2 − d), not d. On cell 4's three clinicians, (1) with ‖E‖₁ = 0.15 gives A 0.3894, B 0.2128, C 0.3978, which is rk.pagerank at d = 1/1.15, not the cell's d = 0.85 output (A 0.3878, B 0.2148, C 0.3974). The 🗣️ "(0.85 in the original paper)", cell 7's "at the paper's 0.85" and the CENTRAL figure's legend "the paper's d = 0.85" rest on this conversion.
+F2: 🗣️ — cells 0, 2 and 13 — "hub" names both ends of a referral and the Clinical Reading never says which — The hook asks for "the hubs of a referral network, the units referrals converge on", and cell 13 defines "*Designed hubs*: … favoured four to one as receivers". The 🗣️ paragraph defines HITS's "*hub score*" as "how much it refers to good receivers", the sending side. Cell 13 defines neither hub score nor authority, then reports "HITS authority found the designed hubs (AUC 0.911); hub score did not (0.486)" and advises "read HITS's hub and authority lists apart". A nurse carrying the hook's meaning reads a hub score failing to find hubs, and nothing tells them that what they call hubs, HITS calls authorities.
+F3: 🗣️ — cell 13 (What a clinician would do differently vs What they must not conclude) — the cell answers its own question both ways — "does a referral from a high-ranked unit say more about its receiver? Here it did not (Experiments 1 and 2)" against "whether a referral from a high-ranked unit counts for more is untested here". The first cites the experiments for an answer the generator fixed. The same cell says "here receivers were drawn by specialty and site alone", so no experiment here could have answered yes.
+F4: 🔬 — cell 2 (explainer, 🔬) — "With d = 1 there is no contraction: convergence needs S irreducible and aperiodic" gives a sufficient condition as a necessary one — Take four units with referrals 0→1, 1→2, 2→3, 3→1, 1→3. No one refers to unit 0, so S is reducible; {1, 2, 3} has cycles of length 3 and 2, so it is aperiodic. rk.pagerank(A, d=1.0) converges in 78 steps to (0, 0.4, 0.2, 0.4) from the uniform start, and to the same vector from (0.7, 0.1, 0.1, 0.1). One aperiodic closed class is enough.
+F5: FIGURES — cell 4 (by-hand figure) — the suptitle's last clause, "HITS gives A no authority", is not in the figure — The left panel plots PageRank shares by step and the right panel the L1 change per step; neither plots a HITS authority score, so the figure cannot show the result its title reports.
+ATTEMPTS: 1
+
 ## 12.02.01
 
 BUILT; 0 standing (round 2 PASS; round 1's four findings, F1 LEVEL, F2 DOMINGOS, F3 🔬 and F4 FIGURES, were fixed by the revision); it trains Word2Vec, GloVe and FastText on synthetic triage notes and tests whether their vectors name an unseen patient's complaint better than word counts, with few labels and with misspelt symptoms.

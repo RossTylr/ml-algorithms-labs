@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 133 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 134 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1248,6 +1248,16 @@ A new nurse who has never met the word "wheeze" can still guess it belongs with 
 > 📈 *Word2Vec, FastText: {mean(*
 
 <sub>P1 · predict · `12_text_topics/02_embeddings/01_word_embeddings_word2vec_glove_fasttext.ipynb`</sub>
+
+## 13 — Graph & Network (Unsupervised)
+
+### PageRank & HITS
+
+Think of referral letters as roads between units, the clinicians and teams that refer patients. PageRank follows one imaginary patient along those roads. At each stop, with chance *d*, the *damping factor* (0.85 unless another value is given), the patient is referred on along one of that unit's referrals, picked at random; otherwise the journey ends and a new patient starts at a unit picked at random. A unit that refers no one would trap the patient, so from there the patient starts again anywhere. Run this for a very long time: a unit's PageRank is the share of all stops made there. A unit ranks high when many units refer to it, or when a few high-ranking units do, and a referral from a unit that refers to many others passes on less than one from a unit that refers to few. HITS gives every unit two scores instead of one. Its *authority* says how much it is referred to by good referrers: the receiving side. The hubs this notebook looks for, the units referrals converge on, are what HITS calls authorities. Its *hub score*, despite the name, says how much it refers to good receivers: the sending side. Each is defined by the other, so HITS starts with equal hub scores, works out the authorities, then the hub scores from those, and goes back and forth until nothing changes. Both methods see only who refers to whom: not what a unit does, how busy it is, or how many patients each referral carried. Both repeat one step until the scores stop moving, so the number of repeats sets how long each refresh of the ranking takes.
+
+> 📈 *Hub recovery fell from {m[0.05]:.3f} at d = 0.05 to {m[0.99]:.3f} at d = 0.99,\nbelow counting referrals received ({mi:.3f}) at every d (20 networks)*
+
+<sub>P4 · explain · `13_graph_unsupervised/01_ranking/01_pagerank_hits.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

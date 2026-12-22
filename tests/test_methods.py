@@ -9095,3 +9095,116 @@ def test_mdp_walk():
     v = mdp.value_iteration(m["P"], m["R"])
     w = mdp.walk(spec, v["plan"], runs=4000)                                           # the model typed from the code agrees
     assert abs(w["reward"].mean() - v["V"][m["start"]]) < 4 * w["reward"].std() / 4000 ** 0.5
+
+
+# ── td (21.02.02) ───────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import td  # noqa: E402
+
+TOY3 = {**_grid([[0, 0, 0], [0, 1, 0], [0, 0, 0]], [[0, 1, 0], [0, 0, 0], [0, 0, 0]], (2, 2)), "size": 3, "threat_risk": 0.0}
+SCRIPT = [RIGHT, LEFT, RIGHT, RIGHT, DOWN, DOWN]                     # P → T → P → T → (0, 2) → (1, 2) → Role 2
+EP3 = [{"states": [0, 1, 0, 1, 2, 5, 8], "actions": SCRIPT, "rewards": [-0.04] * 5 + [0.96], "end": "arrived"}]
+STRIP = _grid([[0, 0]], [[0, 0]], (0, 1))                             # start, then Role 2 to the right
+
+
+def test_td_soft_rule():
+    assert td.soft_rule([1, 3], 0.2) == approx(np.array([[0.05, 0.85, 0.05, 0.05], [0.05, 0.05, 0.05, 0.85]]))
+    assert td.soft_rule([2], 0.0).tolist() == [[0, 0, 1, 0]] and td.soft_rule([0, 1], 1.0) == approx(np.full((2, 4), 0.25))
+
+
+def test_td_slip_model():
+    m = mdp.evac_model(STRIP, stabilised=False)
+    P, R = td.slip_model(m["P"], m["R"], 0.4)
+    assert R[0, RIGHT] == approx(0.66) and P[0, RIGHT, 0] == approx(0.3) and P[0, UP, 0] == approx(0.9)
+    assert mdp.value_iteration(P, R)["V"][0] == approx(0.66 / 0.7)
+    P0, R0 = td.slip_model(m["P"], m["R"], 0.0)
+    assert (P0 == m["P"]).all() and (R0 == m["R"]).all()
+
+
+def test_td_rule_values():
+    m = mdp.evac_model(STRIP, stabilised=False)
+    rule = td.soft_rule([RIGHT, UP], 0.4)                             # right w.p. 0.7, a bump w.p. 0.3
+    k = td.rule_values(m["P"], m["R"], rule, 0)
+    assert k["V"][0] == approx(0.942857, abs=1e-6) and k["visits"][0] == approx(1.428571, abs=1e-6)
+    k2 = td.rule_values(m["P"], m["R"], rule, 0, horizon=2)
+    assert k2["V"][0] == approx(0.858) and k2["visits"][0] == approx(1.3)
+    with pytest.raises(ValueError):
+        td.rule_values(m["P"], m["R"], td.soft_rule([UP, UP], 0.0), 0)    # bumps the wall for ever
+    half = td.rule_values(m["P"], m["R"], td.soft_rule([UP, UP], 0.0), 0, gamma=0.5)          # discounted, it is finite
+    assert half["V"][0] == approx(-0.08) and half["visits"][0] == approx(2.0)
+
+
+def test_td_plan_values():
+    m = mdp.evac_model(G23, stabilised=False)
+    plans = [[RIGHT, RIGHT, DOWN, UP, UP, UP], [DOWN, UP, UP, RIGHT, RIGHT, UP]]
+    out = td.plan_values(m, plans, 24)
+    assert out["V"][:, 0] == approx([0.688, 0.80]) and out["arrive"][:, 0] == approx([0.9, 1.0])
+    short = td.plan_values(m, plans, 2)
+    assert short["V"][:, 0] == approx([-0.176, -0.16]) and short["arrive"][:, 0] == approx([0, 0])
+    m42 = mdp.evac_model(load_evac())
+    pl = np.random.default_rng(0).integers(0, 4, (3, 72))
+    pe = [mdp.policy_evaluation(m42["P"], m42["R"], p, horizon=24) for p in pl]
+    assert np.abs(td.plan_values(m42, pl, 24)["V"] - pe).max() < 1e-12 and td.plan_values(m42, pl[0], 24)["V"].shape == (72,)
+    with pytest.raises(ValueError):
+        td.plan_values({**m, "P": td.slip_model(m["P"], m["R"], 0.2)[0]}, plans, 24)
+
+
+def test_td_play():
+    spec = load_evac()
+    ep = td.play({**spec, "threat_risk": 0.0}, [[DOWN] * 5 + [RIGHT] * 5], 99)[0]
+    assert sum(ep["rewards"]) == approx(0.36) and ep["end"] == "arrived" and ep["states"] == [0, 6, 12, 18, 24, 30, 31, 32, 33, 34, 35]
+    assert td.play(TOY3, [SCRIPT], 1, flag=False)[0]["states"] == EP3[0]["states"]
+    assert td.play(TOY3, [SCRIPT[:2]], 1)[0]["end"] == "script"
+    m = mdp.evac_model(spec)
+    rule = td.soft_rule(mdp.value_iteration(m["P"], m["R"])["plan"], 0.1)
+    g = np.array([sum(e["rewards"]) for e in td.play(spec, rule, 4000, seed=1)])   # the played runs agree with the model
+    assert abs(g.mean() - td.rule_values(m["P"], m["R"], rule, m["start"], horizon=24)["V"][m["start"]]) < 4 * g.std() / 4000 ** 0.5
+
+
+def test_td_mc():
+    h = td.mc(EP3, 9, [0.5, 0.1])
+    assert h.shape == (2, 2, 9) and h[-1, 0, [0, 1, 2, 5]] == approx([0.80, 0.84, 0.46, 0.48])
+    assert h[-1, 1, [0, 1, 2, 5]] == approx([0.16, 0.168, 0.092, 0.096]) and (h[0] == 0).all()
+    _, log = td.mc(EP3, 9, [0.5], log=True)
+    assert [d["G"] for d in log] == approx([0.76, 0.80, 0.84, 0.88, 0.92, 0.96])
+
+
+def test_td_td0():
+    h, log = td.td0(EP3, 9, [0.5], log=True)
+    assert h[-1, 0, [0, 1, 2, 5]] == approx([-0.045, -0.035, -0.02, 0.48])
+    assert [d["target"] for d in log] == approx([-0.04, -0.06, -0.07, -0.04, -0.04, 0.96])
+
+
+def test_td_td_lambda():
+    assert td.td_lambda(EP3, 9, [0.5, 0.2], 0) == approx(td.td0(EP3, 9, [0.5, 0.2]))
+    assert td.td_lambda(EP3, 9, [0.5], 1, online=False) == approx(td.mc(EP3, 9, [0.5]))
+    assert td.td_lambda(EP3, 9, [0.5], 0.5, online=False)[-1, 0, 0] == approx(0.00125)
+    first = td.td_lambda(EP3, 9, [0.5], 1, online=False, trace="replacing")[-1, 0]     # first-visit Monte Carlo
+    assert first[[0, 1, 2, 5]] == approx([0.38, 0.40, 0.46, 0.48])
+    with pytest.raises(ValueError):
+        td.td_lambda(EP3, 9, [0.5], 0.5, trace="dutch")
+
+
+def test_td_sarsa():
+    log = td.sarsa(TOY3, 0, 0.5, 0.0, flag=False, script=[SCRIPT], log=True)["log"]
+    assert [d["target"] for d in log] == approx([-0.04, -0.06, -0.04, -0.04, -0.04, 0.96])
+    assert [d["new"] for d in log] == approx([-0.02, -0.03, -0.03, -0.02, -0.02, 0.48]) and log[1]["next"] == RIGHT
+    with pytest.raises(ValueError):
+        td.sarsa(TOY3, 0, 0.5, 0.0, flag=False, script=[SCRIPT[:3]])
+    m = mdp.evac_model(TOY3, stabilised=False)
+    out = td.sarsa(TOY3, 2000, 0.2, 0.1, seed=3, flag=False, checkpoints=(2000,))
+    assert td.plan_values(m, out["plans"][-1], 24)["V"][0] == approx(mdp.value_iteration(m["P"], m["R"])["V"][0])
+    assert out["returns"].shape == (2000,) and out["arrived"].mean() > 0.9 and not out["hit"].any()
+
+
+def test_td_q_learning():
+    log = td.q_learning(TOY3, 0, 0.5, 0.0, flag=False, script=[SCRIPT], log=True)["log"]
+    assert [d["target"] for d in log] == approx([-0.04, -0.04, -0.04, -0.04, -0.04, 0.96])
+    assert [d["new"] for d in log] == approx([-0.02, -0.02, -0.03, -0.02, -0.02, 0.48])
+    m = mdp.evac_model(TOY3, stabilised=False)
+    q = td.q_learning(TOY3, 2000, 0.5, 0.3, seed=3, flag=False)["Q"]   # moves are certain here, so Q settles on Q*
+    assert np.abs(q - mdp.value_iteration(m["P"], m["R"])["Q"])[~m["terminal"]].max() < 1e-5
+
+
+def test_td_value_error():
+    assert td.value_error([1, 2], [0, 0], [1, 3]) == approx(1.8027756)
+    assert td.value_error([[5, 1], [0, 3]], [0, 1], [0, 1]) == approx([0, 2])                # no weight, no error

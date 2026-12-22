@@ -2,6 +2,91 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 21.02.02
+
+BUILT — 3 reviewer findings standing (F1 GOAL, F2 TECHNICAL, F3 AMRHEIN from round 2) and two open questions, attempt 2.
+
+**What the notebook does.** It teaches Monte Carlo, TD(0), TD(λ), SARSA and Q-learning on the `evac` generator's default map. Every learner is scored against exact answers from the model (`mdp.evac_model`), which no learner sees.
+- **Experiment 1 (bootstrapping):** value error for one fixed rule, value iteration's plan with one move in ten random, worth exactly 0.4569.
+- **Experiment 2 (on- vs off-policy):** SARSA against Q-learning at ε 0.1, 0.2 and 0.3, on reward while learning and on the final plan against the best (0.562). It uses 200 fresh learners of 600 practice runs each.
+- **Experiment 3 (trace decay):** TD(λ) over λ and step size.
+
+**For Ross: the setting.**
+- The toy map, the fixed rule, ε, the run budgets, the λ grid, dropping the clock in Experiment 1, the tighter clocks and the austerity reading are the notebook's own assumptions. They are labelled ASSUMED but are not in `datasets/ASSUMPTIONS.md`.
+- Some of my probe figures in the brief did not reproduce. None was quoted.
+
+**By hand.** Six moves of one episode on a 3 × 3 toy map, with α 0.5.
+- At step 2, TD(0)'s and SARSA's target is −0.06 and Q-learning's is −0.04. On- and off-policy part there.
+- After the episode, Monte Carlo values P at 0.80 and TD(0) at −0.045.
+
+**Results.**
+- **Experiment 1.**
+  - From values of 0, Monte Carlo's error averaged 0.140 and TD(0)'s 0.207 (paired +0.067, SE 0.001). TD(0) was lower in 0 of 100 runs.
+  - From the exact values the order reversed: TD(0) 0.010 against 0.015, lower in 97 of 100 runs.
+- **Experiment 2.**
+  - For crews slipping at ε 0.1 to 0.3, the best plan still follows a tied best route. So the cliff walk's route split has no room on this map.
+  - Reward while learning, SARSA minus Q-learning, paired: −0.001 (SE 0.004), +0.005 (SE 0.003) and +0.008 (SE 0.004) a run.
+  - Plans at the best: SARSA 162, 169 and 185 of 200; Q-learning 183, 164 and 178.
+  - Misses that reached Role 2 fell 0.087 to 0.106 short on average. The worst plans, 1 to 4 of 200 at three settings, never left P (−0.960).
+- **Experiment 3.**
+  - λ = 0 matched TD(0), and λ = 1 updated at episode ends matched Monte Carlo.
+  - The λ chosen on tuning runs was 1.0 at step sizes 0.01 to 0.3, 0.9 at 0.5 and 0.6 at 0.8.
+  - The best pair, λ 1.0 at α 0.3, scored 0.143.
+- **Where it breaks.**
+  - **Without the stabilised flag**, Q-learning's plans lost 0.057 to 0.122 at α 0.1 to 0.4, averaged over ε.
+    - At each learner's chosen α, the change was −0.054 to +0.009.
+    - Plans shuttling between (2, 3) and Role 1 rose from 1 to 37 of 7200.
+  - **Practice cut to 10 moves**, ε and α held:
+    - practice runs reached Role 2 in 0.2–20.7% of cases, against 47.6–72.0% with 24 moves;
+    - as few as 11 of 200 plans were at the best, and up to 187 never reached Role 2.
+  - **Austerity**, read as fewer practice runs: 79–122 of 200 plans were at the best after 100 runs, 115–151 after 200 and 162–185 after 600.
+
+**The two reviews.**
+- **Round 1** found three problems, and all three were addressed:
+  - Experiment 2 reported only how often a plan was best, never what the misses cost;
+  - the ε settings were sorted by which side of a two-SE line each estimate fell;
+  - the clinical cell read the tight-clock result as a tuning mismatch and advised untested fixes.
+- **The revision:**
+  - printed the cost of misses;
+  - reported the paired differences as they are;
+  - described the clock test as cut practice.
+- **Also changed in the revision.** The builder switched the austerity test to choose α by plan value, as Experiment 2 does. I accepted this as like with like; the austerity counts changed.
+- **What was added.**
+  - A new shared module, `shared/methods/td.py`, with 11 functions; 1006 method tests pass.
+  - The main loop looked at all five figures; the revision changed none of them.
+  - The builder also aligned its own quiz.
+
+**For Ross: the standing findings.**
+- **F1 (GOAL), the clinical cell.** It bases "check the learner is told whether the casualty is stabilised" on Q-learning's worst setting: 0.122 at α 0.4, a step size neither learner's tuning chose.
+  - At the chosen step sizes, the change was −0.054 to +0.009.
+  - At one setting, dropping the flag raised SARSA's plan value (+0.025, SE 0.011).
+- **F2 (TECHNICAL), "Where it breaks" and the clinical cell.** "Plans from 24-move practice held under 10 moves" cannot fail.
+  - Every tied best route takes 10 moves, and plans are scored as fixed moves. So a plan at the best under 24 moves stays at the best under 10.
+  - The clinical cell still reports this as a result, a must-not and an action.
+- **F3 (AMRHEIN), Experiment 2.** "Contrasts between settings … do not separate them" turns three positive contrasts (+0.003 to +0.009, SE 0.005) into a yes/no verdict.
+  - The largest contrast is 1.8 SE, in the reviewer's reckoning.
+  - The wording follows my own revision instruction, which offered "say the experiment does not separate them".
+- **Open questions (U1, DOMINGOS; U2, RASHOMON).**
+  - Whether the shuttle's "one reading" is the cause needs the square-only learners' values at (2, 3) and Role 1.
+  - Whether λ 0.9 at α 0.5 is a real choice or a near-tie needs a paired SE.
+- **Process.** The builder could read the round-1 file, U-lines included, and trimmed one λ sentence because of it. From the next notebook, round files stay outside the builder's folder.
+
+Lesson: a result the set-up fixes is not a finding, even after a revision. Before writing "X held", ask whether X could have failed: here every tied best route takes 10 moves, so a 10-move clock cannot cost a best plan anything. And a revision instruction should not offer a verdict phrase. Ask for the estimates and their SEs, and let the prose describe them.
+
+Round 2:
+F1: GOAL — cell 16 (2d3926b2), Results "Where it breaks" and the first "What a clinician would do differently" bullet — the goal is decide, but the stabilised-flag result reaches the decision from one side only, and at its worst setting. "Q-learning's plans lost up to 0.122 (α 0.4, mean over ε)" is the basis for "Check the learner is told whether the casualty is stabilised", yet neither learner's tuning in Experiment 2 chose α 0.4. The clinical cell leaves out the cost at the step sizes that were chosen, and the case where dropping the flag helped — cell 14 prints square only minus square + flag, at each learner's α for the plan: −0.004, +0.009, −0.026 for SARSA and −0.006, −0.002, −0.054 (SE 0.028) for Q-learning. It also prints SARSA at +0.025 (SE 0.011) at α 0.03 over the three ε, so there dropping the flag raised the plan value. Cell 15 quotes "−0.054 to +0.009"; the clinical cell does not. In cell 9 the chosen α are 0.02–0.05 for the plan and 0.1–0.2 for reward.
+F2: TECHNICAL — cells 15 (84aa8ff9) and 16 (2d3926b2) — a property of the set-up is presented as a result. Cell 15's "Experiment 2's plans, from 24-move practice, were as often at the best under 10 moves as under 24, at 6 of 6 settings" becomes three things in cell 16: the result "plans from 24-move practice held their share at the best under 10 moves", the must-not-conclude "That a tight clock breaks plans from longer practice: those held", and the action "under a tight clock, compare with plans from longer practice" — cell 1 prints "6 tied best routes, each 10 moves". Cell 14 prints the best value under 12 and under 10 moves as 0.562, the same as under 24. Plans are scored as fixed moves with no random moves. So a plan at the best under 24 follows a 10-move route and stays at the best under any clock of 10 moves or more, and no plan can be at the best under 10 without also being at the best under 24. In cell 14's two clock tables, "Exp 2 plans: at best" equals "(under 24)" in all 12 rows because it cannot differ. It says nothing about a clock that leaves no slack.
+F3: AMRHEIN — cell 10 (ee894b9c), Experiment 2 result — "contrasts between settings, +0.003 to +0.009 (SE 0.005), do not separate them" turns the contrasts between ε values into a yes/no verdict on an unstated threshold — cell 9 prints all three contrasts as positive: ε 0.2 − ε 0.1 +0.006, ε 0.3 − ε 0.1 +0.009, ε 0.3 − ε 0.2 +0.003, each SE 0.005, the largest at 1.8 SE. It also prints SARSA − Q-learning over the three ε as +0.004 (SE 0.002), which the result does not report.
+U1: DOMINGOS — Unknown — cell 15's "One reading: (2, 3) then still counts Role 1's 0.3 once paid" can be read as the cause of the 37 shuttling plans only with the square-only learners' values at (2,3) and Role 1, or a run in which Role 1 pays on every entry; no cell prints either.
+U2: RASHOMON — Unknown — cell 16's "fell below 1 only at α 0.5 and 0.8" rests, at α 0.5, on λ 0.9's fresh 0.151 against λ 1's 0.155, with λ 0.8 and 0.95 both at 0.152 (cell 12). Telling a real choice from a near-tie needs the paired SE of that gap, which no cell prints.
+
+Round 1:
+F1: GOAL — cells 10 and 16 (Experiment 2 result; Clinical Results, and the second "What a clinician would do differently" bullet) — the goal is decide ("the cost of being wrong in each direction matters more than accuracy"), but Experiment 2 is reported only as how often a plan was best (162 to 185 of 200), never as what the wrong plans cost. Cell 16 tells the clinician to ask for "the share reaching the best plan, and the worst" and never gives the worst. Only the CENTRAL figure's right-panel title mentions one such plan, at ε 0.1. — Cell 9's table prints a lowest plan value of −0.960, with "never arrives" at 2, 1 and 4 of 200 (SARSA ε 0.2; Q-learning ε 0.1 and ε 0.3). At the same α, cell 14's bins show these are plans that stay at P (2, 1, 4) for all 24 moves: the casualty never leaves the point of injury.
+F2: AMRHEIN — cell 10 (Experiment 2 result) — "the cliff walk's other part reaches two SE only at ε 0.3" sorts the exploration rates by which side of a 2-SE line each estimate falls on, and reads that as the on-policy reward advantage being present or absent. — Cell 9 prints SARSA − Q-learning reward per practice run of +0.005 (SE 0.003) at ε 0.2 and +0.008 (SE 0.004) at ε 0.3. These have the same sign, a similar size and overlapping intervals, so the sentence reports a significant / not-significant split, not a difference between the settings.
+F3: DOMINGOS — cell 16 ("Where it breaks" in Results; "must not conclude" bullet 5; clinician bullets 1 and 3), checked against cells 14 and 15 — the clinical cell reads the 10-move result as a learner tuned under the 24-move clock failing under a tighter one. It offers re-tuning ε and α, and tracking the clock, as the fix. But cell 14 changed only the clock on the practice runs, with ε and α held. Cell 15 says re-tuning is "untested here", and no cell puts the clock in the learner's state. The output shows learning that almost never saw an arrival, and it shows that plans learned under the 24-move clock still held when scored under 10 moves. — Cell 14 prints: "Q-learning ε 0.3, α 0.02: 11 of 200 at the best (against 178) … practice runs reaching Role 2 0% (against 48%)". The 178 is Experiment 2's plans from 24-move practice, scored under the 10-move clock (the "against" counts 162 to 185 equal Experiment 2's best-plan counts at all six settings).
+U1: RASHOMON — Unknown — cells 13 and 16 and the Fig 4 title name λ 0.6 as best at α 0.8, but λ 0.8 also scored 0.175 on the fresh runs (cell 12). Deciding whether λ 0.6 really stands out needs the paired fresh-run SE of their difference, which no cell prints.
+U2: DOMINGOS — Unknown — cell 15's "one reading" and the Fig 5 right panel present the (2,3)–Role 1 shuttle as how losing the flag costs Q-learning. In cell 14's bins, though, the "other" non-arrivals rose more than the shuttles (ε 0.3, α 0.2: 8 to 29, against 0 to 5; ε 0.2, α 0.4: 9 to 23, against 0 to 2). Deciding needs those "other" routes broken down by whether they loop through Role 1.
+
 ## 21.02.01
 
 BUILT — 1 reviewer finding standing (F1 GOAL from round 2) and one open question, attempt 2.

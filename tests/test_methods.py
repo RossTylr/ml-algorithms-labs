@@ -8609,3 +8609,105 @@ def test_dependence_product_term_tests():
     y = (rng.random(4000) < cl.sigmoid(-1 + np.where(X[:, 2] == 1, 0.8, 0.0) * X[:, 0])).astype(int)
     p = dp.product_term_tests(X, y, 0, g, squares=[0])["p"]
     assert p[1] < 1e-6 and p[0] > 0.01                                           # a real difference, and where it is
+
+
+# ── shapley (module 27) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import shapley as shp  # noqa: E402
+
+
+def test_shapley_coalition_values():
+    v = shp.coalition_values(_TIMES, [1, 1], [[0, 0], [0, 1]])
+    assert v.tolist() == [0, 0.5, 0, 1] and v.ndim == 1
+    assert shp.coalition_values(_TIMES, [1, 1], [[0, 0], [0, 1]], groups=[[0]]).tolist() == [0, 0.5]   # column 1 in no group: always the background's
+    assert shp.coalition_values(_TIMES, [1, 1], [[0, 0], [0, 1]], groups=[[0, 1]]).tolist() == [0, 1]
+    rng = np.random.default_rng(7)                                                    # every value is the average over the background of one mixed record
+    X, B = rng.normal(size=(3, 3)), rng.normal(size=(5, 3))
+    f = lambda Z: np.sin(Z[:, 0]) * Z[:, 1] + Z[:, 2] ** 2                            # noqa: E731
+    T = shp.coalition_values(f, X, B)
+    for i in range(3):
+        for s in range(8):
+            known = [(s >> j) & 1 for j in range(3)]
+            mixed = np.where(np.array(known, bool), X[i], B)
+            assert T[i, s] == approx(f(mixed).mean())
+    assert shp.coalition_values(f, X, B, chunk_rows=7) == approx(T) and shp.coalition_values(f, X, B, masks=[6, 1]) == approx(T[:, [6, 1]])
+
+
+def test_shapley_conditional_coalition_values():
+    pool = [[0, 0], [0, 1], [1, 0], [1, 1]]
+    same = lambda H, known: np.where(H[:, 0] == H[:, 1], 0.0, -np.inf)              # noqa: E731  log p: the two items always equal
+    r = shp.conditional_coalition_values(lambda H: H[:, 1], [1, 1], pool, same)
+    assert r["values"].tolist() == [0.5, 1, 1, 1] and r["ess"].tolist() == [2, 2, 2, 4]
+    assert shp.shapley_from_values(r["values"]) == approx([0.25, 0.25])               # item 0 is never read, yet gets 0.25
+    rng = np.random.default_rng(8)                                                    # equal weights: the marginal values with the pool as background
+    X, P = rng.normal(size=(2, 3)), rng.normal(size=(40, 3))
+    f = lambda Z: Z[:, 0] * Z[:, 1] - Z[:, 2]                                         # noqa: E731
+    flat = shp.conditional_coalition_values(f, X, P, lambda H, known: 0.0)
+    assert flat["values"] == approx(shp.coalition_values(f, X, P)) and (flat["ess"] == approx(40.0))
+    rho, P = 0.6, rng.normal(size=(200_000, 2))                                       # a bivariate normal law from independent draws: E[x1 | x0 = 1.5] = 0.9
+    def law(H, known):
+        lp = -(H[:, 0] ** 2 - 2 * rho * H[:, 0] * H[:, 1] + H[:, 1] ** 2) / (2 * (1 - rho ** 2))
+        return lp + (~known * H ** 2 / 2).sum(1)                                      # less the proposal's log density of the unknown columns
+    g = shp.conditional_coalition_values(lambda H: H[:, 1], [1.5, -0.2], P, law)
+    assert g["values"][1] == approx(0.9, abs=0.02) and g["values"][0] == approx(0.0, abs=0.02) and g["values"][3] == approx(-0.2)
+
+
+def test_shapley_shapley_from_values():
+    assert shp.shapley_from_values([0, 0.5, 0, 1]) == approx([0.75, 0.25])
+    u = [1.0 if (s & 3) == 3 else 0.0 for s in range(8)]
+    assert shp.shapley_from_values(u) == approx([0.5, 0.5, 0])                       # an interaction of two items is split equally; the third is a dummy
+    with pytest.raises(ValueError):
+        shp.shapley_from_values([0, 1, 2])
+    rng = np.random.default_rng(9)                                                    # the four properties on a random game, and the average over all 24 orders
+    v = rng.normal(size=16)
+    v[[s | 8 for s in range(8)]] = v[:8]                                              # item 3 adds nothing to any coalition
+    phi = shp.shapley_from_values(v)
+    assert phi.sum() == approx(v[15] - v[0]) and phi[3] == approx(0, abs=1e-12)
+    w = rng.normal(size=16)
+    assert shp.shapley_from_values(v + w) == approx(phi + shp.shapley_from_values(w))
+    s = np.array([v[sum(1 << ([1, 0, 2, 3][j]) for j in range(4) if (m >> j) & 1)] for m in range(16)])   # items 0 and 1 swapped
+    assert shp.shapley_from_values(s) == approx(phi[[1, 0, 2, 3]])
+    walks = []
+    for order in itertools.permutations(range(4)):
+        m, out = 0, np.zeros(4)
+        for j in order:
+            out[j] = v[m | (1 << j)] - v[m]
+            m |= 1 << j
+        walks.append(out)
+    assert phi == approx(np.mean(walks, 0)) and shp.shapley_from_values(np.stack([v, w])) == approx(np.stack([phi, shp.shapley_from_values(w)]))
+
+
+def test_shapley_shapley_orderings():
+    v = np.array([0, 0.5, 0, 1.0])
+    r = shp.shapley_orderings(lambda m: v[..., m], 2)
+    assert r["orders"].tolist() == [[0, 1], [1, 0]] and r["contributions"].tolist() == [[0.5, 0.5], [1, 0]] and r["phi"] == approx([0.75, 0.25])
+    rng = np.random.default_rng(10)
+    T = rng.normal(size=(3, 16))                                                      # three patients' tables
+    exact = shp.shapley_from_values(T)
+    assert shp.shapley_orderings(lambda m: T[..., m], 4)["phi"] == approx(exact)
+    est = shp.shapley_orderings(lambda m: T[..., m], 4, n_orderings=20_000, seed=3)
+    assert est["contributions"].shape == (20_000, 3, 4) and np.abs(est["phi"] - exact).max() < 0.05
+    assert est["contributions"].sum(-1) == approx(np.broadcast_to(T[:, 15] - T[:, 0], (20_000, 3)))   # every single order adds up
+
+
+def test_shapley_linear_shap():
+    assert shp.linear_shap([2, 0], [[3, 5]], [[1, 1], [3, 9]]).tolist() == [[2, 0]]
+    assert shp.linear_shap([2, 0], [[3, 5]], [[1, 1], [3, 9]], groups=[[0, 1]]).tolist() == [[2]]
+    rng = np.random.default_rng(11)                                                   # equals the enumerated marginal values, even with linked items
+    B = rng.normal(size=(30, 3)) @ [[1, 0.8, 0], [0, 0.6, 0], [0, 0, 1]]
+    X, beta = rng.normal(size=(4, 3)), np.array([0.5, -1.0, 2.0])
+    exact = shp.shapley_from_values(shp.coalition_values(lambda Z: 0.3 + Z @ beta, X, B))
+    assert shp.linear_shap(beta, X, B) == approx(exact)
+
+
+def test_shapley_main_reason():
+    assert shp.main_reason([[0.2, 0.5, -0.1], [-0.3, 0, -0.2]]).tolist() == [1, -1]
+    assert shp.main_reason([[0.4, 0.4, 0.1]]).tolist() == [0]                         # ties go to the first column
+    shap_ = pytest.importorskip("shap")                                               # and shap's tree explainer agrees with enumeration on whole numbers
+    ens = pytest.importorskip("sklearn.ensemble")
+    rng = np.random.default_rng(12)
+    X = rng.integers(0, 20, size=(400, 4)).astype(float)
+    y = (rng.random(400) < cl.sigmoid(0.2 * X[:, 0] - 0.1 * X[:, 1] * (X[:, 2] > 9) - 2)).astype(int)
+    m = ens.GradientBoostingClassifier(n_estimators=30, max_depth=2, random_state=0).fit(X, y)
+    got = shap_.TreeExplainer(m, data=X[:20], feature_perturbation="interventional").shap_values(X[100:110])
+    exact = shp.shapley_from_values(shp.coalition_values(m.decision_function, X[100:110], X[:20]))
+    assert np.abs(got - exact).max() < 1e-6 and (shp.main_reason(got) == shp.main_reason(exact)).all()

@@ -530,3 +530,10 @@
 - Mon 21 Dec 22:30 — 27.01.02 builder finished the revision (attempt 2); gates pass in its own run; only cells 2, 9, 10, 16 changed (checked against pre-revision). Independent re-run started.
 - Mon 21 Dec 22:32 — 27.01.02 attempt 2 validate --execute: PASS 13 of 13 gates, 951 method tests pass, md5 unchanged (49fb81b4…). Skeptic round 2 launched.
 - Mon 21 Dec 22:48 — 27.01.02 BUILT attempts=2 skeptic=REVISE standing=3; committed. Next: next.py.
+- Mon 21 Dec 22:48 — 27.02.01 started (attempt 1). Builder launched; brief in scratch/27.02.01/brief.md. On mains, 83%.
+- Mon 21 Dec 23:59 — 27.02.01 builder finished (attempt 1); gates pass in its own run (1,498 words, 958 method tests, about 62 s a run). Independent re-run started.
+- Tue 22 Dec 00:01 — 27.02.01 validate --execute: PASS 13 of 13 gates, 958 method tests pass, md5 unchanged (032b27c2…). Skeptic round 1 launched.
+- Tue 22 Dec 00:17 — 27.02.01 skeptic round 1: REVISE (F1 LEVEL, F2 TECHNICAL; U1 DOMINGOS); saved in scratch. All five figures seen by the main loop: readable. Revision (attempt 2) to the same builder.
+- Tue 22 Dec 00:41 — 27.02.01 builder finished the revision (attempt 2); gates pass in its own run; changed cells checked against pre-revision. Independent re-run started.
+- Tue 22 Dec 00:43 — 27.02.01 attempt 2 validate --execute: PASS 13 of 13 gates, 958 method tests pass, md5 unchanged (31be8f80…). Skeptic round 2 launched.
+- Tue 22 Dec 01:00 — 27.02.01 BUILT attempts=2 skeptic=REVISE standing=1; committed. Next: next.py.

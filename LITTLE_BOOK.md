@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 124 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 125 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1337,6 +1337,14 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *The forest fans patients out in log-odds even when none differ; a planted difference fans them wider, and the average curve hardly shows it*
 
 <sub>P2 · explain · `27_explainability/01_global/02_pdp_ice.ipynb`</sub>
+
+### SHAP — Theory & Practice
+
+Picture a nurse reading a patient's record aloud, one item at a time, to a colleague who stands in for the computer model and revises a guess at the chance of readmission within 30 days after each item. Before anything is read, the colleague guesses the average for a comparison group of other admissions, called the *background*. An item's credit is how far the guess moved when that item was read. When two items work together, such as high severity with several other illnesses, the move depends on which was read first, so SHAP (SHapley Additive exPlanations) gives each item its average move over every possible reading order. The credits always add up to this patient's guess less the background's average: that is arithmetic, and it holds whether or not the reasons are true. Two choices change the credits. The first is how unread items are filled in: from the background at random (*marginal* values), or from admissions that resemble this one (*conditional* values). With conditional values, an item the model never uses, such as length of stay, can still earn credit, because a long stay hints at high severity. The second choice is the scale: *risk*, a chance between 0 and 1, or *log-odds*, a stretched version of risk on which this notebook's *generator* (the known formula that makes its synthetic admissions) simply adds up its five causes: age, severity, comorbidities, prior admissions and deprivation. A credit describes the model, not what would happen to the patient if the item changed. Because this generator's formula is known, the true marginal credits are known too: on the log-odds scale, each cause gets its weight in the formula times how far the patient sits from the background's average, and every other item gets nothing.
+
+> 📈 *Flagged admission {i}: boosting*
+
+<sub>P2 · explain · `27_explainability/02_local/01_shap_theory_practice.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

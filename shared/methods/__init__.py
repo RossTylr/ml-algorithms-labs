@@ -11,7 +11,7 @@ with its docstring and its test, in the same commit.
     from shared.methods import clustering, hierarchical, density, mixtures, spectral, exemplars, som, scalable
     from shared.methods import decomposition, manifold, autoencoders, selection, association, anomaly, networks
     from shared.methods import autodiff, regularisation, initialisation, losses, pruning, survival, causal, spatial, recommenders, bayes
-    from shared.methods import search, nonparametric, graphical, sequential, filtering, forecasting, patterns, importance, dependence
+    from shared.methods import search, nonparametric, graphical, sequential, filtering, forecasting, patterns, importance, dependence, shapley
     linalg.cosine_similarity([1, 0], [1, 1])      # 0.7071…
 """
 from . import (
@@ -66,6 +66,7 @@ from . import (
     search,
     selection,
     sequential,
+    shapley,
     som,
     spatial,
     spectral,
@@ -77,5 +78,5 @@ from . import (
     wrangling,
 )
 
-__all__ = ["linalg", "calculus", "optimisation", "probability", "statistics", "regression", "classification", "ensembles", "evaluation", "numerics", "streams", "arrays", "frames", "charts", "wrangling", "queries", "versioning", "reproducibility", "engineering", "pipelines", "features", "scaling", "encoding", "splitting", "imbalance", "eda", "clustering", "hierarchical", "density", "mixtures", "spectral", "exemplars", "som", "scalable", "decomposition", "manifold", "autoencoders", "selection", "association", "anomaly", "networks", "autodiff", "regularisation", "initialisation", "losses", "pruning", "survival", "causal", "spatial", "recommenders", "bayes", "search", "nonparametric", "graphical", "sequential", "filtering", "forecasting", "patterns", "importance", "dependence"]
+__all__ = ["linalg", "calculus", "optimisation", "probability", "statistics", "regression", "classification", "ensembles", "evaluation", "numerics", "streams", "arrays", "frames", "charts", "wrangling", "queries", "versioning", "reproducibility", "engineering", "pipelines", "features", "scaling", "encoding", "splitting", "imbalance", "eda", "clustering", "hierarchical", "density", "mixtures", "spectral", "exemplars", "som", "scalable", "decomposition", "manifold", "autoencoders", "selection", "association", "anomaly", "networks", "autodiff", "regularisation", "initialisation", "losses", "pruning", "survival", "causal", "spatial", "recommenders", "bayes", "search", "nonparametric", "graphical", "sequential", "filtering", "forecasting", "patterns", "importance", "dependence", "shapley"]
 FAMILIES = tuple(__all__)

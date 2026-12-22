@@ -8711,3 +8711,119 @@ def test_shapley_main_reason():
     got = shap_.TreeExplainer(m, data=X[:20], feature_perturbation="interventional").shap_values(X[100:110])
     exact = shp.shapley_from_values(shp.coalition_values(m.decision_function, X[100:110], X[:20]))
     assert np.abs(got - exact).max() < 1e-6 and (shp.main_reason(got) == shp.main_reason(exact)).all()
+
+
+# ── local (27.02) ───────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import local as lc  # noqa: E402
+
+
+def test_local_kernel_weights():
+    assert lc.kernel_weights([0, 1, 2], 1) == approx([1, math.exp(-0.5), math.exp(-2)])
+    assert lc.kernel_weights([0, 1, 2], 1) == approx([1, 0.6065, 0.1353], abs=1e-4)
+    assert lc.kernel_weights(2, 2) == approx(0.6065, abs=1e-4)
+
+
+def test_local_effective_sample_size():
+    assert lc.effective_sample_size([1, 1, 1, 1]) == approx(4)
+    assert lc.effective_sample_size([1, 0.5]) == approx(1.8)
+    assert lc.effective_sample_size([1, 0, 0]) == approx(1)
+    assert lc.effective_sample_size([[1, 1], [1, 0]]) == approx([2, 1])                # one value per row
+
+
+def test_local_independent_draws():
+    Z = lc.independent_draws([[0, 0], [1, 1]], 10_000, seed=1)
+    assert Z.shape == (10_000, 2) and set(np.unique(Z)) <= {0.0, 1.0}
+    assert abs(Z[:, 0].mean() - 0.5) < 0.02 and abs(Z[:, 1].mean() - 0.5) < 0.02
+    assert abs((Z == [0, 1]).all(1).mean() - 0.25) < 0.02 and abs((Z == [1, 0]).all(1).mean() - 0.25) < 0.02
+    assert lc.independent_draws([[0, 0], [1, 1]], (3, 4), seed=1).shape == (3, 4, 2)
+    assert (lc.independent_draws([[0, 0], [1, 1]], 50, seed=2) == lc.independent_draws([[0, 0], [1, 1]], 50, seed=2)).all()
+
+
+def test_local_weighted_line():
+    x = np.array([[0.0], [1.0], [2.0]])
+    f = lc.weighted_line(x, [0, 1, 4], [1, 1, 1])
+    assert f["coef"] == approx([2]) and f["intercept"] == approx(-1 / 3) and f["r2"] == approx(12 / 13)
+    f = lc.weighted_line(x, [0, 1, 4], [1, 1, 0])
+    assert f["coef"] == approx([1]) and f["intercept"] == approx(0, abs=1e-12) and f["r2"] == approx(1)
+    f = lc.weighted_line(x, [0, 1, 4], [1, 1, 1], ridge=2)                              # the slope shrinks, the intercept is free
+    assert f["coef"] == approx([1]) and f["intercept"] == approx(2 / 3)
+    rng = np.random.default_rng(5)                                                    # batched, and exact for any linear y
+    X, w = rng.normal(size=(4, 30, 3)), rng.random((4, 30))
+    f = lc.weighted_line(X, 1.5 + X @ [1.0, -2.0, 0.5], w)
+    assert f["coef"] == approx(np.tile([1.0, -2.0, 0.5], (4, 1))) and f["intercept"] == approx([1.5] * 4)
+    assert f["r2"] == approx([1] * 4)
+
+
+def test_local_lime_weights():
+    rng = np.random.default_rng(6)
+    x = np.array([[1.0, 2.0], [0.0, -1.0]])
+    Z = x[:, None, :] + rng.normal(size=(2, 200, 2))
+    f = lambda Z: 3 + 2 * Z[..., 0] - Z[..., 1]                                       # noqa: E731
+    o = lc.lime_weights(x, Z, f(Z), [2, 1], [0.5, 1, 5])
+    assert o["coef"].shape == (2, 3, 2) and o["coef"] == approx(np.tile([4.0, -1.0], (2, 3, 1)))
+    assert o["intercept"] == approx(np.repeat(f(x)[:, None], 3, 1)) and o["r2"] == approx(np.ones((2, 3)))
+    assert (o["ess"][:, 0] < o["ess"][:, 2]).all() and o["ess"].max() <= 200 + 1e-9 and o["distance"].shape == (2, 200)
+    g = lambda Z: (Z[..., 0] > 1).astype(float)                                       # noqa: E731  a step: the line depends on the width
+    o = lc.lime_weights(x[:1], Z[:1], g(Z[:1]), [2, 1], [0.5, 5])
+    assert o["r2"].max() < 1 and abs(o["coef"][0, 0, 0] - o["coef"][0, 1, 0]) > 1e-3
+
+
+def test_local_item_bins():
+    assert lc.item_bins([[1.0], [3.2], [7.49], [7.5], [10]], [[3.2, 5.3, 7.5]])[:, 0].tolist() == [0, 1, 2, 3, 3]
+    assert lc.item_bins([[5.0, 0.0]], [[3.2, 5.3, 7.5], []]).tolist() == [[1, 0]]          # no cuts: one bin
+
+
+def test_local_rule_masks():
+    assert lc.rule_masks(3, 2).tolist() == [1, 2, 4, 3, 5, 6]
+    m = lc.rule_masks(9, 4)
+    assert len(m) == 9 + 36 + 84 + 126 == 255 and len(set(m.tolist())) == 255
+    assert max(bin(int(v)).count("1") for v in m) == 4
+
+
+def test_local_rule_counts():
+    rc = lc.rule_counts([0, 1], [[0, 0], [0, 1], [1, 1]], [1, 2, 3])
+    assert rc["n"].tolist() == [3, 2, 2, 1] and rc["sums"][:, 0].tolist() == [6, 3, 5, 2]
+    rng = np.random.default_rng(8)                                                    # agrees with counting each rule directly
+    B, x, v = rng.integers(0, 3, (500, 4)), np.array([1, 0, 2, 1]), rng.random((500, 2))
+    rc = lc.rule_counts(x, B, v)
+    for S in range(16):
+        hit = np.ones(500, bool)
+        for j in range(4):
+            if (S >> j) & 1:
+                hit &= B[:, j] == x[j]
+        assert rc["n"][S] == hit.sum() and rc["sums"][S] == approx(v[hit].sum(0))
+    assert lc.rule_counts([0], [[0], [1]])["sums"].shape == (2, 0)
+
+
+def test_local_anchor_precision():
+    pool = np.array([[0, 0], [1, 0], [1, 1], [0, 1]] * 5, float)
+    flag = lambda Z: Z[:, 0] == 1                                                     # noqa: E731
+    p = lc.anchor_precision(flag, [1, 1], pool, pool.astype(int), [1, 2, 3], n_samples=20_000, seed=1)
+    assert p[0] == 1 and p[2] == 1 and abs(p[1] - 0.5) < 0.02
+    q = lc.anchor_precision(flag, [1, 1], pool, pool.astype(int), [1, 2, 3], n_samples=20_000, seed=1)
+    assert (p == q).all()
+
+
+def test_local_choose_anchor():
+    m, p, c = [1, 2, 3], [0.90, 0.96, 1.00], [0.5, 0.3, 0.1]
+    assert lc.choose_anchor(m, p, c, 0.95) == 1 and lc.choose_anchor(m, p, c, 0.99) == 2
+    assert lc.choose_anchor(m, p, c, 1.01) == -1
+    assert lc.choose_anchor([3, 1], [0.97, 0.96], [0.2, 0.2], 0.95) == 1                # equal coverage: fewer items first
+
+
+def test_local_nearest_change():
+    f = lambda Z: Z[:, 0] + 2 * Z[:, 1]                                               # noqa: E731
+    g = [[0, 0.5, 1, 1.5], [0, 0.5, 1]]
+    c = lc.nearest_change(f, [[1, 1]], g, [1, 1], 2)
+    assert c["item"].tolist() == [1] and c["value"] == approx([0]) and c["distance"] == approx([1])
+    assert c["answer"] == approx([1]) and np.isinf(c["item_distance"][0, 0])            # z₀ = 0 gives exactly 2: not under
+    c = lc.nearest_change(f, [[1, 1]], [[-0.5] + g[0], g[1]], [2, 1], 2)
+    assert c["item"].tolist() == [0] and c["value"] == approx([-0.5]) and c["distance"] == approx([0.75])
+    c = lc.nearest_change(f, [[1, 1]], [[-0.5] + g[0], g[1]], [1, 1], 2, floor=[False, True])
+    assert c["item"].tolist() == [0] and c["distance"] == approx([1.5])
+    c = lc.nearest_change(f, [[1, 1]], [g[0], []], [1, 1], 2)                          # z₁ may not change: nothing works
+    assert c["item"].tolist() == [-1] and np.isinf(c["distance"]).all() and np.isnan(c["value"]).all()
+    c = lc.nearest_change(lambda Z: 3 - np.abs(Z[:, 0] - 1), [[1, 1]], [[0, 0.4, 1.6, 2], []], [1, 1], 2.5)
+    assert c["value"] == approx([0.4]) and c["distance"] == approx([0.6])               # a tie goes to the smaller value
+    c = lc.nearest_change(lambda Z: Z[:, 0] + Z[:, 1], [[1, 1]], [[0.5], [0.5]], [1, 1], 2)
+    assert c["item"].tolist() == [0]                                                  # and across items to the lower index

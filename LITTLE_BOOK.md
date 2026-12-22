@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 125 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 126 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1345,6 +1345,14 @@ Picture a nurse reading a patient's record aloud, one item at a time, to a colle
 > 📈 *Flagged admission {i}: boosting*
 
 <sub>P2 · explain · `27_explainability/02_local/01_shap_theory_practice.ipynb`</sub>
+
+### LIME, Anchors & Counterfactuals
+
+Think of the model as a colleague who reads an admission's record and says how likely a readmission within 30 days is. Above an agreed line, here a risk of 0.28 (ASSUMED), the admission is *flagged*. There are three ways to ask the colleague why. **LIME** (local interpretable model-agnostic explanations: it works with any model) makes up many records, each item, such as age or length of stay, copied from its own randomly chosen real admission, and asks the colleague about every one. It then draws the straight line that best fits the answers, letting records close to the patient count more. The line's slope for an item, its *weight*, is the explanation: how far the answer moves, near this patient, for one *standard deviation* (SD, the usual spread of that item across admissions). Answers are on the *log-odds* scale, a stretched version of risk on which the true causes here simply add up. How close counts as near is set by the *kernel width*. With a narrow width the line listens to a handful of records, and the *effective sample size* says how many. It can then fit them closely, with a high R² (the share of the answers' spread the line accounts for), and still change from one set of made-up records to the next. **Anchors** look for a short rule, such as "severity 7.5 or more and three or more other long-term illnesses (comorbidities)", that keeps the flag. Its *precision* is the share of records matching the rule that the colleague still flags, and must reach 0.95. Its *coverage* is the share of all admissions the rule applies to. **A counterfactual** is the smallest change to one item that takes the flag away, such as "a stay one day shorter". All three describe the colleague's answers. None says what would happen to the patient if the item changed: that depends on the process that produced the readmissions. Here that process is known. The *generator*, the formula that makes this notebook's synthetic admissions, raises the chance of readmission with age, severity, comorbidities, prior admissions and deprivation, and gives length of stay no part. So each explanation can be marked against the truth.
+
+> 📈 *(central figure)*
+
+<sub>P2 · explain · `27_explainability/02_local/02_lime_anchors_counterfactuals.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

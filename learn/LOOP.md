@@ -537,3 +537,13 @@
 - Tue 22 Dec 00:41 — 27.02.01 builder finished the revision (attempt 2); gates pass in its own run; changed cells checked against pre-revision. Independent re-run started.
 - Tue 22 Dec 00:43 — 27.02.01 attempt 2 validate --execute: PASS 13 of 13 gates, 958 method tests pass, md5 unchanged (31be8f80…). Skeptic round 2 launched.
 - Tue 22 Dec 01:00 — 27.02.01 BUILT attempts=2 skeptic=REVISE standing=1; committed. Next: next.py.
+- Tue 22 Dec 01:00 — 27.02.02 started (attempt 1). Builder launched; brief in scratch/27.02.02/brief.md. On mains, charged.
+- Tue 22 Dec 02:02 — 27.02.02 builder reported: 14/14 gate lines pass (incl. W3), run 52 s, 1,496 words outside explainer, new shared/methods/local.py (11 functions, 11 tests; 970 method tests). Independent check running.
+- Tue 22 Dec 02:02 — 27.02.02: all five figures exported and viewed by the main loop; titles agree with the plotted values.
+- Tue 22 Dec 02:03 — 27.02.02 attempt 1 validate --execute: PASS 13 of 13 gates, re-executes clean, 970 method tests pass, md5 unchanged (6f459e94…). Skeptic round 1 launched.
+- Tue 22 Dec 02:21 — 27.02.02 skeptic round 1: REVISE — F1 TECHNICAL (cannot-fail checks reported as results; the model finding left out), F2 FIGURES (toy model's stay step drawn as 0 at X), F3 RASHOMON ("needed them less" holds for boosting, not the forest). U1, U2 unknowns. Findings verified against cells 4, 13–16 by the main loop. Revision sent to the builder (attempt 2); pre-revision copy saved.
+- Tue 22 Dec 02:28 — 27.02.02 builder reported revision (attempt 2): F1–F3 fixed, 1,500 words outside explainer, gates pass. Compare and independent check running.
+- Tue 22 Dec 02:28 — 27.02.02 compare vs pre-revision: cells 4, 12, 14, 15, 16 changed (4 and 14 text; 4, 12, 14 images), as reported. Revised figures 4, 12, 14 viewed by the main loop.
+- Tue 22 Dec 02:29 — 27.02.02 attempt 2 validate --execute: PASS 13 of 13 gates, re-executes clean, 970 method tests pass, md5 unchanged (d111ac15…). Skeptic round 2 launched.
+- Tue 22 Dec 02:48 — 27.02.02 skeptic round 2: REVISE — F1 TECHNICAL (17 and 23 sit on a floor the set-up fixes), F2 DOMINGOS (anchor precision is the search's own biased estimate). U1 RASHOMON open. No second revision; finishing as BUILT with 2 standing. Digest numbers checked against saved outputs.
+- Tue 22 Dec 02:48 — 27.02.02 BUILT attempts=2 skeptic=REVISE standing=2; committed. Next: next.py.

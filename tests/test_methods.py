@@ -10177,3 +10177,55 @@ def test_semisupervised_co_training():
 def test_semisupervised_co_training_score():
     s = ssl.co_training_score([[1, 5]], (np.array([0, LN3]), np.array([1, 0])), ([0], [1]))
     assert s == approx([LN3 + 1])
+
+
+# ── propagation ─────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import propagation as lp  # noqa: E402
+
+PATH4 = np.array([[0, 2, 0, 0], [2, 0, 1, 0], [0, 1, 0, 1], [0, 0, 1, 0]], float)   # path 0–1–2–3, weights 2, 1, 1
+PATH3 = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]], float)
+
+
+def test_propagation_harmonic():
+    assert lp.harmonic(PATH4, [1, -1, -1, 0]) == approx([1, 0.8, 0.4, 0])
+    T = np.array([[0, 1, 3], [1, 0, 1], [3, 1, 0]], float)
+    assert lp.harmonic(T, [1, 0, -1])[2] == approx(0.75) and lp.harmonic(T, [1, 0, -1], epsilon=0.3)[2] == approx(0.694444, abs=1e-6)
+    W = np.zeros((5, 5)); W[:4, :4] = PATH4                                 # patient 4 is linked to no one
+    f = lp.harmonic(W, [1, -1, -1, 0, -1])
+    assert f[:4] == approx([1, 0.8, 0.4, 0]) and np.isnan(f[4])
+
+
+def test_propagation_propagate():
+    r = lp.propagate(PATH4, [1, -1, -1, 0], max_iter=2)
+    assert r["f"] == approx([1, 2 / 3, 1 / 3, 0]) and r["iterations"] == 2 and r["changes"][0] == approx(2 / 3)
+    assert lp.propagate(PATH4, [1, -1, -1, 0])["f"] == approx([1, 0.8, 0.4, 0], abs=1e-9)
+
+
+def test_propagation_spread():
+    r = lp.spread(PATH3, [1, -1, 0], 0.5)
+    assert r["F"][:, 1] == approx([0.583333, 0.235702, 0.083333], abs=1e-6) and r["score"] == approx([0.875, 0.5, 0.125])
+    assert lp.spread(PATH3, [1, -1, 0], 0.5, kind="random_walk")["F"][1, 1] == approx(1 / 6)
+    with pytest.raises(ValueError):
+        lp.spread(PATH3, [1, -1, 0], 0.5, kind="other")
+
+
+def test_propagation_labelled_vote():
+    v = lp.labelled_vote(PATH4, [1, -1, -1, 0])
+    assert v[1:3] == approx([1, 0]) and np.isnan(v[[0, 3]]).all()
+    assert np.isnan(lp.labelled_vote(np.array([[0, 1, 0], [1, 0, 0], [0, 0, 0]], float), [1, -1, -1])[2])
+
+
+def test_propagation_class_mass_normalise():
+    r = lp.class_mass_normalise([0.1, 0.2, 0.3, 0.6], 0.4)
+    assert r["cut"] == approx(0.391304, abs=1e-6) and r["label"].tolist() == [0, 0, 0, 1]
+    assert lp.class_mass_normalise([0.1, 0.2, 0.3, 0.6], 0.3)["cut"] == approx(0.5)
+
+
+def test_propagation_label_entropy():
+    assert lp.label_entropy([0.5, 0.5]) == approx(1) and lp.label_entropy([0, 1, 0.5]) == approx(1 / 3)
+    assert lp.label_entropy([0.25]) == approx(0.811278, abs=1e-6)
+
+
+def test_propagation_label_doubt():
+    assert lp.label_doubt([0.9, 0.2, 0.6, 0.1, 0.4], [1, 1, 1, 0, 0]) == approx([0, 1, 0.5, 0, 1])
+    assert lp.label_doubt([1, 1, 0, 0], [1, 1, 0, 0]) == approx([0.5] * 4)      # hard clamping: every patient ½

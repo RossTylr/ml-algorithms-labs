@@ -2,6 +2,26 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 14.02.01
+
+BUILT; 1 standing (round 2 F1: the revised Plain paragraph promises the generator posterior's sensitivity and specificity, which no cell computes); label propagation and spreading on 50 adjudicated of 500 screening patients, where soft clamping led hard clamping by +0.009 AUC with correct labels and +0.021 with 5 reversed, and the harmonic function tied a vote of the 50 at its best width.
+
+Lesson: A sentence added in revision to define a term is a new claim: check each comparison it promises against a printed output.
+
+Round 2:
+VERDICT: REVISE
+F1: 🗣️ — cell 2 (Plain, second paragraph, revised) — "Scores are judged three ways, and the generator's posterior is judged the same way beside them" says the posterior is judged by AUC, sensitivity and specificity, but no cell computes its sensitivity or specificity — the posterior appears only as an AUC (cell 1 "the generator's own posterior 0.933 (SE 0.002)", cell 9's reference line, cells 10 and 13 "0.933") and as a count above ½ (cell 11 "51.0 of the 450 have generator posterior above ½"); cell 6's "sensitivity at specificity 0.90: hard 0.551, random-walk α 0.99 0.569, symmetric α 0.99 0.575" and every rate in cell 11 have no posterior beside them, so the Plain paragraph promises a sensitivity ceiling the notebook never shows
+ATTEMPTS: 1 (no 14.02.01 line in ledger.jsonl yet)
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cell 10 (Experiment 2 result) and cell 13 (must-not, first bullet) — the contrast between the moons and screening is put down to the gap ("the moons, where they helped, have a gap built in"; "One reading is that the screening classes ... leave no gap for labels to follow"), but the two arms also differ in how many points are labelled: 2 on the moons (cell 9, `ONE`, one per moon) against 50 on screening, and no cell holds that count fixed — reviewer probe with the notebook's code paths: moons with 50 labelled (25 per moon, 20 draws) give harmonic 1.000 against vote 0.999–1.000 at σ 0.05–0.2, so at 50 labels the moons gain nothing at the best width either; screening with 2 labelled (1 + 1, pools 42–71) gives best harmonic 0.750 against best vote 0.729 (+0.021). Whatever the gap contributes, label count also moves the gain, and the bullet credits the gap alone
+F2: 🔬 — cell 12 (Where it breaks) and cell 11 — "Spreading's own rule (score > ½, α 0.99) flagged no one" is a failure the choice of α guarantees, presented as a result: as α → 1 every score tends to one common value (by-hand step 7: at α 0.99 all ten scores lie in 0.219–0.294, while at α 0.5 H gets 0.770), so score > ½ cannot fire when the adjudicated are about 16% positive; the figure's bar is labelled "spreading, score > ½" with no α — reviewer probe, kNN 10, symmetric, adjudications as given, pools 42–71: at α 0.2 (scikit-learn's default, used in Experiment 1) score > ½ flagged 0.107 with sensitivity 0.346 and specificity 0.933, against 0.015 for f > ½ and 0.032 for CMN in the cell's own output
+F3: DOMINGOS — cell 13 (Results, Clamping bullet) and cell 6 suptitle — the 0.810 against 0.790 gap with 5 reversals is presented as soft clamping protecting against wrong labels ("letting the graph move a diagnosed patient's own score ... kept AUC at 0.810 against hard clamping's 0.790"), yet about half of it is there with correct labels: cell 6 prints "paired minus hard: ... symmetric α 0.99 +0.009 (SE 0.001)" with labels as given and "+0.021 (SE 0.002)" with them reversed; the part due to the reversals is the difference in losses, "hard -0.055 (SE 0.004), symmetric α 0.99 -0.044 (SE 0.004)", about 0.011, and no prose cell reports it
+F4: LEVEL — cell 13 (What a clinician would do differently) — "Soft clamping's doubt ranking (AUC 0.605–0.789) is a list of adjudications to look at again" recommends it for re-reviewing real adjudications, but the only evidence is random reversals, and the same cell's must-not says "That soft clamping finds a consultant's errors: the 5 reversals were random (ASSUMED), not borderline cases"; the recommendation goes beyond what the notebook's own caveat allows
+F5: 🗣️ — cell 2 (Plain) — "pools" is used and never defined ("how far a mean over the 100 pools would be expected to move if the pools were drawn again"); nothing in the hook or the Plain paragraph says that a pool is one simulated programme of 500 patients with its own 50 adjudicated; "generator" in "generator's posterior" is also left undefined for a nurse
+ATTEMPTS: 1 (no 14.02.01 line in ledger.jsonl yet)
+
 ## 14.01.01
 
 BUILT; 0 standing (round 1's three findings fixed and confirmed in round 2); self-training and co-training on 25–250 of 500 patients labelled, with the copy split showing that breaking the two views' independence also changed view B's strength.

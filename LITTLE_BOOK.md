@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 136 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 137 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1282,6 +1282,16 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *AUC with 25 labelled: {g[25][*
 
 <sub>P1 · predict · `14_semi_supervised/01_pseudo_labelling/01_self_training_co_training.ipynb`</sub>
+
+### Label Propagation & Spreading
+
+Stand the patients in a hall so that those with similar blood panels stand close together, and tie a string between every pair, thicker the closer they stand. A consultant has diagnosed some of them. Take a patient with no diagnosis and let them wander from string to string, taking thick strings more often, until they first meet a diagnosed patient. Their score *f* (the *harmonic function*) is the chance that the first diagnosed patient they meet has the condition. Put another way, each undiagnosed patient's f is the average of their neighbours' f, thicker strings counting more, so a diagnosis flows outward along chains of similar patients: *label propagation*. In it the diagnosed are *clamped*, held at 1 (has the condition) or 0 (does not). *Label spreading* clamps softly: a diagnosed patient is pulled back towards their own diagnosis but can be moved by their neighbours, and *α* (alpha), between 0 and 1, sets how much the neighbours count. The *kernel* decides the strings: a *Gaussian* kernel ties everyone, each string fading with distance over a reach *σ* (sigma); a *k-nearest-neighbour* (kNN) graph ties each patient only to the k most similar. The yardstick is the *labelled-only vote*: the same strings, but each patient asks only the diagnosed. f is a chance about where the wanderer ends up, not a chance of disease. Three extras from the paper and its successors: *class mass normalisation* moves the cut-off on f so that the scores' totals match how common the condition is expected to be (*q*, the share with it among the diagnosed); the *entropy rule* picks σ as the width that leaves f most decided, closest to 0 or 1 on average; and under soft clamping a diagnosed patient's own score can drift from their label, so ranking the diagnosed by that drift gives a list of diagnoses the strings disagree with (*doubt*).
+
+The patients are made up by a *generator*, a program that follows fixed, known rules, so each patient's true chance of the condition given their panel, the *generator's posterior*, is known; real data never gives it. A *pool* is one made-up screening programme: 500 patients, 50 of them adjudicated, the other 450 scored. The notebook draws 100 pools, each of new patients. Scores are judged three ways, and the generator's posterior is judged the same way beside them. The *AUC* is the chance that a randomly chosen patient with the condition scores above a randomly chosen patient without it: 0.5 is a coin toss, 1 is perfect. *Sensitivity* is the share of patients with the condition that a cut-off flags; *specificity* is the share without it that the cut-off leaves unflagged. An *SE* (standard error) is how far a mean over the 100 pools would be expected to move if all 100 were drawn again.
+
+> 📈 *Moons: harmonic {MM.harm[0.05]:.3f} against vote {MM.vote[0.05]:.3f} at σ = 0.05*
+
+<sub>P1 · predict · `14_semi_supervised/02_graph_based/01_label_propagation_spreading.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

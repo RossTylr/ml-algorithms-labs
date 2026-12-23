@@ -9890,3 +9890,106 @@ def test_ranking_hits():
         rk.hits(np.zeros((2, 2)))
     with pytest.raises(ValueError):
         rk.hits(rk.adjacency([0], [1], 2), start=[0, 1])                      # the start sits only on a unit that refers no one
+
+
+# ── communities: modularity, Louvain, label propagation, edge betweenness, Girvan–Newman, rewiring (13.02.01) ─────────
+from shared.methods import communities as cm  # noqa: E402
+
+
+def _graph(edges, n):
+    A = np.zeros((n, n))
+    for a, b in edges:
+        A[a, b] = A[b, a] = 1.0
+    return A
+
+
+TRIANGLES = [(0, 1), (0, 2), (1, 2), (3, 4), (3, 5), (4, 5)]                  # two triangles, no link between them
+BRIDGED = _graph(TRIANGLES + [(2, 3)], 6)                                      # the same, joined by the bridge 2–3
+
+
+def test_communities_modularity():
+    assert cm.modularity(BRIDGED, [0, 0, 0, 1, 1, 1]) == approx(6 / 7 - 1 / 2)
+    assert cm.modularity(BRIDGED, [0, 0, 0, 1, 1, 1]) == approx(0.357143, abs=1e-6)
+    assert cm.modularity(BRIDGED, [7] * 6) == approx(0.0)
+    assert cm.modularity(BRIDGED, range(6)) == approx(-34 / 196)
+    assert cm.modularity(BRIDGED, ["a", "a", "a", "b", "b", "b"], resolution=2) == approx(6 / 7 - 1)
+    assert cm.modularity(_graph(TRIANGLES, 6), [0, 0, 0, 1, 1, 1]) == approx(0.5)
+    W = BRIDGED.copy()
+    W[2, 3] = W[3, 2] = 3.0                                                    # weights count: the bridge weighs 3
+    assert cm.modularity(W, [0, 0, 0, 1, 1, 1]) == approx(6 / 9 - 2 * (9 / 18) ** 2)
+    with pytest.raises(ValueError):
+        cm.modularity(np.triu(BRIDGED), [0, 0, 0, 1, 1, 1])                    # not symmetric
+    with pytest.raises(ValueError):
+        cm.modularity(np.zeros((3, 3)), [0, 1, 2])
+
+
+def test_communities_louvain():
+    for seed in range(5):
+        r = cm.louvain(BRIDGED, seed=seed)
+        assert r["labels"].tolist() == [0, 0, 0, 1, 1, 1] and r["q"] == approx(0.357143, abs=1e-6)
+        assert r["modularity"][-1] == approx(r["q"])
+    k0, two_m = 2.0, 14.0
+    assert 1 - k0 * 2 / two_m == approx(0.714286, abs=1e-6) and (1 - k0 * 2 / two_m) / 7 == approx(0.102041, abs=1e-6)
+    assert cm.louvain(_graph(TRIANGLES, 6))["q"] == approx(0.5)
+    assert cm.modularity(BRIDGED, [0, 0, 0, 0, 1, 1]) == approx(0.122449, abs=1e-6)
+    for seed in range(5):
+        s = cm.louvain(BRIDGED, seed=seed, start=[0, 0, 0, 0, 1, 1])
+        assert s["labels"].tolist() == [0, 0, 0, 1, 1, 1] and s["q"] == approx(0.357143, abs=1e-6)
+        assert cm.louvain(BRIDGED, seed=seed, start=[0] * 6)["q"] == approx(0.0)      # Louvain never splits a group
+    with pytest.raises(ValueError):
+        cm.louvain(BRIDGED, start=[0, 1])
+
+
+def test_communities_label_propagation():
+    for seed in range(8):
+        r = cm.label_propagation(_graph(TRIANGLES, 6), seed=seed, history=True)
+        assert r["labels"].tolist() == [0, 0, 0, 1, 1, 1] and r["sweeps"] == 2 and r["changes"].tolist() == [4, 0]
+        assert r["converged"] and r["history"].shape == (3, 6) and r["history"][0].tolist() == list(range(6))
+        assert len(set(r["history"][-1][:3])) == 1 and r["history"][-1][0] in (0, 1, 2)   # a raw label names its unit
+        p = cm.label_propagation(_graph([(0, 1)], 2), seed=seed)
+        assert p["labels"].tolist() == [0, 0] and p["changes"].tolist() == [1, 0]
+    iso = cm.label_propagation(_graph([(0, 1)], 3))
+    assert iso["labels"][2] != iso["labels"][0]                                # an isolated unit keeps its own label
+    assert "history" not in iso
+
+
+def test_communities_edge_betweenness():
+    B = cm.edge_betweenness(_graph([(0, 1), (1, 2)], 3))
+    assert B.tolist() == [[0, 2, 0], [2, 0, 2], [0, 2, 0]]
+    B = cm.edge_betweenness(BRIDGED)
+    assert B[2, 3] == approx(9) and B[0, 2] == approx(4) and B[1, 2] == approx(4) and B[0, 1] == approx(1)
+    assert B[3, 4] == approx(4) and B[4, 5] == approx(1) and np.triu(B).sum() == approx(27)
+    assert (B == B.T).all() and (B[BRIDGED == 0] == 0).all()
+    sq = cm.edge_betweenness(_graph([(0, 1), (1, 2), (2, 3), (3, 0)], 4))     # a square: each pair of opposite units
+    assert sq[0, 1] == approx(2)                                               # has two shortest paths, ½ each: 1 + ½ + ½
+    W = BRIDGED.copy()
+    W[2, 3] = W[3, 2] = 5.0
+    assert cm.edge_betweenness(W) == approx(B)                                 # weights are ignored: links count as 1
+
+
+def test_communities_girvan_newman():
+    g = cm.girvan_newman(BRIDGED)
+    assert g["order"][0] == (2, 3) and g["cut_betweenness"][0] == approx(9) and g["ties"][0] == 1
+    assert g["labels"].tolist() == [0, 0, 0, 1, 1, 1] and g["q"] == approx(0.357143, abs=1e-6)
+    assert g["splits"]["removed"][:2].tolist() == [0, 1] and g["splits"]["pieces"][:2].tolist() == [1, 2]
+    assert g["order"][1] == (0, 1) and g["cut_betweenness"][1] == approx(1) and g["ties"][1] == 6
+    assert g["order"][2] == (0, 2) and g["cut_betweenness"][2] == approx(2) and g["ties"][2] == 2
+    assert g["splits"]["removed"][2] == 3 and g["splits"]["pieces"][2] == 3
+    assert len(g["order"]) == 7 and g["splits"]["pieces"][-1] == 6 and len(g["partitions"]) == len(g["splits"]["q"])
+    short = cm.girvan_newman(BRIDGED, max_removals=1)
+    assert len(short["order"]) == 1 and short["q"] == approx(0.357143, abs=1e-6)
+    for seed in range(4):                                                      # a random tie rule: the bridge is not tied
+        r = cm.girvan_newman(BRIDGED, seed=seed)
+        assert r["order"][0] == (2, 3) and r["labels"].tolist() == [0, 0, 0, 1, 1, 1] and r["ties"][1] == 6
+
+
+def test_communities_rewire():
+    square = _graph([(0, 1), (1, 2), (2, 3), (3, 0)], 4)
+    cycles = [_graph(e, 4).tolist() for e in ([(0, 1), (1, 2), (2, 3), (3, 0)], [(0, 2), (2, 1), (1, 3), (3, 0)],
+                                              [(0, 1), (1, 3), (3, 2), (2, 0)])]
+    for seed in range(6):
+        R = cm.rewire(square, seed=seed)
+        assert R.sum(0).tolist() == [2, 2, 2, 2] and R.sum() == 8 and R.tolist() in cycles
+    A = _graph([(i, j) for i in range(12) for j in range(i + 1, 12) if (i * 7 + j * 3) % 5 == 0], 12)
+    R = cm.rewire(A, seed=1)
+    assert (R.sum(0) == A.sum(0)).all() and (np.diag(R) == 0).all() and (R == R.T).all() and set(np.unique(R)) <= {0, 1}

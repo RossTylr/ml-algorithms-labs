@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 135 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 136 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1509,3 +1509,11 @@ All three repeat what was prescribed before. None knows whether it did any good.
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `28_specialised/04_recommenders/01_recommender_systems_collaborative_filtering_to_two_tower.ipynb`</sub>
+
+### Genetic Algorithms, CMA-ES & NEAT
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `28_specialised/07_evolutionary/01_genetic_algorithms_cma_es_neat.ipynb`</sub>

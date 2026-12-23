@@ -2,6 +2,25 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 28.07.01
+
+BUILT; 1 standing (F1 DOMINGOS, from round 2; round 1's four findings, LOTTERY, FIGURES, GOAL and DOMINGOS, were fixed by the revision); it breeds a nurse rota with a genetic algorithm, fits a model with CMA-ES against the exact least-squares answer, and grows networks with NEAT against fixed ones, with and without grouping.
+
+Lesson: A disclosure of how a setting was chosen is a claim like any other: check it against the trial scripts and list every value tried, on which seeds and which patients, before writing 'other seeds', 'new patients' or 'untuned'.
+
+Round 2:
+VERDICT: REVISE
+F1: DOMINGOS — cell 13, last line — "Trial runs on other seeds set fast growth's rates and the fixed networks' grouping cut-off; NEAT's cut-off was untuned" misreports how the cut-offs were chosen. — The build record `scratch/28.07.01/probe.py` and `probe.txt` (written before the revision) show fixed-network cut-offs 0.25, 0.5, 1 and 3 tried on seeds 100-129, the 30 seeds reported in cell 12, as well as on 300-329, and all scored on the same 4,000 test patients cell 13 calls "new". The same probe also tried NEAT at cut-offs 0.5, 1.5, 3 and 6, both growth rates, both seed sets; 3 was kept after that, not left untried. On seeds 300-329, fast growth averaged 0.816 at cut-off 6 against 0.804 at the 3 reported. The numbers in cell 12 are unaffected; the disclosure is what is false.
+ATTEMPTS: 0 recorded (no ledger entry for 28.07.01)
+
+Round 1:
+VERDICT: REVISE
+F1: LOTTERY — cells 12, 13, 16 — The topology comparison is confounded by grouping: the NEAT arms breed in many species, while every fixed network breeds in one group, so "Growing the wiring did not win on average" and "no better than a fixed 3-node network at 0.808" do not isolate wiring. — The cell 12 table gives median species 18.0 and 33.5 for the NEAT arms and 1.0 for all four fixed arms, and cell 13 itself credits grouping with 0.095 of accuracy, far more than the -0.013 topology gap. The notebook never says the fixed arms had no grouping. Reviewer re-run, same data and 30 seeds, fixed networks with threshold=0.5 so that they form species: fixed 3 hidden 0.829 (SE 0.005), fixed 6 hidden 0.845 (SE 0.004), against 0.808 and 0.800 as saved.
+F2: FIGURES — cells 12, 13 — "The network drawn has the best *training* score" and the panel title "Best-trained NEAT network" are false: it is the best of the fast-growth arm only. — The code selects from `ref = out['NEAT, fast growth']`. Reviewer re-run of the same seeds: best training fitness is 0.9484 in the slow-growth arm (test accuracy 0.918) against 0.9197 for the network drawn (test accuracy 0.888). The printed line "NEAT run with the best training fitness" carries the same error, and the sensitivity 0.855 and specificity 0.920 quoted belong to the lesser network.
+F3: GOAL — cells 13, 16 — For a predict goal, the Clinical Reading's topology result rests on the mean over runs and leaves out what a user who keeps the best-trained run would get, which reverses the ordering. — Cell 13 reports ten slow-growth runs above all 120 fixed runs but never says whether such a run can be recognised without test data; cell 16 drops the point and says "no better than a fixed 3-node network". Training fitness is already stored in `out[k].fit`. Reviewer re-run, choosing each arm's run by training fitness alone: slow growth 0.918 on test patients, fixed 3 hidden 0.870, fixed 6 hidden 0.852.
+F4: DOMINGOS — cell 16, Results, Ellipsoid — "With the shape held round, 3 of 20 runs got there" reads as 17 failures to find the answer, when the shortfall was only against a 1e-8 tolerance within 40,000 tries. — Cell 9 prints a largest excess loss of 4.8e-07 on a loss of 1.0044, and cell 10 says "the gap is in cost, not usable accuracy". The Clinical Reading gives neither the cap, the tolerance nor that caveat, so its reader draws the opposite conclusion from the experiment's.
+ATTEMPTS: 0 recorded (no ledger entry for 28.07.01)
+
 ## 13.03.01
 
 BUILT; 1 standing (F1 🔬, from round 2; round 1's four findings, F1 and F3 🔬, F2 FIGURES and F4 🗣️, were fixed by the revision); it learns a vector for each unit of synthetic referral networks with DeepWalk, node2vec and a graph autoencoder, and tests the vectors on ranking hidden referral links against the generator's own link chance and the rule 'same site or not'.

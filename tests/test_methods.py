@@ -10138,3 +10138,113 @@ def test_graphembed_link_heuristics():
     h = gx.link_heuristics(_graph([(0, 1), (0, 2), (1, 3), (2, 3), (3, 4)], 5), [[0, 3], [1, 2], [0, 4]])
     assert h["common"].tolist() == [2, 2, 0] and h["jaccard"] == approx([2 / 3, 1, 0])
     assert h["adamic_adar"] == approx([2.885390, 2.352934, 0], abs=1e-6) and h["preferential"].tolist() == [6, 4, 2]
+
+
+# ── evolution (28.07.01) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import evolution as evo  # noqa: E402
+
+
+def test_evolution_tournament():
+    assert evo.tournament([-4, -2, -8, -6], [[0, 1], [2, 3]]).tolist() == [1, 3]
+
+
+def test_evolution_crossover():
+    assert evo.crossover([1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1]).tolist() == [1, 1, 1, 0]
+
+
+def test_evolution_flip():
+    assert evo.flip([1, 1, 1, 0], [0, 0, 0, 1]).tolist() == [1, 1, 1, 1]
+
+
+def test_evolution_diversity():
+    assert evo.diversity([[1, 1], [1, 0], [0, 0]]) == approx(2 / 3) and evo.diversity([[1, 0]] * 4) == 0
+
+
+def test_evolution_genetic_algorithm():
+    ones = lambda P: P.sum((1, 2))
+    still = evo.genetic_algorithm(ones, [[[0, 0]], [[1, 1]]], 5, 0.0, cross=False)
+    assert still["best_fitness"] == 2 and still["evals"] == 7
+    init = np.random.default_rng(0).integers(0, 2, (30, 4, 5))
+    seen = []
+    r = evo.genetic_algorithm(lambda P: (seen.append(len(P)), ones(P))[1], init, 60, 1 / 20, seed=1)
+    assert sum(seen) == r["evals"] and (np.diff(r["best_h"]) >= 0).all() and r["best_fitness"] == 20 == r["best"].sum()
+
+
+def test_evolution_hill_climb():
+    r = evo.hill_climb(lambda P: P.sum(1), [[0]], 3, 1.0)
+    assert r["best_h"][:, 0].tolist() == [0, 1, 1, 1] and r["evals"] == 4
+    r = evo.hill_climb(lambda P: P.sum(1), np.zeros((3, 8), int), 400, 1 / 8)
+    assert r["best_fitness"].tolist() == [8, 8, 8]
+
+
+def test_evolution_cma_settings():
+    s = evo.cma_settings(2)
+    assert (s["lam"], s["mu"]) == (6, 3) and s["w"] == approx([0.637043, 0.284570, 0.078387], abs=1e-6)
+    assert s["mueff"] == approx(2.028611, abs=1e-6) and 0 < s["c1"] + s["cmu"] < 1
+
+
+def test_evolution_cma_es():
+    f = lambda X: (X ** 2 * [1, 100]).sum(1)
+    Z = np.random.default_rng(5).normal(size=(6, 2)) * 0.5
+    order = np.argsort(f(Z))[:3]
+    one = evo.cma_es(f, [0, 0], 0.5, 6, seed=5)
+    assert one["evals"] == 6 and one["mean"] == approx(evo.cma_settings(2)["w"] @ Z[order])
+    r = evo.cma_es(f, [1, 1], 0.5, 5000, 1e-12, seed=0)
+    assert r["hit"] and f(r["x"][None])[0] == approx(r["fun"]) and r["evals"] < 1500
+    flat = evo.cma_es(f, [1, 1], 0.5, 600, seed=0, adapt=False)
+    assert (flat["C"] == np.eye(2)).all() and r["C"][0, 0] > 10 * r["C"][1, 1]
+
+
+def test_evolution_neat_genome():
+    assert len(evo.neat_genome(2)["conns"]) == 3 and len(evo.neat_genome(2, 1)["conns"]) == 7
+
+
+def test_evolution_neat_forward():
+    g = evo.neat_genome(2, 0, [1, -1, 0])
+    assert evo.neat_forward(g, [[0.2, 0.2], [1, 0]]) == approx([0.5, 0.992608], abs=1e-6)
+
+
+def test_evolution_neat_add_node():
+    g = evo.neat_genome(2, 0, [0.7, 0, 0])
+    book = dict(wires={(0, 3): 0, (1, 3): 1, (2, 3): 2}, splits={}, given=0)
+    s = evo.neat_add_node(g, 0, book)
+    assert s["conns"][0] == [0, 3, 0.7, False] and s["conns"][3] == [0, 4, 1.0, True] and s["conns"][4] == [4, 3, 0.7, True]
+    inner = 1 / (1 + math.exp(-4.9 * 0.3))
+    assert evo.neat_forward(s, [[0.3, 9]])[0] == approx(1 / (1 + math.exp(-4.9 * 0.7 * inner)))
+    assert g["conns"][0][3] and evo.neat_add_node(g, 0, book)["conns"].keys() == s["conns"].keys()
+
+
+def test_evolution_neat_add_connection():
+    book = dict(wires={(0, 3): 0, (1, 3): 1, (2, 3): 2}, splits={}, given=0)
+    s = evo.neat_add_node(evo.neat_genome(2, 0, [0.7, 0, 0]), 0, book)
+    a = evo.neat_add_connection(s, 1, 4, 0.5, book)
+    assert a["conns"][5] == [1, 4, 0.5, True]
+    assert evo.neat_add_connection(s, 4, 0, 1, book) is s and evo.neat_add_connection(s, 1, 3, 1, book) is s
+    t = evo.neat_add_node(a, 5, book)                                          # 1→5→4
+    assert evo.neat_add_connection(t, 4, 5, 1, book) is t
+
+
+GENOME_A = dict(n_in=2, conns={0: [0, 3, 1.0, True], 1: [1, 3, 1.0, True], 2: [2, 3, 1.0, True], 5: [0, 4, 1.0, True]})
+GENOME_B = dict(n_in=2, conns={0: [0, 3, 1.0, True], 1: [1, 3, 2.0, True], 2: [2, 3, 3.0, True], 7: [1, 5, 1.0, True]})
+
+
+def test_evolution_neat_distance():
+    assert evo.neat_distance(GENOME_A, GENOME_B) == approx(2.4) and evo.neat_distance(GENOME_A, GENOME_A) == 0
+
+
+def test_evolution_neat_crossover():
+    c = evo.neat_crossover(GENOME_A, GENOME_B, np.random.default_rng(0))
+    assert sorted(c["conns"]) == [0, 1, 2, 5] and c["conns"][1][2] in (1.0, 2.0) and c["conns"][5][2] == 1.0
+
+
+def test_evolution_neat_evolve():
+    X = np.array([[0, 0], [0, 1], [1, 0], [1, 1.0]])
+    y = np.array([0, 1, 1, 0])
+    fit = lambda q: 1 - np.mean((evo.neat_forward(q, X) - y) ** 2)
+    r0 = evo.neat_evolve(fit, 2, pop=20, generations=0)
+    assert r0["evals"] == 20 and fit(r0["best"]) == approx(r0["best_fitness"])
+    flat = evo.neat_evolve(fit, 2, pop=40, generations=20, grow=False)
+    assert flat["hidden_h"].max() == 0 and flat["best_fitness"] <= 0.76
+    r = evo.neat_evolve(fit, 2, pop=100, generations=100, p_node=0.1, p_wire=0.2, seed=1)
+    assert ((evo.neat_forward(r["best"], X) > 0.5) == y).all() and r["hidden_h"][-1] >= 1
+    assert (np.diff(r["best_h"]) >= 0).all() and r["evals"] == 10100

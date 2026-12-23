@@ -10138,3 +10138,42 @@ def test_graphembed_link_heuristics():
     h = gx.link_heuristics(_graph([(0, 1), (0, 2), (1, 3), (2, 3), (3, 4)], 5), [[0, 3], [1, 2], [0, 4]])
     assert h["common"].tolist() == [2, 2, 0] and h["jaccard"] == approx([2 / 3, 1, 0])
     assert h["adamic_adar"] == approx([2.885390, 2.352934, 0], abs=1e-6) and h["preferential"].tolist() == [6, 4, 2]
+
+
+# ── semisupervised ──────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import semisupervised as ssl  # noqa: E402
+
+L2_LN3 = 1 / (2 * LN3)   # the penalty at which two patients at x = ±1 give the slope ln 3
+
+
+def test_semisupervised_ridge_logistic():
+    assert ssl.ridge_logistic([-1, 1], [0, 1], L2_LN3) == approx([0, LN3], abs=1e-9)
+    assert ssl.ridge_logistic([0, 0, 0, 0, 1, 1, 1, 1], [0, 0, 0, 1, 0, 1, 1, 1], 0) == approx([-LN3, 2 * LN3], abs=1e-9)
+    b = ssl.ridge_logistic([-2, -1, 1, 2], [0, 0, 1, 1], 0.5)          # separated: finite, and the gradient is zero
+    p = 1 / (1 + np.exp(-(b[0] + b[1] * np.array([-2, -1, 1, 2]))))
+    assert np.isfinite(b).all() and ((p - [0, 0, 1, 1]) @ [-2, -1, 1, 2] + 0.5 * b[1]) == approx(0, abs=1e-9)
+    with pytest.raises(ValueError):
+        ssl.ridge_logistic([1, 2], [0, 0])
+
+
+def test_semisupervised_self_training():
+    x, y = [-1, 1, -3, 0.5, 3], [0, 1, -1, -1, -1]
+    r = ssl.self_training(x, y, 0.9, l2=L2_LN3)
+    assert r["label"].tolist() == [0, 1, 0, -1, 1] and r["round"].tolist() == [0, 0, 1, -1, 1] and r["n_rounds"] == 1
+    assert r["betas"][0] == approx([0, LN3], abs=1e-9) and r["beta"][1] == approx(1.262, abs=1e-3)
+    q = ssl.self_training(x, y, per_round=2, l2=L2_LN3)
+    assert q["quota"] == (1, 1) and q["label"].tolist() == [0, 1, 0, 1, 1] and q["round"].tolist() == [0, 0, 1, 2, 1]
+    o = ssl.self_training(x, y, per_round=2, l2=L2_LN3, oracle=[0, 1, 0, 0, 1])   # the check: true labels in, guesses kept
+    assert o["guess"].tolist() == [-1, -1, 0, 1, 1] and o["label"].tolist() == [0, 1, 0, 0, 1]
+
+
+def test_semisupervised_co_training():
+    X = np.array([[-1, -1], [1, 1], [3, 0], [0, -3], [0.5, 0.5]])
+    r = ssl.co_training(X, [0, 1, -1, -1, -1], ([0], [1]), 0.9, l2=L2_LN3)
+    assert r["betas"][0][0] == approx([0, LN3], abs=1e-9) and r["betas"][0][1] == approx([0, LN3], abs=1e-9)
+    assert r["label"].tolist() == [0, 1, 1, 0, -1] and r["by"].tolist() == [-1, -1, 0, 1, -1] and r["n_rounds"] == 1
+
+
+def test_semisupervised_co_training_score():
+    s = ssl.co_training_score([[1, 5]], (np.array([0, LN3]), np.array([1, 0])), ([0], [1]))
+    assert s == approx([LN3 + 1])

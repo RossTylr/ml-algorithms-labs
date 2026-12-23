@@ -2,6 +2,24 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 14.01.01
+
+BUILT; 0 standing (round 1's three findings fixed and confirmed in round 2); self-training and co-training on 25–250 of 500 patients labelled, with the copy split showing that breaking the two views' independence also changed view B's strength.
+
+Lesson: A standard error over repeated training pools that share one fixed test set leaves out that test set's own sampling error: bootstrap the test patients with every fit held fixed before calling a near-zero quantity many SEs from zero.
+
+Round 2:
+VERDICT: PASS
+Checks run on changed cells 2, 6, 7, 12, 13, 16: round-1 F1 (DOMINGOS) fixed, F2 (🔬) fixed, F3 (🔬) fixed; G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, 🔬, 🗣️, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, PROSPECTIVE (SHCHUR, ZENG, LOTTERY, LLM do not apply)
+ATTEMPTS: 1 (ledger.jsonl has no 14.01.01 line yet)
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cell 16 (Clinical Reading: Results "Two views"; What a clinician would do differently; must-not bullet 2) — reads Experiment 3's contrast as the effect of the marker groups being unrelated apart from the condition, and leaves out the experiment's own caveat that the copy split also changed how strong view B was — cell 13: "Dependence and view B's strength both changed; this run cannot separate them"; cell 12 output: the copy split raised view B's AUC from 0.816 to 0.925 and the start from 0.881 to 0.896; yet cell 16 says "co-training gained +0.022 AUC with marker groups unrelated apart from the condition, and −0.004 when both groups read bm_01", "the other 450 were best used by two scores on marker groups unrelated apart from the condition", and "so the right split was known"
+F2: 🔬 — cell 2 (Technical, self-training paragraph) — "Each pseudo-label agrees with the current fit, so a refit moves only through which patients are picked and where they lie" is false for the quota rule that Experiments 1–3 run: the quota gives label 1 to the k₁ highest z whatever their sign — cell 4 output: round 2 labels J→1 under β = [-2.630, 1.284] with J's bm_01 0.92, so z = −1.45 (P ≈ 0.19); cell 3 says the quota "must" do this, and cell 10 calls the last round's labels "forced"; a reviewer probe of Experiment 1's 50-labelled runs found 2.2% of the quota's label-1 picks had z < 0 in the round they were picked (up to 10.9% in one pool), so the refit also moves through labels the current fit contradicts
+F3: 🔬 — cell 2 (Measures: "Means are over 100 pools with the standard error of the mean") and every "(SE …)" in cells 6, 7, 12, 13 — every pool is scored on the same test set (seed 999), so each SE leaves out that test set's own sampling error, and the notebook never says so; where that error is the larger part, the printed SE overstates precision — cell 12 output gives the independent split's within-class correlation as 0.030 (SE 0.001), while cell 2 says (ii) "holds exactly", so the true value is 0; a reviewer bootstrap over the 5,000 test patients (pool 42, correlation 0.025) gives SE 0.021, so 0.030 is test-set noise that SE 0.001 makes look about 30 SE from zero; likewise cell 6 prints "all 500 labelled: AUC 0.926 (SE 0.000)"
+ATTEMPTS: 1 (ledger.jsonl has no 14.01.01 line yet)
+
 ## 13.03.01
 
 BUILT; 1 standing (F1 🔬, from round 2; round 1's four findings, F1 and F3 🔬, F2 FIGURES and F4 🗣️, were fixed by the revision); it learns a vector for each unit of synthetic referral networks with DeepWalk, node2vec and a graph autoencoder, and tests the vectors on ranking hidden referral links against the generator's own link chance and the rule 'same site or not'.

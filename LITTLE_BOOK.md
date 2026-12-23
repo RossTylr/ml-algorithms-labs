@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 135 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 136 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1272,6 +1272,16 @@ To judge a predictor, some links are hidden before learning (*held-out links*) a
 > 📈 *p and q moved the walk pairs within one site from {M2.same.min():.3f} to {M2.same.max():.3f}; over the 25 settings the vectors named sites at {M2.site.min():.3f}–{M2.site.max():.3f}, and at best told hubs apart\n*
 
 <sub>P4 · predict · `13_graph_unsupervised/03_embeddings/01_deepwalk_node2vec_graph_autoencoders.ipynb`</sub>
+
+## 14 — Semi-Supervised Learning
+
+### Self-Training & Co-Training
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *AUC with 25 labelled: {g[25][*
+
+<sub>P1 · predict · `14_semi_supervised/01_pseudo_labelling/01_self_training_co_training.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

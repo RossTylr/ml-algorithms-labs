@@ -10343,3 +10343,138 @@ def test_gnn_spread():
 def test_gnn_spread_labels():
     F = gnn.spread_labels(_links(4, [(0, 1), (1, 2), (2, 3)]), [0, 0, 1, 1], [0, 3])
     assert F[1] == approx([2 / 3, 1 / 3]) and F[2] == approx([1 / 3, 2 / 3])
+
+
+# ── dqn ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import dqn  # noqa: E402
+
+DQN_UNIT = dqn.bed_model()
+DQN_ONE = dqn.bed_model(high=1, ward=0, stay=(1.0, 1.0), swing=0.0)      # one bed, always empty again within the hour
+DQN_AWAY = np.full(3240, 2)
+
+
+def test_dqn_bed_model():
+    m = DQN_UNIT
+    urgent = np.flatnonzero((m["request"] == 2) & (m["ward"] == 0) & (m["high"] == 0))[0]
+    assert len(m["request"]) == 3240 and m["R"][urgent] == approx([1, 5, -10])
+    assert m["p"].sum(1) == approx(1) and m["leave"][1].sum(1) == approx(1)
+    assert dqn.bed_model(high=2, ward=1, stay=(2.0, 2.0))["leave"][0][2] == approx([0.25, 0.5, 0.25])
+    with pytest.raises(ValueError):
+        dqn.bed_model(surge=2.0)
+
+
+def test_dqn_bed_rule():
+    m = DQN_UNIT
+    i = np.flatnonzero((m["request"] == 1) & (m["ward"] == 7))
+    assert (dqn.bed_rule(m)[i] == 0).all() and (dqn.bed_rule(m, keep=1)[i] == 2).all()
+    for keep in (0, 1, 3):
+        assert m["legal"][np.arange(3240), dqn.bed_rule(m, keep)].all()
+
+
+def test_dqn_plan_value():
+    v = dqn.plan_value(DQN_UNIT, DQN_AWAY)
+    assert v["W"] == approx(-60, abs=1e-5)
+    both = dqn.plan_value(DQN_UNIT, np.stack([DQN_AWAY, dqn.bed_rule(DQN_UNIT)]))
+    assert both["V"][0] == approx(v["V"]) and both["V"][1] == approx(dqn.plan_value(DQN_UNIT, dqn.bed_rule(DQN_UNIT))["V"])
+
+
+def test_dqn_greedy_plan():
+    m = DQN_UNIT
+    Q = np.tile([3.0, 5.0, 4.0], (3240, 1))
+    i = np.flatnonzero((m["high"] == 4) & (m["ward"] < 8) & (m["request"] > 0))
+    assert (dqn.greedy_plan(m, Q)[i] == 2).all()
+    j = np.flatnonzero((m["high"] < 4) & (m["request"] > 0))
+    assert (dqn.greedy_plan(m, Q)[j] == 1).all() and (dqn.greedy_plan(m, Q * 0)[i] == 0).all()
+
+
+def test_dqn_best_plan():
+    b = dqn.best_plan(DQN_ONE)
+    assert b["W"][:, 0, 0] == approx(50, abs=1e-5)                        # from an hour that opens with the bed free
+    full = dqn.best_plan(DQN_UNIT)
+    assert dqn.plan_value(DQN_UNIT, full["plan"])["V"] == approx(full["V"], abs=1e-6)
+    assert (full["V"] >= dqn.plan_value(DQN_UNIT, dqn.bed_rule(DQN_UNIT, 1))["V"] - 1e-6).all()
+
+
+def test_dqn_plan_rates():
+    r = dqn.plan_rates(DQN_ONE, dqn.best_plan(DQN_ONE)["plan"])
+    assert r["points_per_day"] == approx(24) and r["placed"] == approx(np.array([[0, 1, 0], [0, 1, 0]]))
+    assert r["per_day"][1] == approx([0, 2.88, 0]) and r["share"].sum() == approx(1)
+
+
+def test_dqn_bed_play():
+    m, rule = DQN_UNIT, dqn.bed_rule(DQN_UNIT)
+    away = dqn.bed_play(m, DQN_AWAY, 50)["states"]
+    assert (m["high"][away] == 0).all() and (m["ward"][away] == 0).all()
+    g = dqn.bed_play(m, rule, 24 * 200, runs=40)
+    assert 24 * g["points"][240:].mean() == approx(dqn.plan_rates(m, rule)["points_per_day"], abs=0.4)
+    assert (m["hour"][g["states"][:, 0]] == np.arange(4800) % 24).all()
+
+
+def test_dqn_q_target():
+    assert dqn.q_target(1.0, [2.0, 4.0], gamma=0.5) == approx(3)
+    assert dqn.q_target(1.0, [2.0, 4.0], [3.0, 1.0], gamma=0.5) == approx(2)
+    assert dqn.q_target(1.0, [2.0, 4.0], legal=np.array([True, False]), gamma=0.5) == approx(2)
+
+
+def test_dqn_dueling_q():
+    assert dqn.dueling_q(2.0, [3.0, 0, 0]) == approx([4, 1, 1])
+
+
+def test_dqn_categorical_projection():
+    assert dqn.categorical_projection([0.5], [[0, 0, 1.0]], np.arange(3.0), 0.5)[0] == approx([0, 0.5, 0.5])
+    p = np.random.default_rng(0).dirichlet(np.ones(5), 4)
+    q = dqn.categorical_projection(np.zeros(4), p, np.arange(5.0) - 2, 0.9)
+    assert q.sum(1) == approx(1) and q @ (np.arange(5.0) - 2) == approx(0.9 * (p @ (np.arange(5.0) - 2)))
+
+
+def test_dqn_replay_weights():
+    P, w = dqn.replay_weights([1.0, 3.0], alpha=1.0, beta=1.0)
+    assert P == approx([0.25, 0.75]) and w == approx([1, 1 / 3])
+    tree = dqn._Tree(1, 4)
+    tree.set(np.array([[0, 2]]), np.array([[1.0, 3.0]]))
+    i, chance = tree.draw((np.arange(1000)[None] + 0.5) / 1000)
+    assert (i == 2).mean() == approx(0.75) and set(i.ravel()) == {0, 2} and chance.max() == approx(0.75)
+
+
+def test_dqn_QNet():
+    net = dqn.QNet(2, 7, 8, 3, 1, True, False, np.random.default_rng(0))
+    for p in net.P[:5]:
+        p[...] = 0
+    net.P[5][...] = [2, 3, 0, 0]                                         # the bias of V, then of the three advantages
+    assert net.forward(np.ones((2, 1, 7), np.float32))[0][0, 0, :, 0] == approx([4, 1, 1])
+
+
+def test_dqn_dqn_loss_grad():
+    rng = np.random.default_rng(1)
+    net = dqn.QNet(1, 7, 8, 3, 1, False, False, rng)
+    x, a = rng.random((1, 2, 7)).astype(np.float32), np.array([[0, 2]])
+    q = np.take_along_axis(net.forward(x)[0][..., 0], a[..., None], -1)[..., 0]
+    assert dqn.dqn_loss_grad(net, x, a, q - [[0.5, 3.0]])["loss"] == approx((0.125 + 2.5) / 2)
+    for kw in ({}, {"dueling": True}, {"noisy": True}, {"atoms": 5}, {"atoms": 5, "dueling": True, "noisy": True}):
+        net = dqn.QNet(2, 7, 8, 3, kw.get("atoms", 1), kw.get("dueling", False), kw.get("noisy", False), rng)
+        net.P = [p.astype(float) for p in net.P]
+        x, a, w = rng.random((2, 6, 7)), rng.integers(0, 3, (2, 6)), rng.random((2, 6))
+        y = rng.dirichlet(np.ones(5), (2, 6)) if "atoms" in kw else rng.normal(0, 2, (2, 6))
+        eps = net.noise(rng)
+        g = dqn.dqn_loss_grad(net, x, a, y, w, eps)["grads"]
+        assert len(g) == len(net.P)
+        for p, q in zip(net.P, g):
+            i = tuple(rng.integers(n) for n in p.shape)
+            old, side = p[i], []
+            for step in (1e-6, -1e-6):
+                p[i] = old + step
+                side.append(dqn.dqn_loss_grad(net, x, a, y, w, eps)["loss"][i[0]])
+            p[i] = old
+            assert q[i] == approx((side[0] - side[1]) / 2e-6, abs=1e-6), kw
+
+
+def test_dqn_dqn_fit():
+    m, small = DQN_ONE, dict(seeds=[0, 1], hours=3000, sync=50, warm=200, every=1000)
+    best = dqn.best_plan(m)["plan"]
+    for kw in ({}, dict(double=True, dueling=True, priority=True, n_step=3, atoms=51, noisy=True)):
+        f = dqn.dqn_fit(m, **small, **kw)
+        assert f["Q"].shape == (4, 2, len(best), 3) and f["hours"].tolist() == [0, 1000, 2000, 3000]
+        s = f["states"][-1000:, 0]                                       # the hours it met last
+        assert (dqn.greedy_plan(m, f["Q"][-1])[:, s] == best[s]).mean() > 0.9, kw
+    f, g = dqn.dqn_fit(m, **small), dqn.dqn_fit(m, **small, double=True)
+    assert (f["Q"] == dqn.dqn_fit(m, **small)["Q"]).all() and (f["points"][:200] == g["points"][:200]).all()

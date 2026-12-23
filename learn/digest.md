@@ -2,6 +2,26 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 21.03.01
+
+BUILT; 1 standing (F1, from round 2); deep Q-networks (DQN, Double, Dueling, PER, Rainbow) allocate beds on a simulated two-ward unit small enough to solve exactly, so each network's predicted worth is marked against its plan's true worth.
+
+Lesson: An arm that leaves the suspected cause in place but changes what feeds it cannot show the cause is only partial, and an effect measured at two settings is reported at both, not only where it is largest.
+
+Round 2:
+VERDICT: REVISE
+F1: DOMINGOS — cell 13, "Is the pick to blame?" (the text that replaced round-1 F1) — the answer "Partly" rests on evidence that does not test it, and the check that does bear on it is printed but left out. Dueling keeping DQN's rule and over-reading less does not show that the pick is only part of the cause: steadier scores would also shrink the excess that picking the highest creates, so its 1.48 fall fits "the pick is wholly to blame" equally well. The prose also gives the effect of changing the pick at one setting only. — Cell 13: "Partly. ... changing it brought the 2.04 fall (Experiment 3). But Dueling, which keeps DQN's rule, also over-read less, by 1.48". Cell 12 output: "Paired, Double minus DQN, copy every 500 h: over-read -0.60 (SE 0.35), lower in 16 of 20". The same change of rule therefore moved the reading by 0.60, not 2.04, with the slower copy. Cell 13 reports the two slow-copy levels (7.11 and 7.71) and says only that the direction depends on the settings, not that the size of the double DQN effect does.
+ATTEMPTS: 0 (ledger.jsonl has no entry for 21.03.01 yet)
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cell 12 (`pick_gain`) and cell 13, "Is the pick to blame?" — the "pick gain" does not measure over-reading, so its closeness to the over-read is no evidence about the cause. It is a network's score for its own top choice minus its score for other networks' choices. That is never negative, and it is positive for a perfect scorer whenever the other networks choose worse. — The cell offers "2.36 (SE 0.14), close to the 2.82 observed" as support. Re-running the same formula on the exact Q* table (over-read zero by construction) against the 20 saved DQN plans gives 1.51 points, and 1.16 against the Double plans. Across the 20 DQNs, pick gain and over-read correlate at only 0.17. The notebook's own Double row (gain 2.06, over-read 0.79) already shows the mismatch, and the text explains it away with an untested "one reading". "Similar sizes are not proof" does not tell the reader that an unbiased scorer also gets a positive gain.
+F2: DOMINGOS — cells 14, 15 and 16 — "A blunt rule holds up better" is true of the rule picked after the demand change was seen (keep 3), not of the rule the notebook says beats DQN (keep 1). Keep 1 does worse than DQN at both higher demands, and no prose says so. — Cell 14 output: at 0.24, keep 1 is 16.05 and DQN 17.01; at 0.36, keep 1 is -12.61 and DQN -9.84 (urgent transfers 27 against 25 in 100). The plotting code drops keep 1 from the true-worth panel (`if n not in ('keep 1', 'keep 0')`), so the reversal in worth is not drawn. Cell 16 then advises "Start from the simple rule ... 'hold a ward bed back'" without saying that this rule loses to the network when demand rises.
+F3: DOMINGOS — cell 16, Results, "Reward curve" bullet — a difference within noise is given as the Rainbow result with no uncertainty. — "Rainbow's plan earns 95.0 points a week and DQN's 93.8" omits the SEs printed in cell 9 (1.3 and 1.1). It also omits the paired worth difference, 0.05 (SE 0.55), which cell 10 uses to say Rainbow's lead is "mostly not a better plan". A reader of the Clinical Reading alone sees Rainbow ahead.
+F4: FIGURES — cell 9 (middle panel) and cell 10, "Predictions" — the variant that over-reads most is not mentioned. The panel title and the prose name only DQN and Rainbow, while the highest line, furthest above "best possible", is Prioritised. — Cell 9 output: Prioritised says minus true 3.29 (SE 0.20) and typical miss 3.46, against DQN's 2.82 and 3.04. Cell 10 reports only Prioritised's gains (0.63 in worth, 96.2 points a week), so the variant with the best average plan appears without its larger prediction error, in a notebook whose goal is `predict`.
+F5: LEVEL — cell 16, opening answer — it quotes the band question "Can the system run safely, at scale, in real time?" and answers speed and safety but not scale, and does not say scale was untested. — The only evidence is one 12-bed unit with at most one request an hour and a 0.011 ms forward pass (cell 9). No cell varies unit size or request volume, and the "must not conclude" list says "one small unit" only about the Rainbow and double DQN comparisons.
+ATTEMPTS: 0 (ledger.jsonl has no entry for 21.03.01 yet)
+
 ## 20.01.01
 
 BUILT; 1 standing (F1, from round 2); four message-passing networks (GCN, GraphSAGE, GAT, GIN) name the hospital site of units from referral links alone, testing depth, edge attention and what each can count.

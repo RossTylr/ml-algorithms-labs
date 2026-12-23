@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 137 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 138 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1432,6 +1432,18 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Not yet stabilised. From P the best value is {V0:.3f}: {len(TR)} routes tie,\neach {len(TR[0]) - 1} moves, 1 threat square, through Role 1 (R1)*
 
 <sub>P5 · decide · `21_reinforcement_learning/02_tabular/01_mdps_dynamic_programming.ipynb`</sub>
+
+### Deep Q-Networks — DQN, Double, Dueling, PER & Rainbow
+
+Picture a new bed manager who learns only by doing. Every hour earns points: a few for a patient well placed, a loss for an urgent patient sent away. Beside each choice the manager keeps a **score**: the points it should bring from now on, with later hours counting a little less. After each hour the score is corrected towards *what I just got, plus the best score I give the next hour*. A **network** is an adjustable formula that works out these scores from the state of the unit (beds in use, time of day, who is asking), so that hours never met before still get a score. That is a **deep Q-network (DQN)**.
+
+Two habits steady the learning. **Replay**: write every hour in a logbook and revise from old pages picked at random, not just from the last shift. **Target copy**: mark your work against an older copy of yourself, refreshed now and then, so the answer sheet does not move with every correction. And sometimes try a choice at random, or you never learn what else would have worked.
+
+The rest are refinements. The highest of several shaky scores tends to be one that is too high; **double DQN** has the current network pick the choice and the older copy score it. **Dueling** learns "how good is this hour?" apart from "how much better is this choice?". **Prioritised replay** (PER) rereads surprising pages more often. **Rainbow** joins these three to three more: counting several hours of points before leaning on a score, predicting the whole spread of future points rather than the average, and exploring by shaking the network's own settings instead of tossing a coin.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `21_reinforcement_learning/03_value_based/01_deep_q_networks_dqn_double_dueling_per_rainbow.ipynb`</sub>
 
 ## 26 — AutoML & NAS
 

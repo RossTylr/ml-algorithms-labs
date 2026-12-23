@@ -10229,3 +10229,118 @@ def test_propagation_label_entropy():
 def test_propagation_label_doubt():
     assert lp.label_doubt([0.9, 0.2, 0.6, 0.1, 0.4], [1, 1, 1, 0, 0]) == approx([0, 1, 0.5, 0, 1])
     assert lp.label_doubt([1, 1, 0, 0], [1, 1, 0, 0]) == approx([0.5] * 4)      # hard clamping: every patient ½
+
+
+# ── convolution (16.01.01) ──────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import convolution as cv  # noqa: E402
+
+
+def _cv_hand_net():
+    """The docstrings' network: one 1 × 1 stencil K = 1, c = −0.5, no pooling, output w = 4, b = −1."""
+    return {"K": [np.ones((1, 1, 1, 1))], "c": [np.array([-0.5])], "pool": [1], "train": [True], "w": np.array([4.0]),
+            "b": np.array([-1.0])}
+
+
+def test_convolution_conv2d():
+    X = np.arange(1, 10, dtype=float).reshape(1, 3, 3)
+    assert cv.conv2d(X, [[[1, 0], [0, -1]]])[0, 0] == approx(np.full((2, 2), -4.0))
+    step = np.array([[[0, 0, 0, 1]] * 3], float)
+    sobel = np.array([[[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]], float)
+    assert cv.conv2d(step, sobel)[0, 0] == approx(np.array([[0.0, 4.0]]))
+    assert cv.conv2d(X, [[[1.0]]], c=[2.0], pad=1).shape == (1, 1, 5, 5) and cv.conv2d(X, [[[1.0]]], c=[2.0], pad=1)[0, 0, 0, 0] == 2
+    rng = np.random.default_rng(0)
+    Y, K = rng.normal(size=(2, 2, 5, 6)), rng.normal(size=(3, 2, 3, 2))                     # against a plain loop, two channels
+    loop = np.array([[[[np.sum(Y[i, :, r:r + 3, s:s + 2] * K[f]) for s in range(5)] for r in range(3)] for f in range(3)] for i in range(2)])
+    assert cv.conv2d(Y, K) == approx(loop)
+    with pytest.raises(ValueError):
+        cv.conv2d(Y, K[:, :1])
+
+
+def test_convolution_max_pool():
+    A = np.array([[[[1, 2, 0, 0], [3, 4, 0, 5], [0, 0, 1, 1], [6, 0, 1, 1]]]], float)
+    assert cv.max_pool(A)[0, 0] == approx(np.array([[4.0, 5.0], [6.0, 1.0]]))
+    assert cv.max_pool(A[0])[0, 0].shape == (2, 2) and cv.max_pool(np.ones((1, 1, 5, 5)), 2).shape == (1, 1, 2, 2)
+
+
+def test_convolution_dihedral():
+    X = np.array([[[1, 2], [3, 4]]] * 3)
+    out = cv.dihedral(X, [1, 4, 2])
+    assert out[0].tolist() == [[2, 4], [1, 3]] and out[1].tolist() == [[2, 1], [4, 3]] and out[2].tolist() == [[4, 3], [2, 1]]
+    assert cv.dihedral(X, 0).tolist() == X.tolist() and len({cv.dihedral(X[:1], k).tobytes() for k in range(8)}) == 8
+
+
+def test_convolution_cnn_init():
+    net = cv.cnn_init(((8, 3, 2),))
+    assert sum(a.size for a in net["K"] + net["c"] + [net["w"], net["b"]]) == 89 and np.abs(net["K"][0]).max() <= math.sqrt(6 / 9)
+    assert cv.cnn_forward(net, np.zeros((1, 16, 16)))["maps"].shape == (1, 8, 7, 7)
+    dense = cv.cnn_init(((8, 16, 1),))
+    assert sum(a.size for a in dense["K"] + dense["c"] + [dense["w"], dense["b"]]) == 2065
+    fixed = cv.cnn_init(((4, 3, 2),), fixed=np.ones((2, 3, 3)))
+    assert fixed["K"][0].shape == (2, 1, 3, 3) and fixed["train"] == [False] and fixed["w"].shape == (2,)
+    with pytest.raises(ValueError):
+        cv.cnn_init(((4, 3, 2), (4, 3, 8)))
+
+
+def test_convolution_cnn_forward():
+    f = cv.cnn_forward(_cv_hand_net(), [[[0, 1], [1, 1]]])
+    assert f["maps"][0, 0] == approx(np.array([[0, 0.5], [0.5, 0.5]])) and f["g"][0, 0] == approx(0.375)
+    assert f["z"][0] == approx(0.5) and f["p"][0] == approx(0.622459, abs=1e-6)
+
+
+def test_convolution_cnn_predict_proba():
+    p = cv.cnn_predict_proba(_cv_hand_net(), [[[0, 1], [1, 1]], [[0, 0], [0, 0]]], batch=1)
+    assert p == approx([0.622459, 0.268941], abs=1e-6)
+    assert cv.cnn_predict_proba(_cv_hand_net(), [[[0, 1], [1, 1]], [[0, 0], [0, 0]]], logit=True) == approx([0.5, -1])
+
+
+def test_convolution_cnn_loss_grad():
+    out = cv.cnn_loss_grad(_cv_hand_net(), [[[0, 1], [1, 1]]], [1])
+    g = out["grads"]
+    assert out["loss"] == approx(0.474077, abs=1e-6) and g["w"][0] == approx(-0.141578, abs=1e-6) and g["b"][0] == approx(-0.377541, abs=1e-6)
+    assert g["c"][0][0] == approx(-1.132623, abs=1e-6) and g["K"][0].item() == approx(-1.132623, abs=1e-6)
+    rng = np.random.default_rng(1)                                                       # two blocks with pooling, against numerical slopes
+    X, y = rng.uniform(size=(5, 10, 10)), np.array([1, 0, 1, 1, 0])
+    net = cv.cnn_init(((3, 3, 2), (2, 2, 1)), size=10, seed=3)
+    for c in net["c"]:
+        c += 0.05
+    params = net["K"] + net["c"] + [net["w"], net["b"]]
+    num = _numeric_grad(lambda: cv.cnn_loss_grad(net, X, y)["loss"], params)
+    g = cv.cnn_loss_grad(net, X, y)["grads"]
+    assert all(np.allclose(a, b, atol=1e-7) for a, b in zip(g["K"] + g["c"] + [g["w"], g["b"]], num))
+
+
+def test_convolution_cnn_fit():
+    rng = np.random.default_rng(0)
+    y = np.tile([0, 1], 20)
+    X = rng.uniform(0, 0.2, (40, 5, 5))
+    X[y == 1, 2, 2] += 1                                                                 # a lesion is a bright centre pixel
+    zero = cv.cnn_fit(X, y, ((1, 1, 1),), epochs=0)
+    assert len(zero["loss"]) == 1 and zero["best"] == 0
+    fit = cv.cnn_fit(X, y, ((1, 1, 1),), epochs=60, lr=0.05)
+    assert ((cv.cnn_predict_proba(fit["net"], X) > 0.5) == y).all() and fit["loss"][-1] < fit["loss"][0]
+    K0 = np.full((1, 3, 3), 1 / 9)
+    held = cv.cnn_fit(X, y, ((1, 3, 1),), fixed=K0, epochs=5, augment="dihedral", X_val=X[:10], y_val=y[:10])
+    assert held["net"]["K"][0] == approx(K0[:, None]) and held["val"].shape == (6,) and 0 <= held["best"] <= 5
+
+
+def test_convolution_class_activation_map():
+    net = _cv_hand_net()
+    M = cv.class_activation_map(net, [[[0, 1], [1, 1]]])
+    assert M[0] == approx(np.array([[0, 2.0], [2, 2]])) and M[0].mean() + net["b"][0] == approx(cv.cnn_forward(net, [[[0, 1], [1, 1]]])["z"][0])
+    pooled = dict(net, pool=[2], c=[np.array([0.0])], w=np.array([1.0]))
+    X = np.zeros((1, 4, 4)); X[0, :2, :2], X[0, :2, 2:] = 1, 3                            # cells 1 and 3 on the top row
+    M = cv.class_activation_map(pooled, X)
+    assert M[0, 0, :] == approx([1, 1.5, 2.5, 3]) and M.shape == (1, 4, 4)
+
+
+def test_convolution_cnn_fit_snapshots_and_pairing():
+    rng = np.random.default_rng(2)
+    y = np.tile([0, 1], 10)
+    X = rng.uniform(0, 0.2, (20, 6, 6))
+    X[y == 1, 2:4, 2:4] += 0.5
+    long = cv.cnn_fit(X, y, ((2, 3, 2),), epochs=12, batch=5, X_val=X[:8], y_val=y[:8], snapshots=(5,))
+    short = cv.cnn_fit(X, y, ((2, 3, 2),), epochs=5, batch=5, X_val=X[:8], y_val=y[:8])
+    assert long["snap"][5][1] == short["best"] and all(np.array_equal(a, b) for a, b in zip(long["snap"][5][0]["K"], short["net"]["K"]))
+    plain = cv.cnn_fit(X, y, ((2, 3, 2),), epochs=3, batch=20)                           # one batch of everyone: order cannot matter
+    turned = cv.cnn_fit(X, y, ((2, 3, 2),), epochs=3, batch=20, augment="dihedral")    # (Adam's first step is ±lr whatever the slope)
+    assert plain["loss"][0] == approx(turned["loss"][0]) and not np.allclose(plain["net"]["w"], turned["net"]["w"])

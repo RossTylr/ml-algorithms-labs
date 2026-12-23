@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 137 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 138 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1130,6 +1130,22 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `15_neural_foundations/03_training/05_loss_functions.ipynb`</sub>
+
+## 16 — Convolutional Neural Networks
+
+### Convolution, Pooling & a First CNN
+
+A *patch* is a small square photograph of tissue, 16 by 16 pixels. Picture a smaller square card with nine numbers on it, three by three: a *stencil*. Lay it on the top-left corner of the patch, multiply each pixel's brightness by the number above it, and add the nine products. That total is one pixel of a new map. Slide the card one pixel along and repeat until it has visited every position. Doing this is a *convolution*. Where the patch looks like the stencil the total is large, so the map shows where the stencil's pattern is. A card whose nine numbers are equal gives the local average brightness. A card that is negative on the left and positive on the right gives the change from left to right: an *edge detector*. A *centre-surround* card, positive in the middle and negative around it, gives how much brighter a point is than its neighbours. Both cards' numbers add up to zero, so neither says anything about how bright a place is overall.
+
+Next, any negative total is set to 0 (*ReLU*). Then each 2 × 2 block of the map is replaced by its largest value (*max-pooling*), as a section commander reports "contact somewhere in this grid square" without the exact metre. Each map is then averaged into one number. A last unit, the *output neuron*, weighs those numbers and adds them into a score, the *logit*, then turns the score into a chance between 0 and 1 that the patch holds a lesion. A patch is flagged when its chance passes a *cut-off*, the *line*: 0.5 unless chosen otherwise. Stencils, weights and all, this is a *convolutional neural network* (CNN). Its stencils can be designed by hand, but are usually *learnt*: shown labelled patches, every number is nudged to shrink the *loss*, a fine for every wrong or hesitant answer, and one pass through the patches is an *epoch*. Some labelled patches are *held back* from training; the epoch kept is the one with the lowest loss on them.
+
+The same card is used at every position, so a pattern it has learnt to answer is answered wherever in the patch it appears. A *dense* network instead gives each unit its own weight for every pixel of the patch. *Augmentation* shows each training patch mirrored or turned at random, as if there were more patches. Add up the maps before the averaging, each weighted as the output neuron weighs it, enlarge the sum to the patch, and you have a *class activation map*: a heatmap of which parts of the patch pushed the score up or down. CheXNet, a published network that reads chest X-rays for pneumonia, made its heatmaps this way.
+
+To judge the chances: *sensitivity* is the share of lesion patches flagged, *specificity* the share of clear patches not flagged. *AUC* is the chance that a random lesion patch scores above a random clear one: 0.5 is guessing, 1 is perfect. The experiments repeat everything at 10 clinics, each with its own 20 patches to learn from and 100 held back, all read on the same 10,000 later patches; *SE* (standard error) is how far a mean over the clinics would be expected to move if the clinics were drawn again.
+
+> 📈 *flatness {flat(S[j][None])[0]:.2f}*
+
+<sub>P1 · predict · `16_cnns/01_fundamentals/01_convolution_pooling_a_first_cnn.ipynb`</sub>
 
 ## 22 — Time Series & Forecasting
 

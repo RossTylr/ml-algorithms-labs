@@ -2,6 +2,26 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 16.01.01
+
+BUILT; 1 standing (round 2 F1: the revised CENTRAL title names one clinic's random-fixed outlier, 0.8103, whose dots sit under the legend); U1 open from both rounds (whether edges and centre-surround trail only because training stopped at 1,000 epochs); a first CNN on ten clinics of 20 labelled image patches, where learnt stencils came out nearly flat and augmentation moved the CNN by +0.00012 AUC but a dense network from 0.8153 to 0.9699.
+
+Lesson: A figure title that names a point is a claim about the figure: open the saved PNG and check nothing, the legend included, covers that point.
+
+Round 2:
+VERDICT: REVISE
+F1: FIGURES — cell 6 (# CENTRAL figure, right panel) — the revised title now says "random fixed 0.9770 with one clinic at 0.8103", but that clinic's dots are drawn under the legend text, so a reader cannot see the outlier the title names. Round-1 F1, F2 and F3 are fixed: cell 6 now prints random minus edges with its SE, median and count (8 of 10 at both budgets), and cell 7 reports those figures; cell 16 gives 0.5697 to 0.9405 across the 10 clinics, which cell 14 prints; cell 14's title no longer overlaps the panel titles — evidence: the saved PNG of cell 6. With 10^-1 and 10^-2 about 141 px apart, the random-fixed dot at 1 − AUC ≈ 0.19 (AUC 0.8103, the minimum of the printed "0.9960 0.9982 … 0.8103 …" row) sits under the word "epochs" in "kept within 1,000 epochs (mean, SE)". The same clinic's 250-epoch dot (1 − AUC ≈ 0.23) sits under "epochs" in "kept within 250 epochs (mean, SE)". `a.legend(loc='upper right')` puts the legend over the top of the random-fixed column, where those two points are.
+U1: DOMINGOS — Unknown — whether edges and centre-surround trail only because training stopped at 1,000 epochs (cell 7: "Fixed banks were still improving (median kept epoch 961.5 to 987.5); whether gaps close is untested"). Deciding it needs those banks trained until the held-back loss stops falling.
+ATTEMPTS: 1 (no ledger.jsonl row for 16.01.01 yet)
+
+Round 1:
+VERDICT: REVISE
+F1: FIGURES — cell 6 (# CENTRAL figure title) and cell 7 ("Flat and learnt stencils ranked best … 0.9783 edges, 0.9770 random fixed"; "At 250 epochs random (0.9728) led edges (0.9666); the rest kept their places") — the order of random fixed against edges, and the change in that order between 250 and 1,000 epochs that the paragraph implies, come from means that one clinic's random draw decides. Clinic by clinic, random fixed stencils beat the Sobel edges in 8 of 10 clinics at both budgets, so nothing changed places. No cell computes random minus edges or its SE, as cell 6 does for every learnt-minus row — evidence: cell 6 prints the random-fixed AUCs by clinic as "0.9960 0.9982 0.9966 0.9745 0.9985 0.9970 0.8103 0.9992 0.9998 0.9998" (eight of them ≥ 0.996), and every edges dot in the CENTRAL figure sits at 1 − AUC ≥ 0.01, i.e. AUC ≤ 0.99. Re-running cell 6 gives random minus edges: mean +0.0062 and −0.0013, median +0.0205 and +0.0109, random higher in 8 of 10 clinics at both 250 and 1,000 epochs.
+F2: RASHOMON — cell 16, "What a clinician would do differently", first bullet — "the default 0.5 caught 0.6616 of 5–9-pixel lesions" is the number for clinic 1's network alone, but the bullet gives it as the CNN's figure. Ten networks fit equally well (AUC 0.9995, SE 0.0001), and the notebook prints their mean — evidence: cell 14 output, "sensitivity at cut 0.5 by lesion-area band", row 5-9, column 0.000: 0.7371 (mean of 10 clinics, no shift). Re-running gives 0.5697 to 0.9405 across the ten clinics' networks.
+F3: FIGURES — cell 14 figure — the second line of the two-line figure title prints on top of both panel titles ("sensitivity and specificity", "ranking of the later patches"), so part of the finding the title states cannot be read — evidence: in the saved PNG of cell 14, "AUC stayed at 0.9981 or above; a line re-set on 120 new patches gave sensitivity 0.9745+ …" overlaps both panel titles.
+U1: DOMINGOS — Unknown — whether edges and centre-surround trail the learnt stencils only because training stopped at 1,000 epochs. Their kept epochs sit at the limit (cell 6: kept_max 1000 and 998, median 987.5 and 977.0) and cell 7 says "whether the gaps close is untested here". Deciding it needs those banks trained until the held-back loss stops falling.
+ATTEMPTS: 1 (no ledger.jsonl row for 16.01.01 yet)
+
 ## 14.02.01
 
 BUILT; 1 standing (round 2 F1: the revised Plain paragraph promises the generator posterior's sensitivity and specificity, which no cell computes); label propagation and spreading on 50 adjudicated of 500 screening patients, where soft clamping led hard clamping by +0.009 AUC with correct labels and +0.021 with 5 reversed, and the harmonic function tied a vote of the 50 at its best width.

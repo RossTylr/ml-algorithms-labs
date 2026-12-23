@@ -2,6 +2,26 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 20.01.01
+
+BUILT; 1 standing (F1, from round 2); four message-passing networks (GCN, GraphSAGE, GAT, GIN) name the hospital site of units from referral links alone, testing depth, edge attention and what each can count.
+
+Lesson: An average near zero is not a limit on any one patient or unit: large leanings both ways cancel, so before writing 'at most' or using an average to explain a single prediction, print the spread across individuals.
+
+Round 2:
+VERDICT: REVISE
+F1: 🔬 — cell 16, "test units' attention favoured partners at their own site by 0.007 at most" — false as written: 0.007 is the largest of four averages over all test units and ten networks, not a limit on any unit, and the sentence omits "on average" while warning about explaining a single prediction. — Cell 9's own heatmap shows test unit 306 giving its four own-site partners 2.30, 2.70, 0.65 and 0.27 times an equal share and its two cross-site partners 0.03 and 0.04: about 0.99 of its attention against 0.67 for equal listening, 0.32 extra. Unit 373 goes the other way (4.06 times an equal share to its one cross-site partner). Re-running cell 9's GAT (layer 2, 20 known per site), the middle 90% of test units run from -0.269 to +0.236. The average is near zero because large leanings both ways cancel, not because each unit's leaning is tiny.
+ATTEMPTS: 0 (no ledger row for 20.01.01 yet)
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cell 7 (Depth), repeated in cell 16 ("mainly a training problem") — "The deep stack failed to train" is false. The 0.841 training accuracy belongs to the weights kept at the lowest validation loss, not to the end of training. — Re-running cell 6's 8-layer GCN on the same ten networks with val=None (weights after all 400 steps) gives mean training accuracy 0.989 (0.94 or more on every network) and test accuracy 0.803, against 0.841 and 0.718 at the kept step (mean step 132). The stack does fit its training units; it generalises worse than 3 layers (0.917), and choosing the step by validation loss accounts for part of the 0.718. Cell 6 never prints the kept step or the final training accuracy.
+F2: DOMINGOS — cell 7 — the second "check" cannot separate over-smoothing from a training problem, yet is offered as evidence against over-smoothing. — Low training accuracy is also what smoothed-together units would give, and the remedy used, residual links, is the one cell 2 describes as keeping earlier notes from being lost to blending ("so earlier notes are not lost"). `spread` is never measured on any trained network, and cell 2 says the smoothing result "does not by itself describe a trained network". Only the no-mixing arm bears on the question.
+F3: GOAL — cell 16, "Trust it less where units have few or mostly cross-site links" — the second half cannot be acted on: whether a link is cross-site depends on the unit's own site, which is the missing answer. — Cell 14 forms that group from the true sites (`same = ... y[:, None] == y[None]`), and in the set-up only 200 of 600 units have a known site. No stand-in visible at prediction time was tested, and neither cell 15 nor cell 16 says the group was found using hidden answers.
+F4: AMRHEIN — cell 10 ("Not for test units") and cell 16 ("test units' attention did not follow shared site") — a flat "no" resting on one of four printed test rows, with the other three unreported. — Cell 9 prints, for test units, layer 2 with 60 known per site: 0.807 against 0.800, extra 0.007 (SE 0.003); layer 1: 0.002 (SE 0.000) with 20 and 0.003 (SE 0.000) with 60. All three lean, slightly, towards the unit's own site; the finding is "very little", not "none", and the prose gives only the 20-per-site layer-2 row.
+F5: 🔬 — cell 3, last sentence — "so the numbers say mostly how many links a unit has" is contradicted by cell 4's round-20 values. — Units 0 and 4 have the same number of links but stand at 0.1601 and 0.1399 (0.0202 apart); units 0 and 3 have different numbers of links but stand at 0.1601 and 0.1664 (0.0063 apart). After 20 rounds the side of the network still shows as clearly as the link count; a spread of 0.0575 is a share of overall size, not of the differences between units.
+ATTEMPTS: 0 (no ledger row for 20.01.01 yet)
+
 ## 28.07.01
 
 BUILT; 1 standing (F1 DOMINGOS, from round 2; round 1's four findings, LOTTERY, FIGURES, GOAL and DOMINGOS, were fixed by the revision); it breeds a nurse rota with a genetic algorithm, fits a model with CMA-ES against the exact least-squares answer, and grows networks with NEAT against fixed ones, with and without grouping.

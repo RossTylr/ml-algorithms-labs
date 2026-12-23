@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 136 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 137 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1272,6 +1272,29 @@ To judge a predictor, some links are hidden before learning (*held-out links*) a
 > 📈 *p and q moved the walk pairs within one site from {M2.same.min():.3f} to {M2.same.max():.3f}; over the 25 settings the vectors named sites at {M2.site.min():.3f}–{M2.site.max():.3f}, and at best told hubs apart\n*
 
 <sub>P4 · predict · `13_graph_unsupervised/03_embeddings/01_deepwalk_node2vec_graph_autoencoders.ipynb`</sub>
+
+## 20 — Graph Neural Networks
+
+### Message-Passing GNNs — GCN, GraphSAGE, GAT & GIN
+
+Picture a shift handover repeated round a hospital network. A *unit* is a clinic, ward or team; two units are *partners* if either has referred to the other, and that connection is a *link*. Each unit holds a short list of numbers, its notes. In one round every unit reads its partners' notes, blends them with its own, and rewrites its page. After one round a unit has heard from its partners; after two, from its partners' partners. Each round is a *layer*. After the last layer the page holds one score per possible answer, here one per hospital site, and the highest score is the guess.
+
+A *graph neural network* (GNN) learns the blending. Some units' sites are known. The network guesses, is corrected on those, and turns its dials (its *weights*) a little, a few hundred times. The four versions here differ in how a unit listens to its partners:
+
+- **GCN** adds the partners' notes to its own, turning each voice down according to how many links both ends have, so that a busy unit does not drown out the rest.
+- **GraphSAGE** takes the plain average of its partners' notes and keeps its own notes separate.
+- **GAT** learns whom to listen to: each partner gets a share of the unit's *attention*, and the shares add up to 1.
+- **GIN** takes the total, not the average, so four partners saying the same thing sound louder than two.
+
+*Over-smoothing* is what too many rounds of blending do: every page drifts towards the same text, until the notes say only how many links a unit has. Our *spread* gauge measures it: close to 1, units still differ in other ways; 0, that is all that is left. A *residual* link lets a unit staple its old page to the new one, so earlier notes are not lost.
+
+*Weisfeiler–Leman (WL) colouring* asks what listening can ever reveal. Everyone starts with the same badge; each round, a unit swaps it for one that records its own badge and all its partners' badges. Units that still share a badge cannot be told apart by any of these networks, if all units start with the same notes.
+
+*Accuracy* is the share of units whose site is named rightly; with five sites, guessing gets about 0.2.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `20_gnns/01_message_passing/01_message_passing_gnns_gcn_graphsage_gat_gin.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

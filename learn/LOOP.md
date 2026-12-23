@@ -648,3 +648,10 @@
 - Wed 23 Dec 20:59 — 28.07.01 revision returned (cells 12, 13, 16 changed); validate --execute: 1/1 notebooks pass all gates, 0 ✗. Battery 63%; charging. Resume at: step 6, skeptic round 2.
 - Wed 23 Dec 21:05 — 28.07.01 skeptic round 2: REVISE — F1 DOMINGOS (cell 13 misreports how the grouping cut-offs were chosen) (by file: scratch/28.07.01/round2.txt). Review cell written. Standing 1. Battery 66%; charging. Resume at: step 8, digest.
 - Wed 23 Dec 21:05 — 28.07.01 BUILT attempts=2 skeptic=REVISE standing=1; ledger row written (4999 s; tokens 3637316 subagents + 719593 main); status built; committing. Battery 66%; charging. Resume at: step 0, next stub.
+- Wed 23 Dec 21:06 — 20.01.01 started; builder attempt 1 launched. Battery 66%; charging. Resume at: step 2, builder.
+- Wed 23 Dec 21:35 — 20.01.01 builder attempt 1 returned; validate --execute: 1/1 notebooks pass all gates, 0 ✗. Battery 67%; discharging. Resume at: step 3, gates result, then step 4, skeptic round 1.
+- Wed 23 Dec 21:35 — 20.01.01 skeptic round 1 launched. Battery 67%; discharging. Resume at: step 4, skeptic round 1.
+- Wed 23 Dec 21:36 — 20.01.01 skeptic round 1: REVISE, 5 findings (by file: scratch/20.01.01/round1.txt). Pre-revision copy saved; revision builder launched. Battery 67%; discharging. Resume at: step 5, revision.
+- Wed 23 Dec 21:50 — 20.01.01 revision returned (cells 3, 6, 7, 10, 15, 16 changed); validate --execute: 1/1 notebooks pass all gates, 0 ✗. Battery 60%; discharging. Resume at: step 6, skeptic round 2.
+- Wed 23 Dec 21:52 — 20.01.01 skeptic round 2: REVISE — F1 🔬 (cell 16 states an average attention figure as a limit on every unit) (by file: scratch/20.01.01/round2.txt). Review cell written. Standing 1. Battery 59%; discharging. Resume at: step 8, digest.
+- Wed 23 Dec 21:52 — 20.01.01 BUILT attempts=2 skeptic=REVISE standing=1; ledger row written (2767 s; tokens 4903188 subagents + 718442 main); status built; committing. Battery 59%; discharging. Resume at: step 0, next stub.

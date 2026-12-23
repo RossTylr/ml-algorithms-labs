@@ -10248,3 +10248,98 @@ def test_evolution_neat_evolve():
     r = evo.neat_evolve(fit, 2, pop=100, generations=100, p_node=0.1, p_wire=0.2, seed=1)
     assert ((evo.neat_forward(r["best"], X) > 0.5) == y).all() and r["hidden_h"][-1] >= 1
     assert (np.diff(r["best_h"]) >= 0).all() and r["evals"] == 10100
+
+
+# ── gnn ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import gnn  # noqa: E402
+
+
+def _links(n, pairs):
+    A = np.zeros((n, n))
+    for i, j in pairs:
+        A[i, j] = A[j, i] = 1
+    return A
+
+
+GNN_PATH = _links(3, [(0, 1), (1, 2)])
+GNN_PAIR = _links(6, [(0, 1), (0, 2), (1, 2), (2, 3), (3, 4), (3, 5), (4, 5)])
+
+
+def test_gnn_mixing():
+    P = gnn.mixing(GNN_PATH, "gcn").toarray()
+    assert P[0, 1] == approx(1 / math.sqrt(6)) and P[1, 1] == approx(1 / 3)
+    assert gnn.mixing(GNN_PATH, "sage").toarray()[1] == approx([0.5, 0, 0.5])
+    assert gnn.mixing(GNN_PATH, "gin").toarray()[1] == approx([1, 0, 1]) and gnn.mixing(GNN_PATH, "gat").toarray()[1] == approx([1, 1, 1])
+
+
+def test_gnn_gnn_init():
+    count = lambda kind, h=1: sum(a.size for p in gnn.gnn_init([3, 4, 2], kind, h) for a in p.values())
+    assert [count("gcn"), count("sage"), count("gin"), count("gat", 2)] == [26, 46, 52, 38]
+
+
+def test_gnn_gnn_forward():
+    x, one, no = np.array([[1.0], [0], [0]]), np.ones((1, 1)), np.zeros(1)
+    run = lambda kind, **k: gnn.gnn_forward(GNN_PATH, x, [dict(W=one, b=no, **k)], kind)["out"].ravel()
+    assert run("gcn") == approx([0.5, 1 / math.sqrt(6), 0]) and run("sage", V=one) == approx([1, 0.5, 0])
+    assert run("gat", l=np.zeros((1, 1)), r=np.zeros((1, 1))) == approx([0.5, 1 / 3, 0])
+    assert run("gin", V=one, c=no) == approx([1, 1, 0])
+    order = np.array([3, 0, 5, 1, 4, 2])                                         # renumbering the units renumbers the rows
+    X = np.random.default_rng(0).normal(size=(6, 3))
+    for kind in gnn.KINDS:
+        p = gnn.gnn_init([3, 4, 2], kind)
+        assert gnn.gnn_forward(GNN_PAIR[np.ix_(order, order)], X[order], p, kind)["out"] == approx(gnn.gnn_forward(GNN_PAIR, X, p, kind)["out"][order])
+
+
+def test_gnn_gnn_loss_grad():
+    r = gnn.gnn_loss_grad(np.zeros((1, 1)), [[1.0]], [0], [0], [dict(W=np.zeros((1, 2)), b=np.zeros(2))])
+    assert r["loss"] == approx(math.log(2)) and r["grads"][0]["W"] == approx(np.array([[-0.5, 0.5]]))
+    rng = np.random.default_rng(1)
+    y, train = np.array([0, 0, 0, 1, 1, 1]), np.array([0, 2, 4])
+    for kind, X, extra in [(k, X, {}) for k in gnn.KINDS for X in (None, rng.normal(size=(6, 3)))] + [
+            ("gcn", rng.normal(size=(6, 3)), dict(residual=True, mix=[True, False, True]))]:
+        params = gnn.gnn_init([6 if X is None else 3, 4, 4, 2], kind, 2 if kind == "gat" else 1, seed=3)
+        for p in params:
+            for a in p.values():
+                a += rng.normal(0, 0.2, a.shape)
+        f = lambda: gnn.gnn_loss_grad(GNN_PAIR, X, y, train, params, kind, l2=0.1, **extra)
+        g = f()["grads"]
+        for p, q in zip(params, g):
+            assert p.keys() == q.keys()
+            for name, a in p.items():
+                i = tuple(rng.integers(s) for s in a.shape)
+                old = a[i]
+                a[i] = old + 1e-5
+                up = f()["loss"]
+                a[i] = old - 1e-5
+                down = f()["loss"]
+                a[i] = old
+                assert q[name][i] == approx((up - down) / 2e-5, abs=1e-6), (kind, name)
+
+
+def test_gnn_gnn_fit():
+    y = np.array([0, 0, 0, 1, 1, 1])
+    for kind in gnn.KINDS:
+        right = gnn.gnn_fit(GNN_PAIR, y, [0, 1, 4, 5], kind=kind, starts=5)["pred"] == y
+        assert right[[0, 1, 4, 5]].all() and (right.all() or kind in ("gat", "gin")), kind
+    r = gnn.gnn_fit(GNN_PAIR, y, [0, 5], epochs=0)
+    assert r["epoch"] == 0 and (r["params"][0]["W"] == gnn.gnn_init([6, 16, 2])[0]["W"]).all()
+    v = gnn.gnn_fit(GNN_PAIR, y, [0, 5], [1, 4])
+    assert v["epoch"] == v["val_loss"].argmin() and v["val_loss"].min() < v["val_loss"][0]
+    assert (gnn.gnn_fit(GNN_PAIR, y, [0, 5], kind="gat", attention=False)["params"][0]["l"] == 0).all()
+
+
+def test_gnn_wl_colours():
+    c = gnn.wl_colours(_links(4, [(0, 1), (1, 2), (2, 3)]))
+    assert c.tolist() == [[0, 0, 0, 0], [0, 1, 1, 0]]
+    tri_ring = _links(12, [(0, 1), (1, 2), (0, 2), (3, 4), (4, 5), (3, 5)] + [(6 + i, 6 + (i + 1) % 6) for i in range(6)])
+    assert (gnn.wl_colours(tri_ring, rounds=5) == 0).all() and gnn.wl_colours(tri_ring).shape == (1, 12)
+
+
+def test_gnn_spread():
+    A, H = _links(2, [(0, 1)]), np.array([1.0, 0])
+    assert gnn.spread(A, H) == approx(1 / math.sqrt(2)) and gnn.spread(A, gnn.mixing(A) @ H) == approx(0, abs=1e-12)
+
+
+def test_gnn_spread_labels():
+    F = gnn.spread_labels(_links(4, [(0, 1), (1, 2), (2, 3)]), [0, 0, 1, 1], [0, 3])
+    assert F[1] == approx([2 / 3, 1 / 3]) and F[2] == approx([1 / 3, 2 / 3])

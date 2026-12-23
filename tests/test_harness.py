@@ -1,4 +1,5 @@
 """H11 — stigmergy: no agent file names another agent. H1 — next.py returns the first stub on a fresh scaffold."""
+import ast
 import json
 import os
 import re
@@ -221,3 +222,71 @@ def test_tokens_counts_from_the_t0_command_and_only_subagents_launched_after_it(
         (sub / f"{name}.meta.json").write_text(json.dumps({"toolUseId": tid}))
         (sub / f"{name}.jsonl").write_text(msg(name, n))
     assert tokens.count("s1", "01.01.01", tmp_path) == (6, 21 + 31 + 41)  # reading .t0 at the end is not a start
+
+
+def test_next_lane_offers_only_its_prefixes_and_module_overrides_it(tmp_path):
+    # modules 00 and 11: scratch/lane narrows the queue to whole id parts; --module overrides it (HARNESS.md T2)
+    for d in ("scripts", "curriculum", "library", "datasets"):
+        shutil.copytree(os.path.join(ROOT, d), tmp_path / d, ignore=shutil.ignore_patterns("__pycache__"))
+    for m in ("00", "11"):
+        subprocess.run([sys.executable, "scripts/scaffold.py", "--module", m], capture_output=True, cwd=tmp_path, check=True)
+    def ids(*args):
+        out = subprocess.run([sys.executable, "scripts/next.py", "--n", "999", "--json", *args],
+                             capture_output=True, text=True, cwd=tmp_path).stdout
+        return [json.loads(r)["id"] for r in out.splitlines()]
+    every = ids()
+    assert any(i.startswith("00.") for i in every) and any(i.startswith("11.") for i in every)
+    (tmp_path / "scratch").mkdir()
+    lane = tmp_path / "scratch" / "lane"
+    lane.write_text("11.02\n")
+    assert ids() == [i for i in every if i.startswith("11.02.")] != []
+    lane.write_text("00.01 11")
+    assert ids() == [i for i in every if i.startswith(("00.01.", "11."))]
+    lane.write_text("1")  # whole id parts: "1" is not module 11
+    r = subprocess.run([sys.executable, "scripts/next.py"], capture_output=True, text=True, cwd=tmp_path)
+    assert r.returncode == 1 and r.stdout == ""
+    lane.write_text("11")
+    assert ids("--module", "00") == [i for i in every if i.startswith("00.")]  # --module overrides the lane
+
+
+def test_two_lanes_merge_with_every_digest_entry_ledger_row_and_test_whole(tmp_path):
+    # the repo's .gitattributes and T2's git config; each branch adds a digest entry at the top, a ledger row and a test
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=tmp_path, capture_output=True, text=True, check=True)
+    git("init", "-q", "-b", "main")
+    for k, v in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"),
+                 ("merge.conflictStyle", "diff3"), ("merge.ours.driver", "true")):
+        git("config", k, v)
+    shutil.copy(os.path.join(ROOT, ".gitattributes"), tmp_path / ".gitattributes")
+    (tmp_path / "learn").mkdir(); (tmp_path / "tests").mkdir()
+    head = "# Skeptic Digest\n\nNewest first.\n\n"
+    old = "## 10.01.01\n\nBUILT; 0 standing.\n\nRound 1:\nVERDICT: PASS\n"
+    def entry(nid, n, word):  # shares most of its lines with the other lane's entry, as real entries do
+        return (f"## {nid}\n\nBUILT; {n} standing.\n\nLesson: {word}.\n\nRound 2:\nVERDICT: REVISE\nF1: 🔬 — cell 2 — {word} two\n\n"
+                f"Round 1:\nVERDICT: REVISE\nF1: 🔬 — cell 2 — {word} one\n\n")
+    def test(word):
+        return f"\n\ndef test_{word}():\n    assert 1 + 1 == 2\n"
+    base = {"learn/digest.md": head + old, "ledger.jsonl": '{"id": "10.01.01"}\n',
+            "tests/test_methods.py": "import math\n\n\ndef test_base():\n    assert math.pi > 3\n", "LEDGER.md": "base\n"}
+    def write(files):
+        for p, s in files.items():
+            (tmp_path / p).write_text(s)
+    write(base); git("add", "-A"); git("commit", "-qm", "base")
+    lanes = {"a": ("13.03.01", 1, "alpha"), "b": ("20.01.01", 2, "beta")}
+    for br, (nid, n, word) in lanes.items():
+        git("checkout", "-q", "-b", br, "main")
+        write({"learn/digest.md": head + entry(nid, n, word) + old,
+               "ledger.jsonl": base["ledger.jsonl"] + json.dumps({"id": nid}) + "\n",
+               "tests/test_methods.py": base["tests/test_methods.py"] + test(word), "LEDGER.md": f"{br}\n"})
+        git("commit", "-qam", br)
+    git("checkout", "-q", "a")
+    r = subprocess.run(["git", "merge", "--no-ff", "--no-commit", "b"], cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    digest = (tmp_path / "learn" / "digest.md").read_text()
+    assert not any(m in digest for m in ("<<<<<<<", "|||||||", ">>>>>>>"))
+    assert digest == head + entry(*lanes["a"]) + entry(*lanes["b"]) + old  # every entry whole, blank lines included
+    assert [json.loads(x)["id"] for x in (tmp_path / "ledger.jsonl").read_text().splitlines()] == ["10.01.01", "13.03.01", "20.01.01"]
+    src = (tmp_path / "tests" / "test_methods.py").read_text()
+    ast.parse(src)
+    assert src == base["tests/test_methods.py"] + test("alpha") + test("beta")
+    assert (tmp_path / "LEDGER.md").read_text() == "a\n"  # ours: LEDGER.md is regenerated after the merge

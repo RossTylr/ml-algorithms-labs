@@ -58,7 +58,22 @@ next.py ──> stub ──> builder ──> validate.py ──> reviewer ──
 
 **T1 — agents.** `/build-next` in Claude Code runs the full loop: `.claude/agents/builder.md` fills the stub, the validator gates it, `.claude/agents/skeptic.md` reviews it in a fresh context, the ledger records the outcome, the notebook is committed. Every builder runs on the stronger model; there is no routing by tier (§9). This is the working configuration and the whole interface is one command.
 
-**T2 — parallel seats.** Notebooks are independent by construction, so several builders can run in separate git worktrees on separate modules with `next.py --module NN` giving each its own queue. A merge is a merge of disjoint files.
+**T2 — parallel seats.** Notebooks are independent by construction, so several builders can run in separate git worktrees on separate modules, each with its own queue: `next.py --module NN`, or a lane, the id prefixes in that worktree's git-ignored `scratch/lane` (`--module` overrides it). Two lanes run now: lane A is the interactive `/build-next` session on `main`; lane B is `scripts/run.sh` in `../lane-b` on branch `lane-b`. The notebooks are disjoint, but every build also edits shared files, so each has one merge rule:
+- `.gitattributes`: `merge=union` (both sides' new lines kept) for `ledger.jsonl`, `learn/LOOP.md`, `learn/LESSONS.md`, `learn/digest.md` and `tests/test_methods.py`; `merge=ours` for `LEDGER.md` and `LITTLE_BOOK.md`, which are regenerated after the merge.
+- In every clone, `git config merge.conflictStyle diff3` and `git config merge.ours.driver true`. Without diff3, git refines a union hunk by matching the two sides' shared lines, which loses blank lines between digest entries or interleaves them, and it reports no conflict.
+- `shared/methods/__init__.py` finds its modules itself (pkgutil), so adding a module edits no shared list.
+- `run.sh` exports `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`: a headless session otherwise stops its subagents after 10 minutes, and with them every builder.
+- `tests/test_harness.py` tests the lane filter and a merge of two branches that each add a digest entry, a ledger row and a test.
+
+*Merge*, when a lane-B batch is done — only between lane A's notebooks, with `main` clean and `run.sh` finished:
+1. `git merge --no-ff --no-commit lane-b`.
+2. `python scripts/ledger.py summary`, then `python scripts/little_book.py`.
+3. Trim `learn/LESSONS.md` to 25 bullets, then `git add -u`.
+4. Check that no test name appears twice in `tests/test_methods.py`; run the full tests and `python scripts/validate.py --all --built-only`.
+5. If all pass: commit, push `main`, then `git -C ../lane-b merge --ff-only main`. Otherwise `git merge --abort` and tell Ross. If both lanes added different functions to one module, keep both; if they wrote the same name differently, abort and ask.
+6. Write lane B's next batch to `../lane-b/scratch/lane` and start it. A batch whose prerequisite modules are not yet built and merged waits until they are.
+
+*Stops.* `learn/HALT` in either lane stops that lane; the file stays and is not merged, and Ross is told. Any other early stop of `run.sh` (`../lane-b/scratch/run/run.log`): start the same command again, which resumes from `learn/LOOP.md`; if it stops twice in a row without a commit, leave it and tell Ross. "Pause" and "carry on" from Ross mean both lanes; after he uses a usage reset, restart lane B's `run.sh`, which may be sleeping until the old reset time. Nothing else is committed in `../lane-b` while `run.sh` runs there, `lane-b` is never pushed, and there is no third lane. When the lanes are done, the build-last notebook follows, then the worktree, the `lane-b` branch and `scratch/lane` are removed.
 
 **D-5.** Parallelism is permitted; a coordinator is not. If two seats ever need to talk, the design is wrong.
 

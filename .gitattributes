@@ -1,0 +1,10 @@
+# Two build lanes merge by these rules (HARNESS.md T2). Needs, in every clone:
+#   git config merge.conflictStyle diff3   (without it a union merge can interleave two digest entries, silently)
+#   git config merge.ours.driver true
+ledger.jsonl          merge=union
+learn/LOOP.md         merge=union
+learn/LESSONS.md      merge=union
+learn/digest.md       merge=union
+tests/test_methods.py merge=union
+LEDGER.md             merge=ours
+LITTLE_BOOK.md        merge=ours

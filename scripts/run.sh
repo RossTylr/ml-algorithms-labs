@@ -9,6 +9,8 @@
 # which resumes the interrupted notebook from learn/LOOP.md (build-next step 0).
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# A headless session stops its background subagents after 10 minutes by default, which would kill every builder.
+export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 N=${1:-1}
 CLAUDE=${CLAUDE:-claude}
 OUT=scratch/run; mkdir -p "$OUT"

@@ -14,6 +14,10 @@ fifth notebook built.
     python scripts/next.py --n 5           # five paths
     python scripts/next.py --module 04     # restrict to a module
     python scripts/next.py --json          # path + id + title + teachback flag
+
+Lane: if scratch/lane exists (git-ignored, one per worktree), only notebooks whose id starts with one of its
+space-separated prefixes are offered — whole id parts, so `13` takes 13.03.01 and `28.05` takes 28.05.01, but `1` takes
+neither. --module overrides the lane. Two worktrees with disjoint lanes build disjoint notebooks (HARNESS.md T2).
 """
 from __future__ import annotations
 
@@ -28,6 +32,17 @@ from manifest import ManifestError, load_manifest
 
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER = ROOT / "ledger.jsonl"
+LANE = ROOT / "scratch" / "lane"
+
+
+def lane_prefixes() -> tuple[str, ...]:
+    """This worktree's lane: the id prefixes in scratch/lane, or () when there is none (every notebook is offered)."""
+    return tuple(LANE.read_text().split()) if LANE.exists() else ()
+
+
+def in_lane(nid: str, prefixes: tuple[str, ...]) -> bool:
+    """True when there is no lane, or the id is a prefix or starts with one followed by a dot (whole id parts)."""
+    return not prefixes or any(nid == p or nid.startswith(p.rstrip(".") + ".") for p in prefixes)
 
 
 def unbuilt(nb) -> bool:
@@ -58,7 +73,7 @@ def built_count() -> int:
     return len({r["id"] for r in map(json.loads, filter(str.strip, LEDGER.read_text().splitlines())) if r.get("verdict") in ("BUILT", "ACCEPTED")})
 
 
-def candidates(manifest: dict, module: str | None):
+def candidates(manifest: dict, module: str | None, lane: tuple[str, ...] = ()):
     topics = sorted(((m, i, t) for m in manifest["modules"] for i, t in enumerate(m["topics"], 1)),
                     key=lambda x: (x[2].get("order", 0), x[0]["tier"], float(x[0].get("order", x[0]["id"])), x[1]))
     total = sum(len(t["notebooks"]) for m in manifest["modules"] for t in m["topics"])
@@ -73,6 +88,8 @@ def candidates(manifest: dict, module: str | None):
             before, prev = prev, meta.get("id")
             if not unbuilt(nb):  # built, accepted, blocked: never selected; the status decides, not the ledger
                 continue
+            if not in_lane(meta.get("id", ""), lane):
+                continue  # another worktree's lane
             if meta.get("build") == "last" and n_built < total - 1:
                 continue  # 29.meta.1 waits until everything else is BUILT
             yield p, meta, nb.cells[0].source.splitlines()[0].lstrip("# ").strip(), before
@@ -91,7 +108,8 @@ def main() -> int:
     base = built_count()
     last = standing()
     out = []
-    for i, (p, meta, title, before) in enumerate(candidates(manifest, a.module)):
+    lane = () if a.module else lane_prefixes()  # --module overrides the lane
+    for i, (p, meta, title, before) in enumerate(candidates(manifest, a.module, lane)):
         if i >= a.n:
             break
         rel = str(p.relative_to(ROOT))

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 134 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 135 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1258,6 +1258,20 @@ Think of referral letters as roads between units, the clinicians and teams that 
 > 📈 *Hub recovery fell from {m[0.05]:.3f} at d = 0.05 to {m[0.99]:.3f} at d = 0.99,\nbelow counting referrals received ({mi:.3f}) at every d (20 networks)*
 
 <sub>P4 · explain · `13_graph_unsupervised/01_ranking/01_pagerank_hits.ipynb`</sub>
+
+### DeepWalk, Node2Vec & Graph Autoencoders
+
+Think of the referral book as a map of who sends patients to whom. Each *unit* (a clinic, ward or team) is to be described by a short list of numbers, its *vector*, so that units the network puts close together get similar lists. Software can then compare units, or guess which two units are likely to refer to each other, by comparing their lists. The numbers themselves mean nothing on their own; only how one unit's list compares with another's carries information.
+
+- **DeepWalk** sends a walker round the map. From a unit it steps to one of that unit's partners at random, then to one of theirs, for a fixed number of steps: a *walk*. Many walks from every unit give a long record of which units turn up near which. The vectors are then learnt the way word vectors are learnt from text: each walk is a sentence and each unit a word, and the lists are nudged until they can tell pairs of units that turned up within a few steps of each other (the *window*) from pairs made up at random (*decoys*). Units that keep turning up together end up with lists that point the same way. The *cosine* of two lists is 1 when they point the same way, 0 when they are at right angles.
+- **node2vec** is DeepWalk with a memory of the step just taken and two dials. Each possible next unit gets a weight, and the walker picks in proportion to the weights: 1/p for going straight back (p is the *return* dial), 1/q for a unit that the last unit has no link with (q is the *in-out* dial), 1 for the rest. A low q makes that outward weight large and sends walks outwards, like a porter exploring the whole hospital; a high q keeps them circling near where they were, like one checking the wards next door. With both dials at 1 it is DeepWalk.
+- A **graph autoencoder** (GAE) learns the lists another way. Each unit starts from nothing but its own name; its numbers are mixed with its partners' twice, and the mixing is trained until the lists *rebuild* the table of links: two units' lists, multiplied entry by entry and added up, should score high for a linked pair and low for the rest.
+
+To judge a predictor, some links are hidden before learning (*held-out links*) and the vectors must pick them out from decoys, pairs of units with no link. The *AUC* is the chance that a held-out link scores above a decoy: 1 is perfect, 0.5 a coin toss. *Sensitivity* is the share of held-out links flagged at a cut-off, *specificity* the share of decoys left unflagged. A unit's *site* is its hospital; a *hub* is an ED or radiology unit, which the generator favours four to one when it picks who receives a referral.
+
+> 📈 *p and q moved the walk pairs within one site from {M2.same.min():.3f} to {M2.same.max():.3f}; over the 25 settings the vectors named sites at {M2.site.min():.3f}–{M2.site.max():.3f}, and at best told hubs apart\n*
+
+<sub>P4 · predict · `13_graph_unsupervised/03_embeddings/01_deepwalk_node2vec_graph_autoencoders.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

@@ -9993,3 +9993,148 @@ def test_communities_rewire():
     A = _graph([(i, j) for i in range(12) for j in range(i + 1, 12) if (i * 7 + j * 3) % 5 == 0], 12)
     R = cm.rewire(A, seed=1)
     assert (R.sum(0) == A.sum(0)).all() and (np.diag(R) == 0).all() and (R == R.T).all() and set(np.unique(R)) <= {0, 1}
+
+
+# ── graphembed: node2vec / DeepWalk walks, the walk corpus, held-out links, graph autoencoder, Procrustes (13.03.01) ──
+from shared.methods import graphembed as gx  # noqa: E402
+
+FIG2 = _graph([(0, 1), (0, 2), (1, 2), (1, 3), (1, 4)], 5)                 # node2vec's Figure 2: t=0, v=1, x1..x3 = 2..4
+PATH3 = _graph([(0, 1), (1, 2)], 3)
+
+
+def test_graphembed_step_probabilities():
+    x, pr = gx.step_probabilities(FIG2, 1, 0, p=2, q=0.5)
+    assert x.tolist() == [0, 2, 3, 4] and pr == approx([0.090909, 0.181818, 0.363636, 0.363636], abs=1e-6)
+    assert gx.step_probabilities(FIG2, 1, 0)[1] == approx([0.25] * 4) and gx.step_probabilities(FIG2, 1)[1] == approx([0.25] * 4)
+    W = FIG2.copy()
+    W[1, 3] = W[3, 1] = 3.0                                                    # weights multiply the bias
+    assert gx.step_probabilities(W, 1)[1] == approx([1 / 6, 1 / 6, 1 / 2, 1 / 6])
+    with pytest.raises(ValueError):
+        gx.step_probabilities(FIG2, 3, 4)                                      # 4 is not a neighbour of 3
+    with pytest.raises(ValueError):
+        gx.step_probabilities(_graph([(0, 1)], 3), 2)                          # no links
+
+
+def test_graphembed_random_walks():
+    W = gx.random_walks(PATH3, n_walks=4000, length=3, p=4, q=1, seed=1)
+    assert W.shape == (12000, 3) and np.bincount(W[:, 0]).tolist() == [4000] * 3
+    w0 = W[W[:, 0] == 0]
+    assert (w0[:, 1] == 1).all() and set(w0[:, 2]) <= {0, 2} and abs((w0[:, 2] == 0).mean() - 0.2) < 0.03
+    u = gx.random_walks(PATH3, n_walks=4000, length=3, seed=2)
+    assert abs((u[u[:, 0] == 0][:, 2] == 0).mean() - 0.5) < 0.03
+    F = gx.random_walks(FIG2, n_walks=3000, length=6, p=2, q=0.5, seed=3)   # empirical step after (t=0, v=1) matches
+    nxt = [F[k, s + 1] for k in range(len(F)) for s in range(1, 5) if F[k, s - 1] == 0 and F[k, s] == 1]
+    freq = np.bincount(nxt, minlength=5)[[0, 2, 3, 4]] / len(nxt)
+    assert freq == approx([0.090909, 0.181818, 0.363636, 0.363636], abs=0.02)
+    assert all(FIG2[a, b] > 0 for row in F for a, b in zip(row[:-1], row[1:]))  # every step follows a link
+    iso = gx.random_walks(_graph([(0, 1)], 3), n_walks=1, length=3, seed=0)
+    assert iso[iso[:, 0] == 2].tolist() == [[2, -1, -1]]
+    assert np.array_equal(gx.random_walks(FIG2, 3, 8, 0.5, 2, seed=9), gx.random_walks(FIG2, 3, 8, 0.5, 2, seed=9, compiled=False))
+    with pytest.raises(ValueError):
+        gx.random_walks(PATH3, q=0)
+
+
+def test_graphembed_walk_corpus():
+    c = gx.walk_corpus([[0, 1, 2], [3, -1, -1]], 5)
+    assert c["ids"].tolist() == [0, 1, 2, 3] and c["starts"].tolist() == [0, 3, 4]
+    assert c["vocab"] == [0, 1, 2, 3, 4] and c["counts"].tolist() == [1, 1, 1, 1, 0]
+
+
+def test_graphembed_node2vec():
+    A = _graph(TRIANGLES, 6)
+    m = gx.node2vec(A, dim=8, n_walks=20, length=10, window=3, seed=5)
+    U = m["W"] / np.linalg.norm(m["W"], axis=1, keepdims=True)
+    S = U @ U.T
+    inside = [S[i, j] for i in range(6) for j in range(i + 1, 6) if (i < 3) == (j < 3)]
+    across = [S[i, j] for i in range(3) for j in range(3, 6)]
+    assert min(inside) > max(across) and m["walks"].shape == (120, 10) and set(m["seconds"]) == {"walks", "training"}
+    ref = em.word2vec(gx.walk_corpus(gx.random_walks(A, 20, 10, seed=5), 6), dim=8, window=3, epochs=1, seed=5)
+    assert np.array_equal(m["W"], ref["W"]) and np.array_equal(m["C"], ref["C"])
+
+
+def test_graphembed_split_links():
+    P = _graph([(0, 1), (1, 2), (2, 3)], 4)
+    s = gx.split_links(P, test=1 / 3, val=0, negatives=1, seed=0)
+    assert s["test"].tolist() == [[1, 2]] and len(s["val"]) == 0 and s["skipped"] >= 0
+    assert s["train"].tolist() == _graph([(0, 1), (2, 3)], 4).tolist()
+    assert s["test_neg"].tolist()[0] in ([0, 2], [0, 3], [1, 3])
+    g = np.random.default_rng(4)
+    B = np.triu((g.random((60, 60)) < 0.15).astype(float), 1)
+    B = B + B.T
+    r = gx.split_links(B, test=0.1, val=0.05, negatives=3, seed=7)
+    m = int(np.triu(B).sum())
+    held = np.r_[r["test"], r["val"]]
+    assert len(r["test"]) == round(0.1 * m) and len(held) == round(0.15 * m)
+    assert (B[held[:, 0], held[:, 1]] == 1).all() and (r["train"][held[:, 0], held[:, 1]] == 0).all()
+    assert r["train"].sum() / 2 == m - len(held) and (r["train"].sum(1) >= (B.sum(1) > 0)).all()
+    neg = np.r_[r["test_neg"], r["val_neg"]]
+    assert len(neg) == 3 * len(held) and (B[neg[:, 0], neg[:, 1]] == 0).all() and (neg[:, 0] < neg[:, 1]).all()
+    assert len({tuple(x) for x in neg}) == len(neg) and len(r["train_neg"]) == 0
+    t = gx.split_links(B, test=0.1, val=0.05, negatives=3, seed=7, train_decoys=True)
+    assert np.array_equal(t["test_neg"], r["test_neg"]) and np.array_equal(t["val_neg"], r["val_neg"])
+    assert len(t["train_neg"]) == 3 * (m - len(held)) and (B[t["train_neg"][:, 0], t["train_neg"][:, 1]] == 0).all()
+    every = np.r_[t["test_neg"], t["val_neg"], t["train_neg"]]
+    assert len({tuple(x) for x in every}) == len(every)
+
+
+def test_graphembed_pair_scores():
+    Z = [[1, 0], [1, 1], [0, 2]]
+    assert gx.pair_scores(Z, [[0, 1], [1, 2]], "dot").tolist() == [1, 2]
+    assert gx.pair_scores(Z, [[0, 1], [1, 2]]) == approx([0.707107, 0.707107], abs=1e-6)
+    with pytest.raises(ValueError):
+        gx.pair_scores(Z, [[0, 1]], "l2")
+
+
+def test_graphembed_gcn_norm():
+    N = gx.gcn_norm(PATH3)
+    assert N[0, 0] == approx(0.5) and N[0, 1] == approx(0.408248, abs=1e-6) and N[1, 1] == approx(1 / 3) and N[0, 2] == 0
+    assert (N == N.T).all() and np.linalg.eigvalsh(N).max() == approx(1.0)
+
+
+def test_graphembed_gae_loss_grad():
+    one = gx.gae_loss_grad([[1.0]], [[1.0]], [[1.0]], np.array([[1.0]]), np.array([[1.0]]), 1.0, 1.0)
+    assert one["loss"] == approx(0.313262, abs=1e-6) and one["dW1"][0, 0] == approx(-0.537883, abs=1e-6)
+    assert one["dW0"][0, 0] == approx(-0.537883, abs=1e-6)
+    g = np.random.default_rng(11)                                              # gradients against central differences
+    Ah, X = gx.gcn_norm(BRIDGED), np.eye(6)
+    Y = BRIDGED + np.eye(6)
+    W0, W1 = g.normal(size=(6, 4)), g.normal(size=(4, 3)) * 0.5
+    r = gx.gae_loss_grad(Ah, X, Y, W0, W1, 2.5, 0.7)
+    eps = 1e-6
+    for W, dW, name in ((W0, r["dW0"], 0), (W1, r["dW1"], 1)):
+        num = np.zeros_like(W)
+        for idx in np.ndindex(W.shape):
+            Wp, Wm = W.copy(), W.copy()
+            Wp[idx] += eps
+            Wm[idx] -= eps
+            args = lambda V: (V, W1) if name == 0 else (W0, V)
+            num[idx] = (gx.gae_loss_grad(Ah, X, Y, *args(Wp), 2.5, 0.7)["loss"] - gx.gae_loss_grad(Ah, X, Y, *args(Wm), 2.5, 0.7)["loss"]) / (2 * eps)
+        assert dW == approx(num, abs=1e-6)
+
+
+def test_graphembed_gae_fit():
+    z0 = gx.gae_fit(BRIDGED, dim=2, hidden=4, epochs=0, seed=3)
+    Ah = gx.gcn_norm(BRIDGED)
+    assert z0["Z"] == approx(Ah @ np.maximum(Ah @ z0["W0"], 0) @ z0["W1"]) and len(z0["loss"]) == 0
+    f = gx.gae_fit(BRIDGED, dim=4, hidden=8, epochs=200, seed=3, keep=(50, 200))
+    S = f["Z"] @ f["Z"].T
+    linked = [S[i, j] for i in range(6) for j in range(i + 1, 6) if BRIDGED[i, j]]
+    empty = [S[i, j] for i in range(6) for j in range(i + 1, 6) if not BRIDGED[i, j]]
+    assert min(linked) > max(empty) and f["loss"][-1] < f["loss"][0] and set(f["keep"]) == {50, 200}
+    assert f["keep"][200] == approx(f["Z"])
+
+
+def test_graphembed_procrustes():
+    Z = np.array([[1.0, 0.0], [0.0, 2.0]])
+    r = gx.procrustes([[0.0, 1.0], [-2.0, 0.0]], Z)
+    assert r["R"] == approx(np.array([[0, -1], [1, 0]])) and r["aligned"] == approx(Z) and r["residual"] == approx(0, abs=1e-12)
+    g = np.random.default_rng(2)
+    Q, _ = np.linalg.qr(g.normal(size=(3, 3)))
+    X = g.normal(size=(20, 3))
+    assert gx.procrustes(X @ Q, X)["residual"] == approx(0, abs=1e-10)
+
+
+def test_graphembed_link_heuristics():
+    h = gx.link_heuristics(_graph([(0, 1), (0, 2), (1, 3), (2, 3), (3, 4)], 5), [[0, 3], [1, 2], [0, 4]])
+    assert h["common"].tolist() == [2, 2, 0] and h["jaccard"] == approx([2 / 3, 1, 0])
+    assert h["adamic_adar"] == approx([2.885390, 2.352934, 0], abs=1e-6) and h["preferential"].tolist() == [6, 4, 2]

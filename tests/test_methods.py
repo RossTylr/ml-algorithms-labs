@@ -10423,3 +10423,98 @@ def test_architectures_stack_fit():
     assert all(np.array_equal(a, b) for a, b in zip(moved["net"]["K"], fit["net"]["K"])) and moved["net"]["w"] == approx(ar.stack_init(seed=9)["w"])
     held = ar.stack_fit(X, y, epochs=3, X_val=X[:10], y_val=y[:10])
     assert held["val"].shape == (4,) and 0 <= held["best"] <= 3
+
+
+# ── segmentation (16.03.01) ─────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import segmentation as sgm  # noqa: E402
+
+
+def _sg_hand_net(skips=True):
+    """The docstrings' net: widths (1, 1), every 3 × 3 bank the identity stencil, biases 0, U = 1, w = 1, b = 0."""
+    eye = np.zeros((1, 1, 3, 3)); eye[0, 0, 1, 1] = 1
+    eye2 = np.zeros((1, 2, 3, 3)); eye2[0, :, 1, 1] = 1
+    lv = lambda K: [K.copy(), np.zeros(1), eye.copy(), np.zeros(1)]  # noqa: E731
+    return {"enc": [lv(eye), lv(eye)], "up": [[np.ones((1, 2, 2, 1)), np.zeros(1)]], "dec": [lv(eye2)], "w": np.ones(1),
+            "b": np.zeros(1), "skips": skips}
+
+
+def test_segmentation_dice():
+    T, D = np.zeros((3, 10)), np.zeros((3, 10))
+    T[0, :4], D[0, 1:7] = 1, 1                                                      # truth 4, drawing 6, 3 in common
+    D[2, 0] = 1                                                                     # patch 2 both empty; patch 3 truth empty, 1 drawn
+    d = sgm.dice(T.reshape(3, 2, 5), D.reshape(3, 2, 5))
+    assert d[0] == approx(0.6) and np.isnan(d[1]) and d[2] == 0
+    assert sgm.dice(T[0].reshape(2, 5), D[0].reshape(2, 5)) == approx(0.6) and sgm.dice(T, D) == approx(2 * 3 / 11)
+
+
+def test_segmentation_boundary_band():
+    M = np.zeros((5, 5)); M[1:4, 1:4] = 1
+    b = sgm.boundary_band(M)
+    assert b.sum() == 20 and not b[2, 2] and (b & (M > 0)).sum() == 8 and not b[0, 0] and b[0, 2]
+    assert sgm.boundary_band(np.stack([M, np.zeros((5, 5))])).sum() == 20
+
+
+def test_segmentation_pixel_loss():
+    L, g = sgm.pixel_loss(np.zeros(2), [1, 0])
+    assert L == approx(0.693147, abs=1e-6) and g == approx([-0.25, 0.25])
+    L, g = sgm.pixel_loss(np.zeros(2), [1, 0], pos_weight=3)
+    assert L == approx(1.386294, abs=1e-6) and g == approx([-0.75, 0.25])
+    L, g = sgm.pixel_loss(np.zeros(2), [1, 0], "dice")
+    assert L == approx(1 / 3) and g == approx([-0.111111, 0.055556], abs=1e-6)
+    z = np.random.default_rng(0).normal(size=6); y = np.array([1, 0, 0, 1, 0, 0])
+    for kw in (dict(loss="bce", pos_weight=4.0), dict(loss="dice")):
+        num = [(sgm.pixel_loss(z + 1e-6 * e, y, **kw)[0] - sgm.pixel_loss(z - 1e-6 * e, y, **kw)[0]) / 2e-6 for e in np.eye(6)]
+        assert sgm.pixel_loss(z, y, **kw)[1] == approx(num, abs=1e-7)
+    with pytest.raises(ValueError):
+        sgm.pixel_loss(z, y, "hinge")
+
+
+def test_segmentation_unet_init():
+    net = sgm.unet_init((4, 8, 16))
+    assert [sum(a.size for a in lv) for lv in net["enc"]] == [188, 880, 3488]
+    assert [sum(a.size for a in lv) for lv in net["up"]] == [132, 520] and [sum(a.size for a in lv) for lv in net["dec"]] == [440, 1744]
+    assert sum(a.size for a in sgm._flat(net)) == 7397
+    a, b = sgm.unet_init((2, 3), skips=True, seed=5), sgm.unet_init((2, 3), skips=False, seed=5)
+    assert all(np.array_equal(x, y) for x, y in zip(sgm._flat(a), sgm._flat(b))) and a["skips"] and not b["skips"]
+
+
+def test_segmentation_unet_forward():
+    X = [[[0, 1], [2, 3]]]
+    assert sgm.unet_forward(_sg_hand_net(True), X)["z"][0] == approx(np.array([[3, 4], [5, 6.0]]))
+    assert sgm.unet_forward(_sg_hand_net(False), X)["z"][0] == approx(np.full((2, 2), 3.0))
+    assert sgm.unet_forward(sgm.unet_init((2, 3, 4)), np.zeros((3, 8, 8)))["p"].shape == (3, 8, 8)
+
+
+def test_segmentation_unet_predict_proba():
+    X = [[[0, 1], [2, 3]]] * 2
+    p = sgm.unet_predict_proba(_sg_hand_net(True), X, batch=1)
+    assert p.shape == (2, 2, 2) and p[0].ravel() == approx([0.952574, 0.982014, 0.993307, 0.997527], abs=1e-6)
+    assert sgm.unet_predict_proba(_sg_hand_net(True), X, logit=True)[1] == approx(np.array([[3, 4], [5, 6.0]]))
+
+
+def test_segmentation_unet_loss_grad():
+    out = sgm.unet_loss_grad(_sg_hand_net(True), [[[0, 1], [2, 3]]], np.ones((1, 2, 2)))
+    assert out["loss"] == approx(0.018982, abs=1e-6) and out["grads"]["b"][0] == approx(-0.018644, abs=1e-6)
+    rng = np.random.default_rng(1)                                                  # both kinds, three losses, against numerical slopes
+    X, M = rng.uniform(size=(3, 4, 4)), rng.uniform(size=(3, 4, 4)) > 0.6
+    for skips, kw in itertools.product((True, False), (dict(loss="bce"), dict(loss="bce", pos_weight=5.0), dict(loss="dice"))):
+        net = sgm.unet_init((2, 3), skips=skips, seed=3)
+        for a in sgm._flat(net)[:-2]:
+            if a.ndim == 1:
+                a += 0.05
+        params = sgm._flat(net)
+        num = _numeric_grad(lambda: sgm.unet_loss_grad(net, X, M, **kw)["loss"], params)
+        g = sgm._flat(sgm.unet_loss_grad(net, X, M, **kw)["grads"])
+        assert all(np.allclose(a, b, atol=1e-7) for a, b in zip(g, num))
+
+
+def test_segmentation_unet_fit():
+    rng = np.random.default_rng(0)
+    M = rng.uniform(size=(24, 4, 4)) < 0.3
+    X = np.where(M, 0.7 + 0.3 * rng.uniform(size=M.shape), 0.3 * rng.uniform(size=M.shape))
+    zero = sgm.unet_fit(X, M, widths=(2, 4), epochs=0)
+    assert len(zero["loss"]) == 1 and zero["best"] == 0
+    fit = sgm.unet_fit(X, M, widths=(2, 4), epochs=40, lr=0.02, batch=8)
+    assert ((sgm.unet_predict_proba(fit["net"], X) > 0.5) == M).all() and fit["loss"][-1] < fit["loss"][0]
+    held = sgm.unet_fit(X, M, widths=(2, 4), epochs=3, lr=0.02, batch=8, X_val=X[:6], M_val=M[:6])
+    assert held["val"].shape == (4,) and 0 <= held["best"] <= 3

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 139 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 140 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1158,6 +1158,18 @@ To judge a network: *sensitivity* is the share of lesion patches it flags, *spec
 > 📈 *At specificity 0.99, units seeing 1 or 3 pixels missed {T1.loc[*
 
 <sub>P1 · predict · `16_cnns/02_classic/01_classic_cnn_architectures_lenet_to_efficientnet.ipynb`</sub>
+
+### U-Net Segmentation
+
+A *patch* is a small square photograph of tissue, 16 by 16 pixels. *Segmentation* labels every pixel of it, lesion or not; the pixels labelled lesion make the drawn *outline*. A *U-Net* does it in two halves, like a ward round that first walks the whole ward for a summary and then goes back bed by bed. The first half, the *encoder*, reads the patch with *stencils*: small 3 × 3 squares of numbers laid on every position in turn, the pixels under each multiplied by its numbers and added up (a *convolution*), negative totals set to zero. Then it *pools*: each 2 × 2 block of the result shrinks to its largest value, so the map's sides halve. Pooled twice, the 16 × 16 patch becomes a 4 × 4 map, the *bottleneck*, each of whose values stands for a 4 × 4 block of pixels. The second half, the *decoder*, climbs back, doubling the map at each step (an *up-convolution* spreads each value over a 2 × 2 block). A *skip* hands the encoder's map at each size straight across to the decoder at the same size, as a section commander's sketch of the ground might travel with the summary report: the report says where to look, the sketch where the edge is. Last, every pixel gets a chance of being lesion, and pixels above a *line*, here 0.5, are drawn.
+
+To score an outline: *Dice* is twice the pixels that both the drawn and the true outline call lesion, divided by the pixels each calls lesion, added together; 1 is a perfect match, 0 nothing in common. Pixel *sensitivity* is the share of lesion pixels drawn, pixel *specificity* the share of clear pixels left undrawn. The *band* is the pixels just inside and just outside the true edge. A clear patch with any pixel drawn is a *false alarm*.
+
+The stencils' numbers are *learnt*: shown outlined patches, each number is nudged to shrink a fine. The *log loss* fines every pixel by how confidently it was wrong. When only about 1 pixel in 24 is lesion, a network can keep the average fine low while saying "clear" almost everywhere: that is the *imbalance* problem. Two common remedies: *weighting* multiplies the fine on lesion pixels, here by the ratio of clear to lesion pixels; *soft Dice* puts the chances in place of drawn pixels and fines one minus their Dice, so drawing nothing earns nearly the worst fine. One pass through the training patches is an *epoch*. Most results are repeated at 5 *clinics*, each training on its own 300 outlined patches and holding back 200 to choose which epoch to keep; every network is scored on the same 4,000 later patches. *SE* (standard error) is how far a mean over the clinics would be expected to move if the clinics were drawn again.
+
+> 📈 *in the band (circles, solid)\nand away from it (squares, dashed)*
+
+<sub>P1 · predict · `16_cnns/03_tasks/01_u_net_segmentation.ipynb`</sub>
 
 ## 22 — Time Series & Forecasting
 

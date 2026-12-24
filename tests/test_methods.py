@@ -10518,3 +10518,66 @@ def test_segmentation_unet_fit():
     assert ((sgm.unet_predict_proba(fit["net"], X) > 0.5) == M).all() and fit["loss"][-1] < fit["loss"][0]
     held = sgm.unet_fit(X, M, widths=(2, 4), epochs=3, lr=0.02, batch=8, X_val=X[:6], M_val=M[:6])
     assert held["val"].shape == (4,) and 0 <= held["best"] <= 3
+
+
+# ── simulation ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_simulation_queue_streams():
+    base, busier = M.simulation.queue_streams(50, 0.5, 2.0, seed=7), M.simulation.queue_streams(50, 1.0, 2.0, seed=7)
+    slower = M.simulation.queue_streams(50, 0.5, 4.0, seed=7)
+    assert np.allclose(busier["arrival"], base["arrival"] / 2) and np.array_equal(busier["service"], base["service"])
+    assert np.allclose(slower["service"], base["service"] * 2) and np.array_equal(slower["arrival"], base["arrival"])
+    assert not np.allclose(M.simulation.queue_streams(50, 0.5, 2.0, seed=8)["service"], base["service"])
+    big = M.simulation.queue_streams(100_000, 0.5, 2.0)
+    assert np.diff(big["arrival"]).mean() == approx(2, rel=0.02) and big["service"].mean() == approx(2, rel=0.02)
+    assert abs(np.corrcoef(np.diff(big["arrival"]), big["service"][1:])[0, 1]) < 0.02
+    with pytest.raises(ValueError):
+        M.simulation.queue_streams(5, 0, 1)
+
+
+def test_simulation_queue_run():
+    one, two = (M.simulation.queue_run([0, 1, 2], [3, 3, 3], c) for c in (1, 2))
+    assert one["start"].tolist() == [0, 3, 6] and one["wait"].tolist() == [0, 2, 4]
+    assert two["start"].tolist() == [0, 1, 3] and two["wait"].tolist() == [0, 0, 1] and two["server"].tolist() == [0, 1, 0]
+    x = M.simulation.queue_streams(500, 0.9, 1.0)                                   # one clinician against Lindley's recursion
+    w = [0.0]
+    for gap, need in zip(np.diff(x["arrival"]), x["service"]):
+        w.append(max(0.0, w[-1] + need - gap))
+    assert np.allclose(M.simulation.queue_run(**x)["wait"], w)
+    for bad in (([1, 0], [1, 1], 1), ([0, 1], [1], 1), ([0], [1], 0), ([0], [-1], 1)):
+        with pytest.raises(ValueError):
+            M.simulation.queue_run(*bad)
+
+
+@pytest.mark.parametrize("rate, servers", [(0.5, 1), (0.7, 1), (1.4, 2), (2.1, 3)])
+def test_simulation_queue_run_against_theory(rate, servers):
+    waits = [M.simulation.queue_run(**M.simulation.queue_streams(22_000, rate, 1.0, seed=s), servers=servers)["wait"][2_000:] for s in range(12)]
+    means = np.array([w.mean() for w in waits])
+    theory = M.simulation.queue_theory(rate, 1.0, servers)
+    assert abs(means.mean() - theory["mean_wait"]) < 4 * means.std(ddof=1) / math.sqrt(len(means))
+    assert means.mean() == approx(theory["mean_wait"], rel=0.06)
+    assert np.mean([(w > 0).mean() for w in waits]) == approx(theory["p_wait"], abs=0.02)
+
+
+def test_simulation_queue_theory():
+    one, two = M.simulation.queue_theory(0.5, 1), M.simulation.queue_theory(1, 1, 2)
+    assert (one["utilisation"], one["p_wait"], one["mean_wait"], one["mean_time"], one["mean_queue"]) == approx((0.5, 0.5, 1, 2, 0.5))
+    assert (two["utilisation"], two["p_wait"], two["mean_wait"]) == approx((0.5, 1 / 3, 1 / 3))
+    with pytest.raises(ValueError):
+        M.simulation.queue_theory(1, 1, 1)
+
+
+def test_simulation_queue_balance():
+    run = M.simulation.queue_run([0, 1, 2], [3, 3, 3])
+    now = {k: int(v[0]) for k, v in M.simulation.queue_balance([0, 1, 2], run, 2.5).items()}
+    assert now == {"arrived": 3, "waiting": 2, "in_treatment": 1, "departed": 0, "lost": 0}
+    short = {k: v[:2] for k, v in run.items()}
+    gone = M.simulation.queue_balance([0, 1, 2], short, 2.5)
+    assert gone["waiting"][0] == 1 and gone["lost"][0] == 1
+    blank = {k: np.where(np.arange(3) == 2, np.nan, v) for k, v in run.items()}
+    assert M.simulation.queue_balance([0, 1, 2], blank, 2.5)["lost"][0] == 1
+    twice = {k: np.append(v, v[2]) for k, v in run.items()}
+    assert M.simulation.queue_balance([0, 1, 2], twice, 2.5)["lost"][0] == -1
+    x = M.simulation.queue_streams(2_000, 2.5, 1.0)
+    run = M.simulation.queue_run(**x, servers=3)
+    all_day = M.simulation.queue_balance(x["arrival"], run, np.linspace(0, run["departure"].max(), 300))
+    assert (all_day["lost"] == 0).all() and all_day["in_treatment"].max() == 3 and all_day["departed"][-1] == 2_000

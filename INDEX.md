@@ -32,5 +32,9 @@
 | 27 | [Explainability](27_explainability/README.md) | 3 | 6 | P1 P2 |
 | 28 | [Specialised & Emerging](28_specialised/README.md) | 3 | 9 | P1 P2 P3 P4 P5 |
 | 29 | [Evaluation & Metrics](29_evaluation/README.md) | 1 | 8 | P1 P2 P4 |
+| 30 | [Simulation for Health Operations](30_simulation/README.md) | 3 | 4 | P4 P5 |
+| 31 | [Evidence, Deployment and Trust](31_deployment_trust/README.md) | 3 | 11 | P1 P2 P3 P4 |
+| 32 | [Clinical Language Models](32_clinical_language/README.md) | 3 | 7 | P1 P4 P5 |
+| 33 | [Agents, Simulators and Foundation Models](33_agents_foundation/README.md) | 3 | 5 | P1 P4 P5 |
 
-**Total notebooks**: 183
+**Total notebooks**: 210

@@ -249,3 +249,10 @@ Values are the defaults; a notebook may override the keyword arguments. Not list
 | synthetic.manifold_variants | s_curve noise | 0.1 | x units | synthetic | true | 00 01 02 03 04 05 07 08 11 15 16 17 18 19 20 21 24 27 28 |
 | synthetic.bandit_arms | k — treatment arms | 5 | count | synthetic | true | 00 01 02 03 04 05 07 08 11 15 16 17 18 19 20 21 24 27 28 |
 | synthetic.bandit_arms | hidden response rates — uniform range | 0.15–0.55 | probability | synthetic | true | 00 01 02 03 04 05 07 08 11 15 16 17 18 19 20 21 24 27 28 |
+| ed_queue | `load_ed_queue` n — patients | 5000 | count | synthetic | true | 30 |
+| ed_queue | clinicians on duty, all hours | 3 | count | synthetic | true | 30 |
+| ed_queue | arrivals — mean rate | 4.5 | patients per hour | synthetic | true | 30 |
+| ed_queue | arrivals — daily swing either side of the mean | 0.4 | fraction | synthetic | true | 30 |
+| ed_queue | arrivals — busiest hour | 16 | hour of day | synthetic | true | 30 |
+| ed_queue | treatment time — mean (exponential) | 30 | minutes | synthetic | true | 30 |
+| ed_queue | utilisation implied by the four rows above | 0.75 | fraction | synthetic | true | 30 |

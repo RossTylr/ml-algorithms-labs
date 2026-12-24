@@ -670,3 +670,11 @@
 - Thu 24 Dec 10:43 — 21.04.01 revision returned (cells 6, 7, 12, 13, 14, 15, 16 changed); validate --execute: 1/1 notebooks pass all gates, 0 ✗. Battery 17%; charging. Resume at: step 5 gates if any ✗ or W2, else step 6, skeptic round 2.
 - Thu 24 Dec 10:44 — 21.04.01 skeptic round 2: REVISE — F1 and F2 DOMINGOS, both on SAC's early lead in cell 13 (by file: scratch/21.04.01/round2.txt). Review cell written. Standing 2. Battery 17%; charging. Resume at: step 8, digest.
 - Thu 24 Dec 10:44 — 21.04.01 BUILT attempts=2 skeptic=REVISE standing=2; ledger row written (41751 s wall clock, including the interruption and the overnight pause; tokens 7534878 subagents + 1724398 main, summed over the three sessions that worked on it); status built; committing. Battery 17%; charging. Resume at: step 0, next stub.
+- Thu 24 Dec 10:44 — 21.05.01 started; builder launched (attempt 1). Battery 17%; charging. Resume at: step 2, builder.
+- Thu 24 Dec 11:51 — 21.05.01 builder returned (attempt 1), its own gate ledger all ✓; validate --execute started. Battery 42%; charging. Resume at: step 3, gates.
+- Thu 24 Dec 12:09 — 21.05.01 gates: 1/1 notebooks pass all gates, 0 ✗, no W2; tests/test_methods.py 1152 passed; skeptic round 1 launched. Battery 49%; charging. Resume at: step 4, skeptic round 1.
+- Thu 24 Dec 12:20 — 21.05.01 skeptic round 1: REVISE — 6 findings, F1–F5 DOMINGOS, F6 GOAL (by file: scratch/21.05.01/round1.txt). Pre-revision copy saved; fresh builder launched to revise. Battery 54%; charging. Resume at: step 5, revision.
+- Thu 24 Dec 12:56 — 21.05.01 revision returned (cells 6, 7, 9, 10, 12 outputs, 13, 14, 15, 16 changed; quiz updated); validate --execute started. Battery 67%; charging. Resume at: step 5, gates.
+- Thu 24 Dec 13:13 — 21.05.01 revision gates: validate --execute 1/1 notebooks pass all gates, 0 ✗, no W2; skeptic round 2 launched. Battery 72%; charging. Resume at: step 6, skeptic round 2.
+- Thu 24 Dec 13:23 — 21.05.01 skeptic round 2: REVISE — F1 and F2 DOMINGOS (by file: scratch/21.05.01/round2.txt). Review cell written. Standing 2. Battery 76%; charging. Resume at: step 8, digest.
+- Thu 24 Dec 13:23 — 21.05.01 BUILT attempts=2 skeptic=REVISE standing=2; ledger row written (9547 s; tokens 7344864 subagents + 1305015 main); status built; committing. Battery 76%; charging. Resume at: step 0, next stub.

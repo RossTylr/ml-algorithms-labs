@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 139 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 140 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1456,6 +1456,14 @@ A policy learns only from the situations its own choices lead to. If it becomes 
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `21_reinforcement_learning/04_policy_based/01_policy_gradient_methods_reinforce_to_sac.ipynb`</sub>
+
+### Model-Based RL — Dyna-Q, World Models, MuZero & Dreamer
+
+A crew that has run a route ten times can do more than remember which way felt best: it can keep notes. "From this square, going right: nine times we got through, once we were hit." The notes are the *model*, a home-made account of what each move does. *Model-based* learning means practising in the notes as well as on the ground. There are three ways to use them. **Dyna-Q** goes back over the notes between real moves: it picks an old move, looks up what happened, and corrects its score for that move again (the *score* is the points it expects from there to the end). **Tree search** (Monte Carlo tree search, MCTS) stops before each move and talks through many "what if we went right, then down" runs, spending most of them on the ways that keep going well. MuZero is built round this. **Imagination** makes no real moves at all: a plan is trained wholly on runs made up from the notes. World models and Dreamer work this way. All three share one weakness. The notes know only what has been tried, and a dangerous square that has not yet hit anyone looks safe in them.
+
+> 📈 *After 30 real runs, notes with 20 replays gave a plan worth {D[:, 2].mean():.2f} against {Q[:, 2].mean():.2f} without notes;\nafter 300, {D[:, -1].mean():.2f} against {Q[:, -1].mean():.2f}*
+
+<sub>P5 · decide · `21_reinforcement_learning/05_model_based/01_model_based_rl_dyna_q_world_models_muzero_dreamer.ipynb`</sub>
 
 ## 26 — AutoML & NAS
 

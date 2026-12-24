@@ -10616,3 +10616,93 @@ def test_policygrad_sac_fit():
     assert np.abs(pg.sac_fit(PG, [0], rounds=0)["pi"] - 1 / 3).max() < 0.02
     b = pg.sac_fit(PG, [0, 1], rounds=10, every=10)
     assert (pg.policy_value(PG, b["pi"][-1])["worth"] > pg.policy_value(PG, PG_FREE)["worth"] + 8).all()
+
+
+# ───────────────────────── modelbased (21.05.01) ─────────────────────────
+from shared.methods import modelbased as mb  # noqa: E402
+
+MB_COST = {"step_cost": -0.04, "terrain_cost": -0.08, "threat_risk": 0.1, "role1_reward": 0.3, "goal_reward": 1.0, "role1": None, "clock_limit": 24}
+MB_23 = {**MB_COST, "terrain": np.array([[0, 0, 0], [0, 1, 0]]), "threat": np.array([[0, 1, 0], [0, 0, 0]]), "start": (0, 0), "goal": (1, 2)}
+MB_STRIP = {**MB_COST, "terrain": np.zeros((1, 3)), "threat": np.zeros((1, 3)), "start": (0, 0), "goal": (0, 2)}
+MB_33 = {**MB_COST, "size": 3, "terrain": np.zeros((3, 3)), "threat": np.zeros((3, 3)), "start": (0, 0), "goal": (0, 2)}   # its top row is the strip
+
+
+def test_modelbased_table_from_memory():
+    t = mb.table_from_memory([[[(-0.04, 1, False)] * 3 + [(-1.04, 1, True)], [], [], []]])
+    assert t[0][0] == [(0.75, -0.04, 1, False), (0.25, -1.04, 1, True)] and t[0][1] == []
+
+
+def test_modelbased_table_arrays():
+    a = mb.table_arrays([[[(0.75, -0.04, 1, False), (0.25, -1.04, 1, True)], [], [], []], [[], [], [], []]])
+    assert a["R"][0, 0] == approx(-0.29) and a["P"][0, 0, 1] == 0.75 and a["known"].sum() == 1
+
+
+def test_modelbased_table_from_rules():
+    rules = mb.table_from_rules(MB_23)
+    assert [o[2:] for o in rules[0][3]] == [(1, False), (1, True)]
+    assert [o[:2] for o in rules[0][3]] == [approx((0.9, -0.04)), approx((0.1, -1.04))]
+    spec = load_evac()                                                                        # the same model as mdp's
+    m, b = mdp.evac_model(spec), mb.table_arrays(mb.table_from_rules(spec))
+    assert b["P"] == approx(m["P"]) and b["R"] == approx(m["R"])
+
+
+def test_modelbased_solve_table():
+    t = mb.table_from_rules(MB_23)
+    s = mb.solve_table(t, 24)
+    assert s["V"][0] == approx(0.80) and s["plan"][0, 0] == 1
+    t[0][1] = []
+    assert mb.solve_table(t, 24)["V"][0] == approx(0.688)
+    spec = load_evac()
+    m42 = mdp.evac_model(spec)
+    assert mb.solve_table(mb.table_from_rules(spec), 24)["V"][m42["start"]] == approx(mdp.backward_induction(m42["P"], m42["R"], 24)["V"][-1, 0])
+
+
+def test_modelbased_tied_worth():
+    tied = mb.solve_table(mb.table_from_rules(MB_23), 24)["tied"].copy()
+    tied[:, 0] = [False, True, False, True]
+    assert mb.tied_worth(mdp.evac_model(MB_23), tied) == approx({"mean": 0.744, "worst": 0.688, "best": 0.80})
+
+
+def test_modelbased_dyna_q():
+    spec = load_evac()
+    a, b = td.q_learning(spec, 40, 0.1, 0.1, seed=3), mb.dyna_q(spec, 40, 0, 0.1, 0.1, seed=3)
+    assert (a["Q"] == b["Q"]).all() and (a["returns"] == b["returns"]).all()                  # no planning: Q-learning itself
+    o = mb.dyna_q(MB_33, 1, 1, 0.5, 0.0, script=[[3, 3]], log=True)
+    q = {}
+    for kind, s, act, r, s2, old, new in o["log"]:                                            # every update, real or replayed, recomputed
+        tail = 0.0 if s2 == 2 else max(q.get((s2, x), 0.0) for x in range(4))
+        assert old == q.get((s, act), 0.0) and new == approx(old + 0.5 * (r + tail - old))
+        q[s, act] = new
+    real = [x for x in o["log"] if x[0] == "real"]
+    assert len(o["log"]) == 4 and real[0][-1] == approx(-0.02) and real[1][-1] == approx(0.48)
+    hand = next(mb.dyna_q(MB_33, 1, 1, 0.5, 0.0, seed=s, script=[[3, 3]], log=True) for s in range(50)
+                if [x[1] for x in mb.dyna_q(MB_33, 1, 1, 0.5, 0.0, seed=s, script=[[3, 3]], log=True)["log"]] == [0, 0, 1, 0])
+    assert hand["Q"][0, 3] == approx(0.5 * -0.03 + 0.5 * (-0.04 + 0.48))                      # (P, right) replayed first and last
+    e = mb.dyna_q(MB_33, 1, 30, 0.5, 0.0, script=[[3, 3]], expected=True)
+    assert e["Q"][0, 3] == approx(0.92) and e["Q"][1, 3] == approx(0.96)
+    last = mb.dyna_q(MB_33, 3, 0, 0.5, 0.0, script=[[3, 3]] * 3, memory=1)
+    assert last["visits"][:2].tolist() == [1, 1] and last["moves"] == []
+    c = mb.dyna_q(MB_33, 4, 0, 0.5, 0.0, script=[[3, 3]] * 4, change=(2, {**MB_33, "step_cost": -0.5}))
+    assert c["returns"] == approx([0.92, 0.92, 0.0, 0.0])
+
+
+def test_modelbased_mcts():
+    t = [[[], [], [(1.0, 0.0, 1, True)], [(1.0, 1.0, 1, True)]], [[], [], [], []]]
+    o = mb.mcts(t, 0, 4, 5)
+    assert o["N"].tolist() == [0, 0, 1, 3] and o["move"] == 3 and o["mean"][2:].tolist() == [0, 1] and np.isnan(o["mean"][0])
+    rules = mb.table_from_rules(MB_23)
+    v = mb.solve_table(rules, 24)["V"]
+    assert mb.mcts(rules, 0, 4000, 24, leaf=v, c=0.1)["mean"][1] == approx(0.80, abs=0.01)
+
+
+def test_modelbased_search_route():
+    rules = mb.table_from_rules(MB_23)
+    assert mb.search_route(mdp.evac_model(MB_23), rules, 1000, 24, leaf=mb.solve_table(rules, 24)["V"]) == [0, 3, 4, 5]
+
+
+def test_modelbased_imagine():
+    t, w = mb.table_from_rules(MB_STRIP), [1, 1, 0, 0, 0, 0]
+    o = mb.imagine(t, w, 5, updates=500, checkpoints=[1, 500])
+    assert o["plan"][:2].tolist() == [3, 3] and o["v"][:2] == approx([0.92, 0.96], abs=0.05) and (o["plans"][-1] == o["plan"]).all()
+    z = mb.imagine(t, w, 5, updates=0)
+    assert (z["v"] == 0).all() and z["pi"][0] == approx([0.25] * 4)

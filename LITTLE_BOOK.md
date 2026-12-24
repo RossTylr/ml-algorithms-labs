@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 138 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 139 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1308,6 +1308,24 @@ The patients are made up by a *generator*, a program that follows fixed, known r
 > 📈 *Moons: harmonic {MM.harm[0.05]:.3f} against vote {MM.vote[0.05]:.3f} at σ = 0.05*
 
 <sub>P1 · predict · `14_semi_supervised/02_graph_based/01_label_propagation_spreading.ipynb`</sub>
+
+## 17 — RNNs & Sequences
+
+### Recurrent Networks — RNN, LSTM, GRU & Bidirectional
+
+Picture a signaller taking down a long message with only a small slate. Each letter arrives, the signaller rubs out part of the slate, writes something new, and waits for the next letter. When the message ends, the decision is made from what is on the slate. A *recurrent network* works like that. Its slate, the *memory*, is a short list of numbers. The same rules for updating it, its *weights*, are used at every character, and at the end the memory is turned into a chance between 0 and 1 that the patient is urgent.
+
+A *plain recurrent network* (RNN) rewrites the whole slate at every letter, so what was written early tends to fade. An *LSTM* (long short-term memory) and a *GRU* (gated recurrent unit) add *gates*: numbers between 0 (shut) and 1 (open). In both, a *keep gate* says how much of the old memory stays; the LSTM also has an *input gate*, which says how much of the new letter goes in. A keep gate at 0.5 halves the memory at every letter; at 0.95 it loses a twentieth. The *keep bias* is a setting that decides how open that gate is before any learning: 0 is half open, 3 is nearly fully open. The first LSTM, of 1997, had no keep gate: it never let the old memory fade.
+
+The network *learns* from notes already labelled urgent or routine. After each handful, every weight is nudged to shrink the mistakes. The *slope* says which way to nudge and how strongly. It is worked out at the end of the note and passed back letter by letter, like blame going down a chain of command. If each step passes on only part of it, almost nothing reaches the early letters, and the network is hardly told what it should have remembered there. This is the *vanishing gradient* (gradient is another word for slope). One pass through all the notes is an *epoch*. Some labelled notes are *held back*, and the version kept is the one that did best on them.
+
+A network can read left to right (*forward*), right to left (*backward*), or be two readers, one each way, whose memories are joined at the end (*bidirectional*).
+
+To judge it: *AUC* is the chance that a random urgent patient scores above a random routine one; 0.5 is guessing, 1 is perfect. These notes are made by a program, so each patient's *true risk* is known, and AUC here is worked out from it. Even the true risk does not reach 1, since two patients with the same risk can turn out differently. *Sensitivity* is the share of urgent patients flagged; *specificity* is the share of routine patients not flagged. Everything is trained at 4 made-up departments, each with its own notes, and scored on the same later notes. *SE* (standard error) is how far an average would be expected to move if it were done again with new departments or, where stated, new later notes.
+
+> 📈 *At the last symptom {SX0[*
+
+<sub>P1 · predict · `17_sequences/01_rnn/01_recurrent_networks_rnn_lstm_gru_bidirectional.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

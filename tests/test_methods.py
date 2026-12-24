@@ -10344,3 +10344,111 @@ def test_convolution_cnn_fit_snapshots_and_pairing():
     plain = cv.cnn_fit(X, y, ((2, 3, 2),), epochs=3, batch=20)                           # one batch of everyone: order cannot matter
     turned = cv.cnn_fit(X, y, ((2, 3, 2),), epochs=3, batch=20, augment="dihedral")    # (Adam's first step is ±lr whatever the slope)
     assert plain["loss"][0] == approx(turned["loss"][0]) and not np.allclose(plain["net"]["w"], turned["net"]["w"])
+
+
+# ── recurrent (17.01.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import recurrent as rn  # noqa: E402
+
+
+def _rn_hand(cell="rnn"):
+    """The docstrings' one-unit networks over the alphabet "a": rnn W(a) = 1, U = 0.5; gated cells only W_g(a) = 1."""
+    G = rn.BLOCKS[cell]
+    W, U = np.zeros((2, G)), np.zeros((1, G))
+    W[1, -1] = 1
+    if cell == "rnn":
+        U[0, 0] = 0.5
+    return {"cell": cell, "read": "forward", "dirs": [{"W": W, "U": U, "b": np.zeros(G)}], "w": np.ones(1), "b": np.zeros(1)}
+
+
+def test_recurrent_encode_chars():
+    X, alphabet = rn.encode_chars(["ab", "b"])
+    assert alphabet == "ab" and X.tolist() == [[1, 2], [0, 2]]
+    with pytest.raises(ValueError):
+        rn.encode_chars(["c"], alphabet)
+
+
+def test_recurrent_reverse_notes():
+    X = np.array([[0, 1, 2, 3], [4, 5, 6, 7], [0, 0, 0, 9]])
+    assert rn.reverse_notes(X).tolist() == [[0, 3, 2, 1], [7, 6, 5, 4], [0, 0, 0, 9]]
+    assert (rn.reverse_notes(rn.reverse_notes(X)) == X).all()
+
+
+def test_recurrent_rnn_init():
+    size = lambda net: sum(a.size for a in rn._params(net))
+    assert [size(rn.rnn_init(5, 3, c)) for c in ("rnn", "lstm", "lstm97", "gru")] == [34, 124, 94, 94]
+    assert size(rn.rnn_init(5, 3, "rnn", "both")) == 67
+    U = rn.rnn_init(5, 3, "rnn", scale=1.5)["dirs"][0]["U"]
+    assert U.T @ U == approx(2.25 * np.eye(3)) and rn.rnn_init(5, 3, "lstm", keep_bias=2)["dirs"][0]["b"][:4].tolist() == [2, 2, 2, 0]
+
+
+def test_recurrent_rnn_forward():
+    f = rn.rnn_forward(_rn_hand(), [[1, 1, 1]])
+    assert f["h"][0][0, :, 0] == approx([0.761594, 0.881130, 0.893811], abs=1e-6) and f["z"][0] == approx(0.893811, abs=1e-6)
+    f = rn.rnn_forward(_rn_hand("lstm"), [[0, 1, 1]])                                     # padding first: the state waits at 0
+    assert f["z"][0] == approx(0.258118, abs=1e-6) and f["gates"][0]["keep"][0, 1, 0] == approx(0.5)
+    assert f["cache"][0][1][4][0, 0] == approx(0.380797, abs=1e-6) and f["cache"][0][2][4][0, 0] == approx(0.571196, abs=1e-6)
+    assert rn.rnn_forward(_rn_hand("gru"), [[1, 1]])["h"][0][0, :, 0] == approx([0.380797, 0.571196], abs=1e-6)
+
+
+def test_recurrent_rnn_predict_logit():
+    assert rn.rnn_predict_logit(_rn_hand(), [[1, 1, 1]])[0] == approx(0.893811, abs=1e-6)
+    assert rn.rnn_predict_logit(_rn_hand(), [[1, 1, 1]], prefixes=True)[0] == approx([0.761594, 0.881130, 0.893811], abs=1e-6)
+    net, X = rn.rnn_init(4, 3, "gru", "both"), np.random.default_rng(0).integers(1, 5, (7, 6))
+    assert rn.rnn_predict_logit(net, X, batch=3) == approx(rn.rnn_forward(net, X)["z"])
+    with pytest.raises(ValueError):
+        rn.rnn_predict_logit(net, X, prefixes=True)
+
+
+def test_recurrent_rnn_loss_grad():
+    out = rn.rnn_loss_grad(_rn_hand(), [[1, 1, 1]], [1])
+    assert out["loss"] == approx(0.342947, abs=1e-5) and out["dw"][0] == approx(-0.259495, abs=1e-5)
+    assert out["db"][0] == approx(-0.290324, abs=1e-5) and out["grads"][0]["W"][1, 0] == approx(-0.066283, abs=1e-5)
+    rng = np.random.default_rng(1)
+    X, y = rng.integers(1, 5, (4, 6)), np.array([1, 0, 1, 1])
+    X[0, :2] = 0; X[1, :4] = 0                                                           # notes of different lengths
+    for cell in rn.BLOCKS:                                                               # every cell, both ways, against numerical slopes
+        net = rn.rnn_init(4, 3, cell, "both", seed=2)
+        num = _numeric_grad(lambda: rn.rnn_loss_grad(net, X, y)["loss"], rn._params(net))
+        g = rn.rnn_loss_grad(net, X, y)
+        got = [G[k] for G in g["grads"] for k in ("W", "U", "b")] + [g["dw"], g["db"]]
+        assert all(np.allclose(a, b, atol=1e-7) for a, b in zip(got, num)), cell
+
+
+def test_recurrent_state_slopes():
+    assert rn.state_slopes(_rn_hand(), [[1, 1, 1]])[0][0] == approx([0.011242, 0.100551, 1], abs=1e-5)
+    s = rn.state_slopes(_rn_hand("lstm97"), [[0, 1, 1]])[0][0]                           # w = 1 on h; the c → c path is exactly 1
+    assert np.isnan(s[0]) and s[2] == approx(1) and s[1] == approx(0.5 * (1 - np.tanh(0.761594) ** 2), abs=1e-6)
+
+
+def test_recurrent_rnn_fit():
+    rng = np.random.default_rng(0)
+    X = rng.integers(1, 4, (600, 6))
+    y = (X[:, 0] == 1).astype(int)
+    zero = rn.rnn_fit(X[:400], y[:400], X[400:], y[400:], hidden=8, epochs=0)
+    assert zero["best"] == 0 and len(zero["val"]) == 1
+    for cell in rn.BLOCKS:
+        fit = rn.rnn_fit(X[:400], y[:400], X[400:], y[400:], hidden=8, cell=cell, epochs=60, lr=0.01)
+        assert fit["val"][fit["best"]] < 0.1, cell
+
+
+def test_recurrent_snapshots():
+    X = np.random.default_rng(0).integers(1, 4, (120, 6))
+    y = (X[:, 0] == 1).astype(int)
+    short, long = (rn.rnn_fit(X[:80], y[:80], X[80:], y[80:], hidden=4, epochs=e, lr=0.01, snapshots=(2,)) for e in (2, 4))
+    assert all((a == b).all() for a, b in zip(rn._params(short["net"]), rn._params(long["at"][2])))
+    assert (short["val"] == long["val"][:3]).all()
+
+
+def test_recurrent_against_torch():
+    torch = pytest.importorskip("torch")                                                 # the library's LSTM and RNN with our weights
+    X = np.random.default_rng(3).integers(1, 5, (3, 7))
+    for cell, order in (("rnn", [0]), ("lstm", [1, 0, 3, 2])):                           # torch stacks input, forget, candidate, output
+        net = rn.rnn_init(4, 3, cell, seed=5)
+        P, H = net["dirs"][0], 3
+        lib = (torch.nn.RNN if cell == "rnn" else torch.nn.LSTM)(5, H, batch_first=True).double()
+        cols = np.concatenate([np.arange(j * H, (j + 1) * H) for j in order])
+        with torch.no_grad():
+            lib.weight_ih_l0.copy_(torch.tensor(P["W"].T[cols])); lib.weight_hh_l0.copy_(torch.tensor(P["U"].T[cols]))
+            lib.bias_ih_l0.copy_(torch.tensor(P["b"][cols])); lib.bias_hh_l0.zero_()
+            h = lib(torch.eye(5, dtype=torch.float64)[torch.tensor(X)])[0].numpy()
+        assert rn.rnn_forward(net, X)["h"][0] == approx(h, abs=1e-10)

@@ -2,6 +2,23 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 17.01.01
+
+BUILT; 1 standing (round 2 F1: 'nearly open was not needed' and 'the design mattered little' hold only at the Adam step kept on held-back loss; at step 0.003 the LSTM with keep bias 1 averaged 0.625 against 0.815 with bias 3); a plain RNN, LSTM and GRU read synthetic triage notes, showing when symptoms survive to the end of the note, what the keep gate's opening position does, and which reading direction picks up age.
+
+Lesson: A factor that 'made little difference' after tuning did so only at the setting tuning kept: report the settings it rejected before saying the factor does not matter.
+
+Round 2:
+VERDICT: REVISE
+F1: DOMINGOS — cell 10 (first and third bold paragraphs) — both round-1 findings are fixed, but the replacement text claims more than the runs show. "Nearly open was not needed: bias 1 (gate 0.73) reached 0.812 and 0.816" and "Above half open, the design mattered little" hold only for the Adam step kept on held-back loss, and the cell does not say the result turned on that step. — Cell 9 output, column "step 0.003": LSTM keep bias 1 averaged 0.625 against 0.815 for LSTM keep bias 3 and 0.815 for GRU keep bias 1; at step 0.001 the two LSTMs tied at 0.812. So at one of the two steps tried, the opening bias moved the LSTM's AUC by 0.190, more than the 0.0518 gap to the plain RNN that the cell reports. The only mention of steps is "With two Adam steps tried", attached to the bias-0 scores.
+ATTEMPTS: not recorded (ledger.jsonl has no 17.01.01 entry)
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cell 3 (by hand, last line) and cell 10 (first bold line) — two general statements are contradicted by the notebook's own runs. Cell 3 ends "So a gate helps only if it is nearly open", but it is drawn from one hand-set unit whose gate cannot learn. Cell 10 says "Having gates was not enough; they had to start open". — Cell 9 output: keep bias 1 (gate 0.73, not "nearly open", which the explainer reserves for bias 3) reached 0.812 (LSTM) and 0.816 (GRU) against 0.763 for the plain RNN, so a gate well short of nearly open did help. With 60 epochs the half-open GRU reached 0.817, 0.818 and 0.819 in three of four departments, so gates did not have to start open. Cell 10's next paragraph and cell 19 ("must not conclude ... that half-open gates cannot learn") say the opposite of the bold line. What was shown is limited to the hand-set unit (cell 3) and to 20 epochs at two Adam steps (cell 10).
+F2: RASHOMON — cell 13, "The timeline" — the paragraph reports only the part of the trace that fits the age story, from one department's network on one patient, and does not say it is one network. "The backward one went from 0.70 to 0.82 on reading the age" is given with no mention that the same reader's risk fell while it read this cardiac patient's symptoms. — Cell 12 output: backward risk 0.56 before the symptoms, 0.24 once they are read; the figure shows it near 0.1 inside the shaded symptoms, and then rising from 0.24 to 0.70 over "presents with", words that are in every note. True risk is 0.91. The explainer says a score before the end is an extrapolation (the output weights were fitted to the final state only), but cell 13 does not carry that warning to the 0.70, which is such a score.
+ATTEMPTS: not recorded (ledger.jsonl has no 17.01.01 entry)
+
 ## 16.01.01
 
 BUILT; 1 standing (round 2 F1: the revised CENTRAL title names one clinic's random-fixed outlier, 0.8103, whose dots sit under the legend); U1 open from both rounds (whether edges and centre-surround trail only because training stopped at 1,000 epochs); a first CNN on ten clinics of 20 labelled image patches, where learnt stencils came out nearly flat and augmentation moved the CNN by +0.00012 AUC but a dense network from 0.8153 to 0.9699.

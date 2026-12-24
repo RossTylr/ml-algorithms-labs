@@ -10958,3 +10958,85 @@ def test_offlinerl_wis():
            "u": np.zeros(4, int), "alive": np.array([1, 1, 0, 1])}
     w = orl.wis(log, np.ones((5, 16), int))
     assert w["estimate"] == approx(50) and w["matched"] == 3 and w["effective"] == approx(16 / 6)
+
+
+# ── preference (21.06.03) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import preference as prf  # noqa: E402
+
+PRF_PHI, PRF_START = np.array([[1.0], [0.0]]), np.array([0])
+PRF_WIN, PRF_LOSE = np.array([0] * 6 + [1] * 2), np.array([1] * 6 + [0] * 2)
+
+
+def _prf_random():
+    r = np.random.default_rng(0)
+    start = np.array([0, 5, 12, 20])
+    Phi, u = r.normal(size=(30, 3)), r.normal(size=30)
+    win, lose = prf.ranking_pairs(prf.rank_candidates(u, start, 4, 1))
+    return Phi, u, start, win, lose
+
+
+def test_preference_summary_table():
+    t = prf.summary_table(["80yo presents with cough, fever for a week. obs stable."], tags=None)
+    assert len(t["note"]) == 64 and t["label"].sum() == 32 and (t["kept"].sum(0) == 32).all()
+    assert all(t[k].sum() == 32 for k in ("age", "duration", "closing")) and t["length"][-1] == 5 and t["old"][0] == 1
+    assert (t["length"] == t["kept"].sum(1) + t["age"] + t["duration"] + t["closing"]).all() and t["names"] == ["cough", "fever"]
+    two = prf.summary_table(["80yo presents with cough, fever for a week. obs stable.", "30yo presents with cough since this morning. x."],
+                            tags=[1, 0], names=["cough", "fever", "tired"])
+    assert two["start"].tolist() == [0, 128] and len(two["note"]) == 128 + 64 and two["tag"].sum() == 64 + 32
+    assert two["has"].tolist() == [[1, 1, 0], [1, 0, 0]] and two["old"].tolist() == [1, 0]
+
+
+def test_preference_rank_candidates():
+    assert prf.rank_candidates(np.array([0, 50, 100.0]), [0], 3).tolist() == [[2, 1, 0]]
+    u, start = np.tile([np.log(3), 0.0], 20000), np.arange(0, 40000, 2)
+    first = prf.rank_candidates(u, start, 2, 5)[:, 0] == start
+    assert first.mean() == approx(0.75, abs=0.015)
+
+
+def test_preference_ranking_pairs():
+    win, lose = prf.ranking_pairs([[7, 3, 5]])
+    assert win.tolist() == [7, 7, 3] and lose.tolist() == [3, 5, 5]
+
+
+def test_preference_bradley_terry():
+    D = PRF_PHI[PRF_WIN] - PRF_PHI[PRF_LOSE]
+    assert prf.bradley_terry(D) == approx([np.log(3)])
+    w = prf.bradley_terry(D, ridge=1.0)
+    assert 0 < w[0] < np.log(3) and w[0] == approx((D[:, 0] / (1 + np.exp(D[:, 0] * w[0]))).sum())
+
+
+def test_preference_writer():
+    assert prf.writer([np.log(3), 0], [0]) == approx([0.75, 0.25]) and prf.writer([np.log(3), 0], [0], 0.5) == approx([0.9, 0.1])
+    assert prf.writer([np.log(3), 0, 1, 1], [0, 2]) == approx([0.75, 0.25, 0.5, 0.5])
+
+
+def test_preference_dpo():
+    th = prf.dpo(PRF_PHI, PRF_START, PRF_WIN, PRF_LOSE, 0.5)
+    assert 0.5 * th == approx([np.log(3)], abs=1e-5) and prf.writer(PRF_PHI @ th, PRF_START) == approx([0.9, 0.1], abs=1e-5)
+    Phi, _, start, win, lose = _prf_random()
+    for beta in (1.0, 0.25):
+        assert beta * prf.dpo(Phi, start, win, lose, beta, 1.0) == approx(prf.bradley_terry(Phi[win] - Phi[lose], 1.0), abs=1e-5)
+
+
+def test_preference_rlhf():
+    r = np.array([np.log(3), 0])
+    assert prf.rlhf(PRF_PHI, PRF_START, r, 0.5) == approx([2 * np.log(3)], abs=1e-4)
+    th = prf.rlhf(PRF_PHI, PRF_START, r, 0.5, steps=1500, notes=16, lr=0.02)
+    assert prf.writer(PRF_PHI @ th, PRF_START)[0] == approx(0.9, abs=0.03)
+    # a writer that cannot express the reward still does at least as well on the leashed objective as its neighbours
+    Phi, u, start, _, _ = _prf_random()
+
+    def J(t):
+        pi = prf.writer(Phi @ t, start)
+        return (pi @ u) / 4 - 0.5 * prf.kl_from_untrained(pi, start)
+    best, g = prf.rlhf(Phi, start, u, 0.5), np.random.default_rng(1)
+    assert all(J(best + g.normal(0, 0.1, 3)) <= J(best) + 1e-9 for _ in range(50))
+
+
+def test_preference_win_rate():
+    u = np.array([np.log(3), 0])
+    assert prf.win_rate(np.array([1.0, 0]), u, [0]) == approx(0.625) and prf.win_rate(np.array([0.5, 0.5]), u, [0]) == approx(0.5)
+
+
+def test_preference_kl_from_untrained():
+    assert prf.kl_from_untrained([1.0, 0], [0]) == approx(np.log(2)) and prf.kl_from_untrained([0.5, 0.5], [0]) == approx(0)

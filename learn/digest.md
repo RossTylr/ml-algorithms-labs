@@ -2,6 +2,28 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 21.06.03
+
+BUILT; 3 standing (F1 DOMINGOS, F2 🔬 and F3 LEVEL, all from round 2); on ranked summaries of synthetic referral notes it shows how many rankings a reward model needs, when RLHF and DPO give the same writer and when they part, and how a label can follow a worthless booking tag that the summary seldom mentions.
+
+Lesson: A sentence rewritten in a revision is a new claim: check it against every section it covers, keep its limits to this generator, and when a gap changes say which side moved.
+
+Round 2:
+VERDICT: REVISE
+F1: DOMINGOS — cell 7 — the new heading "How sure it was depended on the notes and on our ridge" gets the notes half wrong at the ridge it cites. At ridge 1 sureness barely moved with more notes; how often the model was right moved. — Cell 6 output, ridge 1, says / right: 70.9 / 62.2 at 25 notes, 72.4 / 64.9 at 50, 72.5 / 69.6 at 200, 72.2 / 70.4 at 400. From 25 to 400 notes the claim rose 1.3 points and the accuracy 8.2. What depended on the notes was the gap between them, not "how sure it was".
+F2: 🔬 — cell 2 (💻 paragraph) — the revised sentence "Ridge is 1 except in the exploratory checks of Experiments 1 and 2" is false for the by-hand section, which uses no ridge. — Cell 4 calls `pf.bradley_terry(...)` and `pf.dpo(Phi, start, win, lose, beta)` without a ridge, and both default to 0.0. Its printed 1.0986 = ln(6/2) needs ridge 0; the reviewer ran the same eight pairs at ridge 1 and got 0.6836.
+F3: LEVEL — cell 13, "What a clinician would do differently" — the revision turned "Comparing each note with and without it showed that here" into the general "Comparing notes with and without it does", so a result on this generator now reads as a test that works in practice. — The notebook's own output limits it: only notes whose untagged label differs from the tag can show anything (cell 12 keeps only those), and with rankers who ignored the tag the label still "followed" it in 6.7 of 100 such notes against 6.5 by chance (cell 11), so a changed label on one note does not show the tag was used. The bullet states neither limit.
+ATTEMPTS: 0 (no ledger entry for 21.06.03)
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cells 7, 10, 13 — over-confidence and over-claiming are put down to few rankings ("With few notes it was too sure of itself"; "Both over-claimed, most when rankings were few"; Clinical Results "78.2 was claimed"), but they depend on the one ridge tried (1), and neither the results nor the Clinical Reading says so. — Re-run by the reviewer with the notebook's own functions, same 20 sets of 25 notes and same unseen pairs: ridge 1 says 70.9% / right 62.2%, claimed 78.2 / true 67.2; ridge 3 says 65.0% / right 62.2%, claimed 68.3 / true 64.8; ridge 10 says 59.4% / right 61.3%, claimed 58.8 / true 60.4. The gap shrinks, then reverses, while pair accuracy barely moves. At 50 notes ridge 10 also under-claims (61.7 / 65.0). Only the explainer mentions "Ridge was 1 throughout, the only value tried".
+F2: DOMINGOS — cells 10 and 13 — "The small writer already separated them (Experiment 2)" credits the route with a gap that came from extra information. RLHF led only when its reward model saw which symptoms were kept, which the DPO writer did not. — Cell 9 output, small writer at leash 0.25: DPO 61.4, RLHF with the small reward model 61.4, RLHF with the full reward model 63.2; the first two are also equal at leash 1 (53.2) and 0.5 (56.2). Cell 10 says "A small reward model removed the lead"; the "must not conclude" clause drops that condition and so contradicts the table.
+F3: BOX — cell 12 — "Nobody penalised mentioning the tag" is false for the arms it describes, and the next sentence says so ("with the length penalty removed, 51.2 mentioned it"). — Cell 1 `clinician` subtracts `crowd * max(0, length - 3)` with crowd = 0.7, and `summary_table` counts the tag in `length`, so mentioning it costs 0.7 points whenever three or more other pieces are kept. The low mention rate (19.6) is a consequence of that assumed penalty.
+F4: BOX — cells 5 and 10 — the small model is misdescribed: "The small one sees only counts", "a small writer that sees only counts". — Cell 1 `features(small=True)` returns six columns: the symptom count, separate indicators for age, duration and closing remark kept, the excess length, and the label. What it lacks is which symptom was kept and the note-specific terms.
+F5: DOMINGOS — cell 10 — "matched DPO's 76.8 only after 1,000 [steps], or 64,000 drafts" is finer than the grid run. — Cell 9 tried 30, 100, 300 and 1,000 steps only: 76.1 (SE 0.2) at 300 and 76.8 (SE 0.2) at 1,000. Nothing between was run, and one learning rate (0.05) was used, so the output supports "by 1,000", not "only after".
+ATTEMPTS: 0 (no ledger entry for 21.06.03)
+
 ## 21.06.02
 
 BUILT; 2 standing (F1 BOX and F2 TRUTH, both from round 2); measures on simulated organ-support stays what a treatment plan learnt from a fixed registry promises against what it delivers, how far conservative and implicit Q-learning repair it, and what an unrecorded bedside sign does to both.

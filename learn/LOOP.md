@@ -694,3 +694,11 @@
 - Thu 24 Dec 15:57 — 21.06.02 revision gates: validate --execute 1/1 notebooks pass all gates, 0 ✗, no W2; skeptic round 2 launched. Battery 38%; discharging. Resume at: step 6, skeptic round 2.
 - Thu 24 Dec 15:58 — 21.06.02 skeptic round 2: REVISE — F1 BOX, F2 TRUTH (by file: scratch/21.06.02/round2.txt). Review cell written. Standing 2. Battery 37%; discharging. Resume at: step 8, digest.
 - Thu 24 Dec 15:58 — 21.06.02 BUILT attempts=2 skeptic=REVISE standing=2; ledger row written (1604 s; tokens 4338296 subagents + 1061731 main); status built; committing. Battery 36%; discharging. Resume at: step 0, next stub.
+- Thu 24 Dec 15:58 — 21.06.03 started: 21_reinforcement_learning/06_advanced_rl/03_rlhf_dpo.ipynb, teachback=true; builder launched. Battery 36%; discharging. Resume at: step 2, builder.
+- Thu 24 Dec 16:19 — 21.06.03 builder returned (attempt 1); validate --execute: 1/1 notebooks pass all gates, 0 ✗, W2 lines 0. Battery 25%; discharging. Resume at: step 3, gates read, then step 4.
+- Thu 24 Dec 16:19 — 21.06.03 skeptic round 1 launched. Battery 25%; discharging. Resume at: step 4, skeptic round 1.
+- Thu 24 Dec 16:21 — 21.06.03 skeptic round 1: REVISE — 5 findings, F1 DOMINGOS, F2 DOMINGOS, F3 BOX, F4 BOX, F5 DOMINGOS (by file: scratch/21.06.03/round1.txt). Pre-revision copy saved; fresh builder launched to revise. Battery 23%; discharging. Resume at: step 5, revision.
+- Thu 24 Dec 16:30 — 21.06.03 revision returned (15 15 cells; source changed: 1, 2, 5, 6, 7, 9, 10, 12, 13); validate --execute: 1/1 notebooks pass all gates, 0 ✗, W2 lines 0. Battery 19%; discharging. Resume at: step 5, gates read, then step 6.
+- Thu 24 Dec 16:30 — 21.06.03 skeptic round 2 launched. Battery 19%; discharging. Resume at: step 6, skeptic round 2.
+- Thu 24 Dec 16:31 — 21.06.03 skeptic round 2: REVISE — F1 DOMINGOS, F2 🔬, F3 LEVEL (by file: scratch/21.06.03/round2.txt). Review cell written. Standing 3. Battery 18%; discharging. Resume at: step 8, digest.
+- Thu 24 Dec 16:31 — 21.06.03 BUILT attempts=2 skeptic=REVISE standing=3; ledger row written (1983 s; tokens 3250260 subagents + 717926 main); status built; committing. Battery 18%; discharging. Resume at: step 0, next stub.

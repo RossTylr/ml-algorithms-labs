@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import shared.methods as M  # noqa: E402
 from shared.methods import calculus as ca  # noqa: E402
 from shared.methods import classification as cl  # noqa: E402
+from shared.methods import convseq as cq  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
 from shared.methods import filtering as fi  # noqa: E402
@@ -10537,3 +10538,131 @@ def test_attention_attn_fit():
     for score in ("additive", "dot", "general"):
         fit = at.attn_fit(X[:400], y[:400], X[400:], y[400:], hidden=8, score=score, epochs=40, lr=0.01)
         assert fit["val"][fit["best"]] < 0.1, score
+
+
+# ── convseq ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _ones_tcn():
+    net = cq.tcn_init(1, 1, 1, (1, 2), gate=False)
+    net["p"] = {k: np.zeros_like(v) if k in ("a", "b0", "b1", "s", "o") else np.ones_like(v) for k, v in net["p"].items()}
+    return net
+
+
+PULSE = np.array([1.0, 0, 0, 0])[None, :, None]
+
+
+def test_convseq_receptive_field():
+    assert [cq.receptive_field(d) for d in ((1, 2, 4), (1, 1, 1))] == [8, 4] and cq.receptive_field((1, 2), 3) == 7
+
+
+def test_convseq_causal_conv():
+    X, W = np.array([1.0, 2, 3, 4])[None, :, None], np.array([1.0, 10])[:, None, None]
+    assert cq.causal_conv(X, W)[0, :, 0] == approx([1, 12, 23, 34])
+    assert cq.causal_conv(X, W, 0.0, 2)[0, :, 0] == approx([1, 2, 13, 24])
+
+
+def test_convseq_tcn_init():
+    count = lambda net: sum(v.size for v in net["p"].values())
+    assert count(cq.tcn_init(1, 1, 2, (1, 2))) == 61 and count(cq.tcn_init(1, 1, 2, (1, 2), gate=False)) == 41
+    assert count(cq.tcn_init(1, 1, 2, (1, 1))) == 61
+
+
+def test_convseq_tcn_forward():
+    assert cq.tcn_forward(_ones_tcn(), PULSE)[0, :, 0] == approx([3, 2, 2, 1])
+    net, X = cq.tcn_init(2, 3, 4, (1, 2, 4), seed=1), np.random.default_rng(0).normal(size=(1, 20, 2))
+    Z = X.copy(); Z[0, 9] += 1                                                           # moves steps 9 to 9 + R - 1 = 16, no others
+    moved = np.abs(cq.tcn_forward(net, Z) - cq.tcn_forward(net, X)).max((0, 2)) > 0
+    assert np.flatnonzero(moved).tolist() == list(range(9, 17))
+
+
+def test_convseq_tcn_loss_grad():
+    w = np.zeros((1, 4, 1)); w[0, -1] = 1
+    g = cq.tcn_loss_grad(_ones_tcn(), PULSE, np.zeros((1, 4, 1)), w)
+    assert g["loss"] == approx(1) and g["grads"]["o"][0] == approx(2) and g["grads"]["O"][0, 0] == approx(2)
+    rng = np.random.default_rng(2)
+    X, Y, w = rng.normal(size=(2, 9, 2)), rng.normal(size=(2, 9, 3)), rng.integers(0, 2, (2, 9, 3)).astype(float)
+    for gate, k in ((True, 2), (False, 3)):                                              # against numerical slopes
+        net = cq.tcn_init(2, 3, 3, (1, 2, 1), k, gate, seed=3); net["p"]["s"] += 0.3
+        num = _numeric_grad(lambda: cq.tcn_loss_grad(net, X, Y, w)["loss"], list(net["p"].values()))
+        got = cq.tcn_loss_grad(net, X, Y, w)["grads"]
+        assert all(np.allclose(got[n], q, atol=1e-6) for n, q in zip(net["p"], num))
+
+
+def test_convseq_tcn_input_slope():
+    assert cq.tcn_input_slope(_ones_tcn(), PULSE + 1, 3, 0)[0, :, 0] == approx([1, 2, 2, 3])
+    S = cq.tcn_input_slope(cq.tcn_init(2, 3, 4, (1, 2, 4), seed=1), np.random.default_rng(0).normal(size=(1, 20, 2)), 15, 1)
+    assert np.flatnonzero(np.abs(S).max((0, 2))).tolist() == list(range(8, 16))
+
+
+def test_convseq_tcn_last():
+    assert cq.tcn_last(_ones_tcn(), PULSE)[0, 0] == approx(1)
+    X = np.random.default_rng(0).normal(size=(5, 20, 2))
+    for dil, k, gate in (((1, 2, 4), 2, True), ((1, 1, 1), 3, False), ((4, 1, 2), 2, True)):
+        net = cq.tcn_init(2, 3, 4, dil, k, gate, seed=1)
+        for T in (3, 8, 20):                                                             # windows shorter than, equal to and past the field
+            assert np.allclose(cq.tcn_last(net, X[:, :T]), cq.tcn_forward(net, X[:, :T])[:, -1])
+
+
+def test_convseq_tcn_stream():
+    state, out = None, []
+    for v in PULSE[0]:
+        y, state = cq.tcn_stream(_ones_tcn(), v[None], state)
+        out.append(y[0, 0])
+    assert out == approx([3, 2, 2, 1]) and [len(r) for r in state["h"]] == [1, 2]
+    net, X, state = cq.tcn_init(2, 3, 4, (1, 2, 4), 3, seed=1), np.random.default_rng(0).normal(size=(5, 40, 2)), None
+    Y = cq.tcn_forward(net, X)
+    for t in range(40):
+        y, state = cq.tcn_stream(net, X[:, t], state)
+        assert np.allclose(y, Y[:, t])
+
+
+def test_convseq_dlinear_fit():
+    X = np.random.default_rng(0).normal(size=(50, 6)); Y = np.c_[2 * X[:, -1] - X[:, -2], X.mean(1) + 1]
+    for k in (3, 25):
+        assert np.allclose(cq.dlinear_predict(cq.dlinear_fit(X, Y, kernel=k), X), Y)
+    Yn = Y + np.random.default_rng(1).normal(size=Y.shape)                                 # same fit as one linear layer
+    Z = np.c_[X, np.ones(50)]
+    assert np.allclose(cq.dlinear_predict(cq.dlinear_fit(X, Yn), X), Z @ np.linalg.lstsq(Z, Yn, rcond=None)[0])
+    bad, w = Y.copy(), np.ones_like(Y); bad[3, 0], w[3, 0] = 1e6, 0                         # weight 0 leaves a row out
+    assert np.allclose(cq.dlinear_predict(cq.dlinear_fit(X, bad, w), X), Y)
+
+
+def test_convseq_dlinear_predict():
+    X = np.random.default_rng(0).normal(size=(20, 3))
+    net = cq.dlinear_fit(X, (2 * X[:, 2] - X[:, 1])[:, None], kernel=3)
+    assert cq.dlinear_predict(net, [[10, 20, 30]])[0, 0] == approx(40)
+
+
+def test_convseq_transformer_init():
+    assert sum(v.size for v in cq.transformer_init(1, 1, 3, 2)["p"].values()) == 59
+
+
+def test_convseq_transformer_forward():
+    net, X = cq.transformer_init(1, 2, 3, 2, 1), np.random.default_rng(0).normal(size=(4, 3, 1))
+    net["p"]["A0"][:] = 0; net["p"]["D0"][:] = 0
+    h = X[:, -1] @ net["p"]["E"] + net["p"]["P"][-1]
+    s = np.sign(h[:, :1] - h[:, 1:]); u = (h - h.mean(1, keepdims=True)) / np.sqrt(h.var(1, keepdims=True) + 1e-5)
+    assert np.allclose(cq.transformer_forward(net, X), u @ net["p"]["O"]) and np.allclose(u, np.c_[s, -s], atol=0.05)
+
+
+def test_convseq_transformer_loss_grad():
+    rng = np.random.default_rng(1)
+    X, w = rng.normal(size=(3, 5, 2)), np.ones((3, 3))
+    net = cq.transformer_init(2, 3, 5, 4, 2, 2, seed=2)
+    zero = dict(net, p=dict(net["p"], O=net["p"]["O"] * 0))
+    g = cq.transformer_loss_grad(zero, X, np.ones((3, 3)), w)
+    assert g["loss"] == approx(1) and g["grads"]["o"] == approx([-2 / 3] * 3)
+    Y, w = rng.normal(size=(3, 3)), np.array([[1.0, 0, 1], [1, 1, 1], [0, 1, 1]])
+    num = _numeric_grad(lambda: cq.transformer_loss_grad(net, X, Y, w)["loss"], list(net["p"].values()))
+    got = cq.transformer_loss_grad(net, X, Y, w)["grads"]
+    assert all(np.allclose(got[n], q, atol=1e-6) for n, q in zip(net["p"], num))
+
+
+def test_convseq_forecaster_fit():
+    X = np.random.default_rng(0).normal(size=(120, 30, 1))
+    Y, w = np.zeros_like(X), np.zeros_like(X); Y[:, 3:] = X[:, :-3]; w[:, 3:] = 1
+    run = lambda dil, e: cq.forecaster_fit(cq.tcn_init(1, 1, 8, dil, gate=False), X[:100], Y[:100], w[:100], X[100:], Y[100:], w[100:], e, lr=0.01)
+    none = run((1, 2), 0)
+    assert none["best"] == 0 and len(none["val"]) == 1
+    assert run((1, 2), 30)["val"].min() < 0.05 and run((1, 1), 30)["val"].min() > 0.8
+    tf = cq.forecaster_fit(cq.transformer_init(1, 1, 4, 8), X[:100, :4], X[:100, 0], w[:100, 5], X[100:, :4], X[100:, 0], w[100:, 5], 60, lr=0.01)
+    assert tf["val"].min() < 0.5 * tf["val"][0]

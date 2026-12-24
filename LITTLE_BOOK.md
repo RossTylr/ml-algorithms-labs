@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 140 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 141 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1340,6 +1340,14 @@ To judge the chances: *AUC* is the chance that a random urgent patient scores ab
 > 📈 *Department 1, four later notes. Over {K} departments the symptoms got {T[*
 
 <sub>P1 · predict · `17_sequences/02_attention/01_bahdanau_luong_attention.ipynb`</sub>
+
+### TCN & WaveNet
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Same six layers, spaced wider:\nerror {m[0]:.3f} seeing {f[0]} hours, {m[2]:.3f} seeing {f[2]}, {m[3]:.3f} seeing {f[3]} and {m[4]:.3f} seeing {f[4]}*
+
+<sub>P4 · predict · `17_sequences/03_convolutional_sequences/01_tcn_wavenet.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

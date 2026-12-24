@@ -695,3 +695,12 @@
 - Thu 24 Dec 16:03 — 17.03.01 skeptic round 2: REVISE — F1: GOAL (by file: scratch/17.03.01/round2.txt); review cell written, validated; standing 1; battery 33%; discharging. Resume at: step 8, digest
 - Thu 24 Dec 16:03 — 17.03.01 digest entry added; lesson merged into the clinical-recommendation bullet (25 bullets); battery 33%; discharging. Resume at: step 9, ledger
 - Thu 24 Dec 16:03 — 17.03.01 ledger row written (BUILT, attempts 3, 13/13, skeptic REVISE, 1 standing; 6383 s; tokens 9257455 subagents + 1267569 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 33%; discharging. Resume at: step 1, next stub
+- Thu 24 Dec 16:03 — 17.03.02 started; builder attempt 1 launched; battery 33%; discharging. Resume at: step 2, builder
+- Thu 24 Dec 16:49 — 17.03.02 gates after builder attempt 1: validate exit 0; battery 15%; discharging. Resume at: step 4, skeptic round 1 (step 3 if exit is not 0)
+- Thu 24 Dec 16:49 — 17.03.02 skeptic round 1 launched; battery 15%; discharging. Resume at: step 4, skeptic round 1
+- Thu 24 Dec 16:52 — 17.03.02 skeptic round 1: REVISE, F1–F5 (by file: scratch/17.03.02/round1.txt); pre-revision copy saved; fresh builder launched to revise; battery 14%; discharging. Resume at: step 5, revision
+- Thu 24 Dec 17:00 — 17.03.02 revision done (builder attempt 2), gates: validate exit 0; battery 13%; charging. Resume at: step 6, skeptic round 2 (step 5 gate fix if exit is not 0)
+- Thu 24 Dec 17:00 — 17.03.02 skeptic round 2 launched; battery 13%; charging. Resume at: step 6, skeptic round 2
+- Thu 24 Dec 17:02 — 17.03.02 skeptic round 2: REVISE — F1: DOMINGOS (by file: scratch/17.03.02/round2.txt); review cell written, validate exit 0; standing 1; battery 14%; charging. Resume at: step 8, digest
+- Thu 24 Dec 17:02 — 17.03.02 digest entry added; lesson merged into the crediting-an-effect bullet (25 bullets); battery 14%; charging. Resume at: step 9, ledger
+- Thu 24 Dec 17:02 — 17.03.02 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 3552 s; tokens 15409634 subagents + 726659 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 14%; charging. Resume at: step 1, next stub

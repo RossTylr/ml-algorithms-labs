@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import shared.methods as M  # noqa: E402
 from shared.methods import calculus as ca  # noqa: E402
 from shared.methods import classification as cl  # noqa: E402
+from shared.methods import continuous as co  # noqa: E402
 from shared.methods import convseq as cq  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
@@ -10666,3 +10667,93 @@ def test_convseq_forecaster_fit():
     assert run((1, 2), 30)["val"].min() < 0.05 and run((1, 1), 30)["val"].min() > 0.8
     tf = cq.forecaster_fit(cq.transformer_init(1, 1, 4, 8), X[:100, :4], X[:100, 0], w[:100, 5], X[100:, :4], X[100:, 0], w[100:, 5], 60, lr=0.01)
     assert tf["val"].min() < 0.5 * tf["val"][0]
+
+
+# ── continuous ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_continuous_solve_path():
+    f = lambda y: -0.5 * y
+    assert co.solve_path(f, [[10.0]], [0, 1], method="euler")[0, 1, 0] == approx(5.0)
+    assert co.solve_path(f, [[10.0]], [0, 1])[0, 1, 0] == approx(6.0677083333, abs=1e-9)
+    fine = co.solve_path(f, [[10.0]], [0, 1], steps=200)[0, 1, 0]
+    assert fine == approx(10 * np.exp(-0.5), abs=1e-9)
+    many = co.solve_path(lambda y: -np.array([[0.1], [0.2]]) * y, [[10.0], [10.0]], [[0, 1, 3], [0, 2, 3]], steps=50)
+    assert many[:, 2, 0] == approx(10 * np.exp(-np.array([0.3, 0.6])), abs=1e-6)
+
+
+def test_continuous_field_init():
+    net = co.field_init(1, 2, 4)
+    assert sum(v.size for v in net["blocks"][0].values()) == 21
+    assert sum(v.size for P in co.field_init(1, 2, 4, blocks=2)["blocks"] for v in P.values()) == 42
+
+
+def test_continuous_field_forward():
+    net = co.field_init(1, 2, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    assert co.field_forward(net, [[3.0], [7.0]], [[1.0, 2], [3, 4]]).ravel() == approx([-1.0, -1.0])
+
+
+def test_continuous_ode_solve():
+    net = co.field_init(1, 1, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    for m in ("euler", "rk4"):
+        assert co.ode_solve(net, [[10.0]], [[0.0]], [0, 2, 5], method=m)[0, :, 0] == approx([10, 8, 5])
+    net2 = co.field_init(1, 1, 3, blocks=2, seed=3)                                        # block s at substep s
+    y = co.ode_solve(net2, [[0.5]], [[1.0]], [0, 1, 2], method="euler")[0, :, 0]
+    f = lambda v, b: co.field_forward(net2, [[v]], [[1.0]], b)[0, 0]
+    assert y == approx([0.5, 0.5 + f(0.5, 0), 0.5 + f(0.5, 0) + f(0.5 + f(0.5, 0), 1)])
+
+
+def test_continuous_ode_loss():
+    net = co.field_init(1, 1, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    Y = np.array([[[0.0], [-3.0]]]); w = np.array([[[0.0], [1.0]]])
+    assert co.ode_loss(net, [[0.0]], [[0.0]], [0, 2], Y, w) == approx(1.0)
+
+
+def test_continuous_ode_loss_grad():
+    net = co.field_init(1, 1, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    Y, w = np.array([[[0.0], [-3.0]]]), np.array([[[0.0], [1.0]]])
+    g = co.ode_loss_grad(net, [[0.0]], [[0.0]], [0, 2], Y, w)
+    assert g["loss"] == approx(1.0) and g["grads"][0]["b2"] == approx([4.0]) and g["grads"][0]["W2"].ravel() == approx([0.0] * 4)
+    rng = np.random.default_rng(0)                                                          # against finite differences
+    net = co.field_init(1, 2, 5, blocks=2, seed=1)
+    y0, u = rng.normal(size=(4, 1)), rng.normal(size=(4, 2))
+    ts = np.cumsum(rng.uniform(0.5, 2, (4, 4)), 1) - 1.0
+    Y, w = rng.normal(size=(4, 4, 1)), np.array([[[0.0], [1], [1], [1]]] * 4)
+    for m, st in (("euler", 2), ("rk4", 2)):
+        num = _numeric_grad(lambda: co.ode_loss(net, y0, u, ts, Y, w, st, m), co._params(net))
+        got = [G[k] for G in co.ode_loss_grad(net, y0, u, ts, Y, w, st, m)["grads"] for k in co.KEYS]
+        assert all(a == approx(b, abs=1e-6) for a, b in zip(got, num))
+
+
+def test_continuous_adjoint_grad():
+    net = co.field_init(1, 1, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    Y, w = np.array([[[0.0], [-3.0]]]), np.array([[[0.0], [1.0]]])
+    a = co.adjoint_grad(net, [[0.0]], [[0.0]], [0, 2], Y, w)
+    assert a["loss"] == approx(1.0) and a["grads"][0]["b2"] == approx([4.0])
+    rng = np.random.default_rng(0)                                                          # near back-propagation's answer
+    net = co.field_init(1, 2, 5, seed=1)
+    y0, u = rng.normal(size=(6, 1)), rng.normal(size=(6, 2))
+    ts = np.cumsum(rng.uniform(0.3, 1.0, (6, 3)), 1) - 0.3
+    Y, w = rng.normal(size=(6, 3, 1)), np.array([[[0.0], [1], [1]]] * 6)
+    exact = co.ode_loss_grad(net, y0, u, ts, Y, w, 40, "rk4")["grads"][0]
+    close = co.adjoint_grad(net, y0, u, ts, Y, w, 40, "rk4")["grads"][0]
+    coarse = co.adjoint_grad(net, y0, u, ts, Y, w, 2, "rk4")["grads"][0]
+    scale = max(abs(exact[k]).max() for k in co.KEYS)
+    assert max(abs(close[k] - exact[k]).max() for k in co.KEYS) < 1e-6 * scale
+    assert max(abs(coarse[k] - exact[k]).max() for k in co.KEYS) < 1e-3 * scale
+
+
+def test_continuous_ode_fit():
+    rng = np.random.default_rng(0)
+    u = rng.uniform(0.5, 1.5, (60, 1))
+    y0 = rng.uniform(5, 15, (60, 1))
+    ts = np.broadcast_to(np.array([0.0, 1, 2, 4, 8]), (60, 5))
+    Y = (y0 * np.exp(-0.3 * u * ts))[:, :, None]
+    w = np.ones_like(Y); w[:, 0] = 0
+    net = co.field_init(1, 1, 8, seed=2)
+    fit = co.ode_fit(net, (y0[:40], u[:40], ts[:40], Y[:40], w[:40]), (y0[40:], u[40:], ts[40:], Y[40:], w[40:]),
+                     epochs=60, batch=20, lr=0.05, steps=2)
+    assert fit["val"][-1] < 0.01 * fit["val"][0] and 0 < fit["best"] <= 60

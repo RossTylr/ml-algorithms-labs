@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 141 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 142 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1348,6 +1348,18 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Same six layers, spaced wider:\nerror {m[0]:.3f} seeing {f[0]} hours, {m[2]:.3f} seeing {f[2]}, {m[3]:.3f} seeing {f[3]} and {m[4]:.3f} seeing {f[4]}*
 
 <sub>P4 · predict · `17_sequences/03_convolutional_sequences/01_tcn_wavenet.ipynb`</sub>
+
+### Neural ODEs
+
+A swallowed tablet has to cross from the gut into the blood and then leave through the kidneys, so the level in the blood climbs for an hour or two and falls for the rest of the day. A *neural ODE* does not try to name the level at each hour. It learns the **rate of change** — how many milligrams per litre an hour the level is rising or falling at this instant — as a rule that reads the level now, how much is still waiting in the gut, and the patient's weight and kidney function. An *ODE*, an ordinary differential equation, is exactly that: a rule for a rate.
+
+A rate on its own is not a prediction. To get a level you put the patient at their starting point — nothing in the blood, the whole dose in the gut — and walk the rule forward in small steps of time, adding up the change as you go. The thing that does the walking is the *solver*, and the *step* is how far it walks before asking the rule again. *Euler* holds the current rate for the whole step, like reading a car's speedometer once a minute and assuming it held. *Runge–Kutta* asks four times inside each step and averages, which follows a bend far better. Because the walk can be stopped anywhere, the model has an answer between the hours as readily as on them — useful when blood samples arrive whenever the phlebotomist did.
+
+The familiar alternative is a stack of layers, one per hour, each adding its own correction. That is the same walk with the crudest step — a straight line held for a whole hour — and a different rule for each hour. It exists only at the hours it was built for; between them you must draw a straight line, and past the last layer it has nothing to say. Which of those two differences actually costs accuracy is Experiment 1. Throughout, accuracy is *RMSE*, the root mean squared error: square the gap between prediction and truth at every hour, average, take the square root. It is in mg/L.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `17_sequences/03_convolutional_sequences/02_neural_odes.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 141 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 145 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1340,6 +1340,58 @@ The patients are made up by a *generator*, a program that follows fixed, known r
 > 📈 *Moons: harmonic {MM.harm[0.05]:.3f} against vote {MM.vote[0.05]:.3f} at σ = 0.05*
 
 <sub>P1 · predict · `14_semi_supervised/02_graph_based/01_label_propagation_spreading.ipynb`</sub>
+
+## 17 — RNNs & Sequences
+
+### Recurrent Networks — RNN, LSTM, GRU & Bidirectional
+
+Picture a signaller taking down a long message with only a small slate. Each letter arrives, the signaller rubs out part of the slate, writes something new, and waits for the next letter. When the message ends, the decision is made from what is on the slate. A *recurrent network* works like that. Its slate, the *memory*, is a short list of numbers. The same rules for updating it, its *weights*, are used at every character, and at the end the memory is turned into a chance between 0 and 1 that the patient is urgent.
+
+A *plain recurrent network* (RNN) rewrites the whole slate at every letter, so what was written early tends to fade. An *LSTM* (long short-term memory) and a *GRU* (gated recurrent unit) add *gates*: numbers between 0 (shut) and 1 (open). In both, a *keep gate* says how much of the old memory stays; the LSTM also has an *input gate*, which says how much of the new letter goes in. A keep gate at 0.5 halves the memory at every letter; at 0.95 it loses a twentieth. The *keep bias* is a setting that decides how open that gate is before any learning: 0 is half open, 3 is nearly fully open. The first LSTM, of 1997, had no keep gate: it never let the old memory fade.
+
+The network *learns* from notes already labelled urgent or routine. After each handful, every weight is nudged to shrink the mistakes. The *slope* says which way to nudge and how strongly. It is worked out at the end of the note and passed back letter by letter, like blame going down a chain of command. If each step passes on only part of it, almost nothing reaches the early letters, and the network is hardly told what it should have remembered there. This is the *vanishing gradient* (gradient is another word for slope). One pass through all the notes is an *epoch*. Some labelled notes are *held back*, and the version kept is the one that did best on them.
+
+A network can read left to right (*forward*), right to left (*backward*), or be two readers, one each way, whose memories are joined at the end (*bidirectional*).
+
+To judge it: *AUC* is the chance that a random urgent patient scores above a random routine one; 0.5 is guessing, 1 is perfect. These notes are made by a program, so each patient's *true risk* is known, and AUC here is worked out from it. Even the true risk does not reach 1, since two patients with the same risk can turn out differently. *Sensitivity* is the share of urgent patients flagged; *specificity* is the share of routine patients not flagged. Everything is trained at 4 made-up departments, each with its own notes, and scored on the same later notes. *SE* (standard error) is how far an average would be expected to move if it were done again with new departments or, where stated, new later notes.
+
+> 📈 *At the last symptom {SX0[*
+
+<sub>P1 · predict · `17_sequences/01_rnn/01_recurrent_networks_rnn_lstm_gru_bidirectional.ipynb`</sub>
+
+### Bahdanau & Luong Attention
+
+A section commander has to report on a long radio message. One way is to listen to the end and report from memory. The other is to keep a jotting for every word, then go back over the jottings with one question in mind and lean on those that seem to answer it. *Attention* is the second way.
+
+The network first reads the note in both directions and keeps a *memory* for every word: a short list of numbers. That memory is not about the word alone. It also holds something of the words around it, as each jotting would if it were written with the rest of the message in mind. The *question* is the memory at the two ends of the reading. Each word's memory is *marked* for how well it fits the question, and the marks are turned into *shares* that add up to 1. The memories are mixed in those shares, and the mixture, the *context*, is turned into a chance between 0 and 1 that the patient is urgent. The shares, drawn over the words, are the *attention heatmap*.
+
+The two methods differ in how they mark. *Bahdanau's additive* score passes question and memory through a small learned layer. *Luong's dot* score multiplies them number by number and adds up, with nothing extra to learn; his *general* score puts a learned table of weights in between. Nobody tells the network which words matter. It is shown notes labelled urgent or routine, and its rules are nudged until its chances fit the labels. A share therefore says how much a word's memory went into the mixture, not that the word decided the answer.
+
+To judge the chances: *AUC* is the chance that a random urgent patient scores above a random routine one; 0.5 is guessing, 1 is perfect. These notes come from a program, the *generator*, so each patient's *true risk* is known, and AUC is worked out from it. Even the true risk falls short of 1, since two patients with the same risk can turn out differently. *Sensitivity* is the share of urgent patients flagged; *specificity* is the share of routine patients not flagged. Readers are trained at made-up *departments*, each with its own notes, and scored on the same later notes. *SE* (standard error) is how far an average would be expected to move with new departments or, where stated, new later notes.
+
+> 📈 *Department 1, four later notes. Over {K} departments the symptoms got {T[*
+
+<sub>P1 · predict · `17_sequences/02_attention/01_bahdanau_luong_attention.ipynb`</sub>
+
+### TCN & WaveNet
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Same six layers, spaced wider:\nerror {m[0]:.3f} seeing {f[0]} hours, {m[2]:.3f} seeing {f[2]}, {m[3]:.3f} seeing {f[3]} and {m[4]:.3f} seeing {f[4]}*
+
+<sub>P4 · predict · `17_sequences/03_convolutional_sequences/01_tcn_wavenet.ipynb`</sub>
+
+### Neural ODEs
+
+A swallowed tablet has to cross from the gut into the blood and then leave through the kidneys, so the level in the blood climbs for an hour or two and falls for the rest of the day. A *neural ODE* does not try to name the level at each hour. It learns the **rate of change** — how many milligrams per litre an hour the level is rising or falling at this instant — as a rule that reads the level now, how much is still waiting in the gut, and the patient's weight and kidney function. An *ODE*, an ordinary differential equation, is exactly that: a rule for a rate.
+
+A rate on its own is not a prediction. To get a level you put the patient at their starting point — nothing in the blood, the whole dose in the gut — and walk the rule forward in small steps of time, adding up the change as you go. The thing that does the walking is the *solver*, and the *step* is how far it walks before asking the rule again. *Euler* holds the current rate for the whole step, like reading a car's speedometer once a minute and assuming it held. *Runge–Kutta* asks four times inside each step and averages, which follows a bend far better. Because the walk can be stopped anywhere, the model has an answer between the hours as readily as on them — useful when blood samples arrive whenever the phlebotomist did.
+
+The familiar alternative is a stack of layers, one per hour, each adding its own correction. That is the same walk with the crudest step — a straight line held for a whole hour — and a different rule for each hour. It exists only at the hours it was built for; between them you must draw a straight line, and past the last layer it has nothing to say. Which of those two differences actually costs accuracy is Experiment 1. Throughout, accuracy is *RMSE*, the root mean squared error: square the gap between prediction and truth at every hour, average, take the square root. It is in mg/L.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `17_sequences/03_convolutional_sequences/02_neural_odes.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

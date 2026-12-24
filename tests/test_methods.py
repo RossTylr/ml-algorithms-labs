@@ -14,6 +14,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import shared.methods as M  # noqa: E402
 from shared.methods import calculus as ca  # noqa: E402
 from shared.methods import classification as cl  # noqa: E402
+from shared.methods import continuous as co  # noqa: E402
+from shared.methods import convseq as cq  # noqa: E402
 from shared.methods import ensembles as en  # noqa: E402
 from shared.methods import evaluation as ev  # noqa: E402
 from shared.methods import filtering as fi  # noqa: E402
@@ -10653,3 +10655,414 @@ def test_detection_blob_boxes():
     X[0, 2:4, 3:5] = 1
     b, s = dtc.blob_boxes(X, 0.5, size=1)[0]
     assert b.tolist() == [[3, 2, 5, 4]] and s.tolist() == [1.0]
+
+
+# ── recurrent (17.01.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import recurrent as rn  # noqa: E402
+
+
+def _rn_hand(cell="rnn"):
+    """The docstrings' one-unit networks over the alphabet "a": rnn W(a) = 1, U = 0.5; gated cells only W_g(a) = 1."""
+    G = rn.BLOCKS[cell]
+    W, U = np.zeros((2, G)), np.zeros((1, G))
+    W[1, -1] = 1
+    if cell == "rnn":
+        U[0, 0] = 0.5
+    return {"cell": cell, "read": "forward", "dirs": [{"W": W, "U": U, "b": np.zeros(G)}], "w": np.ones(1), "b": np.zeros(1)}
+
+
+def test_recurrent_encode_chars():
+    X, alphabet = rn.encode_chars(["ab", "b"])
+    assert alphabet == "ab" and X.tolist() == [[1, 2], [0, 2]]
+    with pytest.raises(ValueError):
+        rn.encode_chars(["c"], alphabet)
+
+
+def test_recurrent_reverse_notes():
+    X = np.array([[0, 1, 2, 3], [4, 5, 6, 7], [0, 0, 0, 9]])
+    assert rn.reverse_notes(X).tolist() == [[0, 3, 2, 1], [7, 6, 5, 4], [0, 0, 0, 9]]
+    assert (rn.reverse_notes(rn.reverse_notes(X)) == X).all()
+
+
+def test_recurrent_rnn_init():
+    size = lambda net: sum(a.size for a in rn._params(net))
+    assert [size(rn.rnn_init(5, 3, c)) for c in ("rnn", "lstm", "lstm97", "gru")] == [34, 124, 94, 94]
+    assert size(rn.rnn_init(5, 3, "rnn", "both")) == 67
+    U = rn.rnn_init(5, 3, "rnn", scale=1.5)["dirs"][0]["U"]
+    assert U.T @ U == approx(2.25 * np.eye(3)) and rn.rnn_init(5, 3, "lstm", keep_bias=2)["dirs"][0]["b"][:4].tolist() == [2, 2, 2, 0]
+
+
+def test_recurrent_rnn_forward():
+    f = rn.rnn_forward(_rn_hand(), [[1, 1, 1]])
+    assert f["h"][0][0, :, 0] == approx([0.761594, 0.881130, 0.893811], abs=1e-6) and f["z"][0] == approx(0.893811, abs=1e-6)
+    f = rn.rnn_forward(_rn_hand("lstm"), [[0, 1, 1]])                                     # padding first: the state waits at 0
+    assert f["z"][0] == approx(0.258118, abs=1e-6) and f["gates"][0]["keep"][0, 1, 0] == approx(0.5)
+    assert f["cache"][0][1][4][0, 0] == approx(0.380797, abs=1e-6) and f["cache"][0][2][4][0, 0] == approx(0.571196, abs=1e-6)
+    assert rn.rnn_forward(_rn_hand("gru"), [[1, 1]])["h"][0][0, :, 0] == approx([0.380797, 0.571196], abs=1e-6)
+
+
+def test_recurrent_rnn_predict_logit():
+    assert rn.rnn_predict_logit(_rn_hand(), [[1, 1, 1]])[0] == approx(0.893811, abs=1e-6)
+    assert rn.rnn_predict_logit(_rn_hand(), [[1, 1, 1]], prefixes=True)[0] == approx([0.761594, 0.881130, 0.893811], abs=1e-6)
+    net, X = rn.rnn_init(4, 3, "gru", "both"), np.random.default_rng(0).integers(1, 5, (7, 6))
+    assert rn.rnn_predict_logit(net, X, batch=3) == approx(rn.rnn_forward(net, X)["z"])
+    with pytest.raises(ValueError):
+        rn.rnn_predict_logit(net, X, prefixes=True)
+
+
+def test_recurrent_rnn_loss_grad():
+    out = rn.rnn_loss_grad(_rn_hand(), [[1, 1, 1]], [1])
+    assert out["loss"] == approx(0.342947, abs=1e-5) and out["dw"][0] == approx(-0.259495, abs=1e-5)
+    assert out["db"][0] == approx(-0.290324, abs=1e-5) and out["grads"][0]["W"][1, 0] == approx(-0.066283, abs=1e-5)
+    rng = np.random.default_rng(1)
+    X, y = rng.integers(1, 5, (4, 6)), np.array([1, 0, 1, 1])
+    X[0, :2] = 0; X[1, :4] = 0                                                           # notes of different lengths
+    for cell in rn.BLOCKS:                                                               # every cell, both ways, against numerical slopes
+        net = rn.rnn_init(4, 3, cell, "both", seed=2)
+        num = _numeric_grad(lambda: rn.rnn_loss_grad(net, X, y)["loss"], rn._params(net))
+        g = rn.rnn_loss_grad(net, X, y)
+        got = [G[k] for G in g["grads"] for k in ("W", "U", "b")] + [g["dw"], g["db"]]
+        assert all(np.allclose(a, b, atol=1e-7) for a, b in zip(got, num)), cell
+
+
+def test_recurrent_state_slopes():
+    assert rn.state_slopes(_rn_hand(), [[1, 1, 1]])[0][0] == approx([0.011242, 0.100551, 1], abs=1e-5)
+    s = rn.state_slopes(_rn_hand("lstm97"), [[0, 1, 1]])[0][0]                           # w = 1 on h; the c → c path is exactly 1
+    assert np.isnan(s[0]) and s[2] == approx(1) and s[1] == approx(0.5 * (1 - np.tanh(0.761594) ** 2), abs=1e-6)
+
+
+def test_recurrent_rnn_fit():
+    rng = np.random.default_rng(0)
+    X = rng.integers(1, 4, (600, 6))
+    y = (X[:, 0] == 1).astype(int)
+    zero = rn.rnn_fit(X[:400], y[:400], X[400:], y[400:], hidden=8, epochs=0)
+    assert zero["best"] == 0 and len(zero["val"]) == 1
+    for cell in rn.BLOCKS:
+        fit = rn.rnn_fit(X[:400], y[:400], X[400:], y[400:], hidden=8, cell=cell, epochs=60, lr=0.01)
+        assert fit["val"][fit["best"]] < 0.1, cell
+
+
+def test_recurrent_snapshots():
+    X = np.random.default_rng(0).integers(1, 4, (120, 6))
+    y = (X[:, 0] == 1).astype(int)
+    short, long = (rn.rnn_fit(X[:80], y[:80], X[80:], y[80:], hidden=4, epochs=e, lr=0.01, snapshots=(2,)) for e in (2, 4))
+    assert all((a == b).all() for a, b in zip(rn._params(short["net"]), rn._params(long["at"][2])))
+    assert (short["val"] == long["val"][:3]).all()
+
+
+def test_recurrent_against_torch():
+    torch = pytest.importorskip("torch")                                                 # the library's LSTM and RNN with our weights
+    X = np.random.default_rng(3).integers(1, 5, (3, 7))
+    for cell, order in (("rnn", [0]), ("lstm", [1, 0, 3, 2])):                           # torch stacks input, forget, candidate, output
+        net = rn.rnn_init(4, 3, cell, seed=5)
+        P, H = net["dirs"][0], 3
+        lib = (torch.nn.RNN if cell == "rnn" else torch.nn.LSTM)(5, H, batch_first=True).double()
+        cols = np.concatenate([np.arange(j * H, (j + 1) * H) for j in order])
+        with torch.no_grad():
+            lib.weight_ih_l0.copy_(torch.tensor(P["W"].T[cols])); lib.weight_hh_l0.copy_(torch.tensor(P["U"].T[cols]))
+            lib.bias_ih_l0.copy_(torch.tensor(P["b"][cols])); lib.bias_hh_l0.zero_()
+            h = lib(torch.eye(5, dtype=torch.float64)[torch.tensor(X)])[0].numpy()
+        assert rn.rnn_forward(net, X)["h"][0] == approx(h, abs=1e-10)
+
+
+# ── attention (17.02.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import attention as at  # noqa: E402
+
+
+def _at_zero(score="additive"):
+    net = at.attn_init(3, 2, score, k=3, seed=1)
+    for P in net["dirs"]:
+        for v in P.values():
+            v[:] = 0
+    return net
+
+
+def test_attention_tokenise():
+    assert at.tokenise("76yo has cough, fever.") == ["76yo", "has", "cough", ",", "fever", "."]
+
+
+def test_attention_encode_words():
+    X, vocab = at.encode_words(["b a", "b"])
+    assert vocab == ["a", "b"] and X.tolist() == [[2, 1], [0, 2]]
+    assert at.encode_words([["b"]], vocab)[0].tolist() == [[2]]
+    with pytest.raises(ValueError):
+        at.encode_words(["c"], vocab)
+
+
+def test_attention_align():
+    s, H, I = np.array([[1.0, 0.0]]), np.array([[[0.0, 1.0], [np.log(3), 0.0]]]), np.eye(2)
+    out = at.align(s, H, "dot")
+    assert out["e"][0] == approx([0, 1.098612], abs=1e-6) and out["alpha"][0] == approx([0.25, 0.75]) and out["c"][0] == approx([0.823959, 0.25], abs=1e-6)
+    assert at.align(s, H, "general", {"M": 2 * I})["alpha"][0] == approx([0.1, 0.9])
+    add = at.align(s, H, "additive", {"A": I, "B": I, "v": np.ones(2)})
+    assert add["e"][0] == approx([1.523188, 0.970374], abs=1e-5) and add["alpha"][0] == approx([0.634798, 0.365202], abs=1e-5)
+    assert at.align(s, H, "dot", mask=np.array([[True, False]]))["alpha"][0] == approx([1, 0])
+    with pytest.raises(ValueError):
+        at.align(s, H, "cosine")
+
+
+def test_attention_attn_init():
+    size = lambda net: sum(p.size for p in at._params(net))
+    assert [size(at.attn_init(5, 2, sc, k=3)) for sc in ("additive", "general", "dot")] == [140, 129, 113]
+    assert (at.attn_init(5, 2, "dot")["w"] == at.attn_init(5, 2, "additive")["w"]).all()
+
+
+def test_attention_attn_forward():
+    X = np.array([[0, 1, 2, 3], [2, 2, 1, 3]])
+    out = at.attn_forward(_at_zero(), X)
+    assert out["alpha"][0] == approx([0, 1 / 3, 1 / 3, 1 / 3]) and out["z"] == approx(0)
+    net = at.attn_init(3, 2, "mean", seed=3)
+    out = at.attn_forward(net, X)
+    assert out["z"][0] == approx((out["H"][0, 1:] @ net["w"]).mean() + net["b"][0])
+    alone = at.attn_forward(net, X[:1, 1:])                                              # padding changes nothing
+    assert alone["z"][0] == approx(out["z"][0]) and alone["H"][0] == approx(out["H"][0, 1:])
+    one = np.array([[0, 0, 1, 0], [1, 0, 0, 0]])                                         # shares handed in are the ones used
+    assert at.attn_forward(net, X, one)["z"][0] == approx(out["H"][0, 2] @ net["w"] + net["b"][0])
+    back = at.attn_forward(net, X[1:, ::-1])["H"][0]                                     # the backward half reads the reversed note
+    swap = dict(net, dirs=net["dirs"][::-1])
+    assert at.attn_forward(swap, X[1:])["H"][0][:, 2:] == approx(back[::-1, :2])
+
+
+def test_attention_attn_predict():
+    net, X = at.attn_init(4, 3, "general"), np.random.default_rng(0).integers(1, 5, (7, 6))
+    z, a = at.attn_predict(net, X, batch=3)
+    assert z == approx(at.attn_forward(net, X)["z"]) and a.sum(1) == approx(1)
+
+
+def test_attention_attn_loss_grad():
+    X, y = np.random.default_rng(1).integers(1, 5, (4, 6)), np.array([1, 0, 1, 1])
+    X[0, :2] = 0; X[1, :4] = 0
+    g = at.attn_loss_grad(_at_zero(), np.minimum(X, 3), y)
+    assert g["loss"] == approx(np.log(2)) and g["grads"][-1][0] == approx(-0.25)
+    for score in at.SCORES:                                                              # every slope against numerical slopes
+        net = at.attn_init(4, 3, score, k=2, seed=2)
+        num = _numeric_grad(lambda: at.attn_loss_grad(net, X, y)["loss"], at._params(net))
+        got = at.attn_loss_grad(net, X, y)["grads"]
+        assert len(got) == len(num) and all(np.allclose(a, b, atol=1e-7) for a, b in zip(got, num)), score
+
+
+def test_attention_attn_fit():
+    X = np.random.default_rng(0).integers(1, 8, (600, 6))
+    y = (X == 1).any(1).astype(int)
+    assert at.attn_fit(X[:400], y[:400], X[400:], y[400:], hidden=4, epochs=0)["best"] == 0
+    for score in ("additive", "dot", "general"):
+        fit = at.attn_fit(X[:400], y[:400], X[400:], y[400:], hidden=8, score=score, epochs=40, lr=0.01)
+        assert fit["val"][fit["best"]] < 0.1, score
+
+
+# ── convseq ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _ones_tcn():
+    net = cq.tcn_init(1, 1, 1, (1, 2), gate=False)
+    net["p"] = {k: np.zeros_like(v) if k in ("a", "b0", "b1", "s", "o") else np.ones_like(v) for k, v in net["p"].items()}
+    return net
+
+
+PULSE = np.array([1.0, 0, 0, 0])[None, :, None]
+
+
+def test_convseq_receptive_field():
+    assert [cq.receptive_field(d) for d in ((1, 2, 4), (1, 1, 1))] == [8, 4] and cq.receptive_field((1, 2), 3) == 7
+
+
+def test_convseq_causal_conv():
+    X, W = np.array([1.0, 2, 3, 4])[None, :, None], np.array([1.0, 10])[:, None, None]
+    assert cq.causal_conv(X, W)[0, :, 0] == approx([1, 12, 23, 34])
+    assert cq.causal_conv(X, W, 0.0, 2)[0, :, 0] == approx([1, 2, 13, 24])
+
+
+def test_convseq_tcn_init():
+    count = lambda net: sum(v.size for v in net["p"].values())
+    assert count(cq.tcn_init(1, 1, 2, (1, 2))) == 61 and count(cq.tcn_init(1, 1, 2, (1, 2), gate=False)) == 41
+    assert count(cq.tcn_init(1, 1, 2, (1, 1))) == 61
+
+
+def test_convseq_tcn_forward():
+    assert cq.tcn_forward(_ones_tcn(), PULSE)[0, :, 0] == approx([3, 2, 2, 1])
+    net, X = cq.tcn_init(2, 3, 4, (1, 2, 4), seed=1), np.random.default_rng(0).normal(size=(1, 20, 2))
+    Z = X.copy(); Z[0, 9] += 1                                                           # moves steps 9 to 9 + R - 1 = 16, no others
+    moved = np.abs(cq.tcn_forward(net, Z) - cq.tcn_forward(net, X)).max((0, 2)) > 0
+    assert np.flatnonzero(moved).tolist() == list(range(9, 17))
+
+
+def test_convseq_tcn_loss_grad():
+    w = np.zeros((1, 4, 1)); w[0, -1] = 1
+    g = cq.tcn_loss_grad(_ones_tcn(), PULSE, np.zeros((1, 4, 1)), w)
+    assert g["loss"] == approx(1) and g["grads"]["o"][0] == approx(2) and g["grads"]["O"][0, 0] == approx(2)
+    rng = np.random.default_rng(2)
+    X, Y, w = rng.normal(size=(2, 9, 2)), rng.normal(size=(2, 9, 3)), rng.integers(0, 2, (2, 9, 3)).astype(float)
+    for gate, k in ((True, 2), (False, 3)):                                              # against numerical slopes
+        net = cq.tcn_init(2, 3, 3, (1, 2, 1), k, gate, seed=3); net["p"]["s"] += 0.3
+        num = _numeric_grad(lambda: cq.tcn_loss_grad(net, X, Y, w)["loss"], list(net["p"].values()))
+        got = cq.tcn_loss_grad(net, X, Y, w)["grads"]
+        assert all(np.allclose(got[n], q, atol=1e-6) for n, q in zip(net["p"], num))
+
+
+def test_convseq_tcn_input_slope():
+    assert cq.tcn_input_slope(_ones_tcn(), PULSE + 1, 3, 0)[0, :, 0] == approx([1, 2, 2, 3])
+    S = cq.tcn_input_slope(cq.tcn_init(2, 3, 4, (1, 2, 4), seed=1), np.random.default_rng(0).normal(size=(1, 20, 2)), 15, 1)
+    assert np.flatnonzero(np.abs(S).max((0, 2))).tolist() == list(range(8, 16))
+
+
+def test_convseq_tcn_last():
+    assert cq.tcn_last(_ones_tcn(), PULSE)[0, 0] == approx(1)
+    X = np.random.default_rng(0).normal(size=(5, 20, 2))
+    for dil, k, gate in (((1, 2, 4), 2, True), ((1, 1, 1), 3, False), ((4, 1, 2), 2, True)):
+        net = cq.tcn_init(2, 3, 4, dil, k, gate, seed=1)
+        for T in (3, 8, 20):                                                             # windows shorter than, equal to and past the field
+            assert np.allclose(cq.tcn_last(net, X[:, :T]), cq.tcn_forward(net, X[:, :T])[:, -1])
+
+
+def test_convseq_tcn_stream():
+    state, out = None, []
+    for v in PULSE[0]:
+        y, state = cq.tcn_stream(_ones_tcn(), v[None], state)
+        out.append(y[0, 0])
+    assert out == approx([3, 2, 2, 1]) and [len(r) for r in state["h"]] == [1, 2]
+    net, X, state = cq.tcn_init(2, 3, 4, (1, 2, 4), 3, seed=1), np.random.default_rng(0).normal(size=(5, 40, 2)), None
+    Y = cq.tcn_forward(net, X)
+    for t in range(40):
+        y, state = cq.tcn_stream(net, X[:, t], state)
+        assert np.allclose(y, Y[:, t])
+
+
+def test_convseq_dlinear_fit():
+    X = np.random.default_rng(0).normal(size=(50, 6)); Y = np.c_[2 * X[:, -1] - X[:, -2], X.mean(1) + 1]
+    for k in (3, 25):
+        assert np.allclose(cq.dlinear_predict(cq.dlinear_fit(X, Y, kernel=k), X), Y)
+    Yn = Y + np.random.default_rng(1).normal(size=Y.shape)                                 # same fit as one linear layer
+    Z = np.c_[X, np.ones(50)]
+    assert np.allclose(cq.dlinear_predict(cq.dlinear_fit(X, Yn), X), Z @ np.linalg.lstsq(Z, Yn, rcond=None)[0])
+    bad, w = Y.copy(), np.ones_like(Y); bad[3, 0], w[3, 0] = 1e6, 0                         # weight 0 leaves a row out
+    assert np.allclose(cq.dlinear_predict(cq.dlinear_fit(X, bad, w), X), Y)
+
+
+def test_convseq_dlinear_predict():
+    X = np.random.default_rng(0).normal(size=(20, 3))
+    net = cq.dlinear_fit(X, (2 * X[:, 2] - X[:, 1])[:, None], kernel=3)
+    assert cq.dlinear_predict(net, [[10, 20, 30]])[0, 0] == approx(40)
+
+
+def test_convseq_transformer_init():
+    assert sum(v.size for v in cq.transformer_init(1, 1, 3, 2)["p"].values()) == 59
+
+
+def test_convseq_transformer_forward():
+    net, X = cq.transformer_init(1, 2, 3, 2, 1), np.random.default_rng(0).normal(size=(4, 3, 1))
+    net["p"]["A0"][:] = 0; net["p"]["D0"][:] = 0
+    h = X[:, -1] @ net["p"]["E"] + net["p"]["P"][-1]
+    s = np.sign(h[:, :1] - h[:, 1:]); u = (h - h.mean(1, keepdims=True)) / np.sqrt(h.var(1, keepdims=True) + 1e-5)
+    assert np.allclose(cq.transformer_forward(net, X), u @ net["p"]["O"]) and np.allclose(u, np.c_[s, -s], atol=0.05)
+
+
+def test_convseq_transformer_loss_grad():
+    rng = np.random.default_rng(1)
+    X, w = rng.normal(size=(3, 5, 2)), np.ones((3, 3))
+    net = cq.transformer_init(2, 3, 5, 4, 2, 2, seed=2)
+    zero = dict(net, p=dict(net["p"], O=net["p"]["O"] * 0))
+    g = cq.transformer_loss_grad(zero, X, np.ones((3, 3)), w)
+    assert g["loss"] == approx(1) and g["grads"]["o"] == approx([-2 / 3] * 3)
+    Y, w = rng.normal(size=(3, 3)), np.array([[1.0, 0, 1], [1, 1, 1], [0, 1, 1]])
+    num = _numeric_grad(lambda: cq.transformer_loss_grad(net, X, Y, w)["loss"], list(net["p"].values()))
+    got = cq.transformer_loss_grad(net, X, Y, w)["grads"]
+    assert all(np.allclose(got[n], q, atol=1e-6) for n, q in zip(net["p"], num))
+
+
+def test_convseq_forecaster_fit():
+    X = np.random.default_rng(0).normal(size=(120, 30, 1))
+    Y, w = np.zeros_like(X), np.zeros_like(X); Y[:, 3:] = X[:, :-3]; w[:, 3:] = 1
+    run = lambda dil, e: cq.forecaster_fit(cq.tcn_init(1, 1, 8, dil, gate=False), X[:100], Y[:100], w[:100], X[100:], Y[100:], w[100:], e, lr=0.01)
+    none = run((1, 2), 0)
+    assert none["best"] == 0 and len(none["val"]) == 1
+    assert run((1, 2), 30)["val"].min() < 0.05 and run((1, 1), 30)["val"].min() > 0.8
+    tf = cq.forecaster_fit(cq.transformer_init(1, 1, 4, 8), X[:100, :4], X[:100, 0], w[:100, 5], X[100:, :4], X[100:, 0], w[100:, 5], 60, lr=0.01)
+    assert tf["val"].min() < 0.5 * tf["val"][0]
+
+
+# ── continuous ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_continuous_solve_path():
+    f = lambda y: -0.5 * y
+    assert co.solve_path(f, [[10.0]], [0, 1], method="euler")[0, 1, 0] == approx(5.0)
+    assert co.solve_path(f, [[10.0]], [0, 1])[0, 1, 0] == approx(6.0677083333, abs=1e-9)
+    fine = co.solve_path(f, [[10.0]], [0, 1], steps=200)[0, 1, 0]
+    assert fine == approx(10 * np.exp(-0.5), abs=1e-9)
+    many = co.solve_path(lambda y: -np.array([[0.1], [0.2]]) * y, [[10.0], [10.0]], [[0, 1, 3], [0, 2, 3]], steps=50)
+    assert many[:, 2, 0] == approx(10 * np.exp(-np.array([0.3, 0.6])), abs=1e-6)
+
+
+def test_continuous_field_init():
+    net = co.field_init(1, 2, 4)
+    assert sum(v.size for v in net["blocks"][0].values()) == 21
+    assert sum(v.size for P in co.field_init(1, 2, 4, blocks=2)["blocks"] for v in P.values()) == 42
+
+
+def test_continuous_field_forward():
+    net = co.field_init(1, 2, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    assert co.field_forward(net, [[3.0], [7.0]], [[1.0, 2], [3, 4]]).ravel() == approx([-1.0, -1.0])
+
+
+def test_continuous_ode_solve():
+    net = co.field_init(1, 1, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    for m in ("euler", "rk4"):
+        assert co.ode_solve(net, [[10.0]], [[0.0]], [0, 2, 5], method=m)[0, :, 0] == approx([10, 8, 5])
+    net2 = co.field_init(1, 1, 3, blocks=2, seed=3)                                        # block s at substep s
+    y = co.ode_solve(net2, [[0.5]], [[1.0]], [0, 1, 2], method="euler")[0, :, 0]
+    f = lambda v, b: co.field_forward(net2, [[v]], [[1.0]], b)[0, 0]
+    assert y == approx([0.5, 0.5 + f(0.5, 0), 0.5 + f(0.5, 0) + f(0.5 + f(0.5, 0), 1)])
+
+
+def test_continuous_ode_loss():
+    net = co.field_init(1, 1, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    Y = np.array([[[0.0], [-3.0]]]); w = np.array([[[0.0], [1.0]]])
+    assert co.ode_loss(net, [[0.0]], [[0.0]], [0, 2], Y, w) == approx(1.0)
+
+
+def test_continuous_ode_loss_grad():
+    net = co.field_init(1, 1, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    Y, w = np.array([[[0.0], [-3.0]]]), np.array([[[0.0], [1.0]]])
+    g = co.ode_loss_grad(net, [[0.0]], [[0.0]], [0, 2], Y, w)
+    assert g["loss"] == approx(1.0) and g["grads"][0]["b2"] == approx([4.0]) and g["grads"][0]["W2"].ravel() == approx([0.0] * 4)
+    rng = np.random.default_rng(0)                                                          # against finite differences
+    net = co.field_init(1, 2, 5, blocks=2, seed=1)
+    y0, u = rng.normal(size=(4, 1)), rng.normal(size=(4, 2))
+    ts = np.cumsum(rng.uniform(0.5, 2, (4, 4)), 1) - 1.0
+    Y, w = rng.normal(size=(4, 4, 1)), np.array([[[0.0], [1], [1], [1]]] * 4)
+    for m, st in (("euler", 2), ("rk4", 2)):
+        num = _numeric_grad(lambda: co.ode_loss(net, y0, u, ts, Y, w, st, m), co._params(net))
+        got = [G[k] for G in co.ode_loss_grad(net, y0, u, ts, Y, w, st, m)["grads"] for k in co.KEYS]
+        assert all(a == approx(b, abs=1e-6) for a, b in zip(got, num))
+
+
+def test_continuous_adjoint_grad():
+    net = co.field_init(1, 1, 4)
+    net["blocks"][0]["W1"][:] = 0; net["blocks"][0]["b2"][:] = -1
+    Y, w = np.array([[[0.0], [-3.0]]]), np.array([[[0.0], [1.0]]])
+    a = co.adjoint_grad(net, [[0.0]], [[0.0]], [0, 2], Y, w)
+    assert a["loss"] == approx(1.0) and a["grads"][0]["b2"] == approx([4.0])
+    rng = np.random.default_rng(0)                                                          # near back-propagation's answer
+    net = co.field_init(1, 2, 5, seed=1)
+    y0, u = rng.normal(size=(6, 1)), rng.normal(size=(6, 2))
+    ts = np.cumsum(rng.uniform(0.3, 1.0, (6, 3)), 1) - 0.3
+    Y, w = rng.normal(size=(6, 3, 1)), np.array([[[0.0], [1], [1]]] * 6)
+    exact = co.ode_loss_grad(net, y0, u, ts, Y, w, 40, "rk4")["grads"][0]
+    close = co.adjoint_grad(net, y0, u, ts, Y, w, 40, "rk4")["grads"][0]
+    coarse = co.adjoint_grad(net, y0, u, ts, Y, w, 2, "rk4")["grads"][0]
+    scale = max(abs(exact[k]).max() for k in co.KEYS)
+    assert max(abs(close[k] - exact[k]).max() for k in co.KEYS) < 1e-6 * scale
+    assert max(abs(coarse[k] - exact[k]).max() for k in co.KEYS) < 1e-3 * scale
+
+
+def test_continuous_ode_fit():
+    rng = np.random.default_rng(0)
+    u = rng.uniform(0.5, 1.5, (60, 1))
+    y0 = rng.uniform(5, 15, (60, 1))
+    ts = np.broadcast_to(np.array([0.0, 1, 2, 4, 8]), (60, 5))
+    Y = (y0 * np.exp(-0.3 * u * ts))[:, :, None]
+    w = np.ones_like(Y); w[:, 0] = 0
+    net = co.field_init(1, 1, 8, seed=2)
+    fit = co.ode_fit(net, (y0[:40], u[:40], ts[:40], Y[:40], w[:40]), (y0[40:], u[40:], ts[40:], Y[40:], w[40:]),
+                     epochs=60, batch=20, lr=0.05, steps=2)
+    assert fit["val"][-1] < 0.01 * fit["val"][0] and 0 < fit["best"] <= 60

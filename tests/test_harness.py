@@ -249,8 +249,9 @@ def test_next_lane_offers_only_its_prefixes_and_module_overrides_it(tmp_path):
     assert ids("--module", "00") == [i for i in every if i.startswith("00.")]  # --module overrides the lane
 
 
-def test_two_lanes_merge_with_every_digest_entry_ledger_row_and_test_whole(tmp_path):
-    # the repo's .gitattributes and T2's git config; each branch adds a digest entry at the top, a ledger row and a test
+def test_three_lanes_merge_one_after_another_with_every_digest_entry_ledger_row_and_test_whole(tmp_path):
+    # the repo's .gitattributes and T2's git config. Lanes b and c fork from main; each build adds a digest entry at
+    # the top, a ledger row and a test. a merges b, builds again, merges c; b fast-forwards, builds, and a merges it again.
     def git(*a):
         return subprocess.run(["git", *a], cwd=tmp_path, capture_output=True, text=True, check=True)
     git("init", "-q", "-b", "main")
@@ -261,32 +262,53 @@ def test_two_lanes_merge_with_every_digest_entry_ledger_row_and_test_whole(tmp_p
     (tmp_path / "learn").mkdir(); (tmp_path / "tests").mkdir()
     head = "# Skeptic Digest\n\nNewest first.\n\n"
     old = "## 10.01.01\n\nBUILT; 0 standing.\n\nRound 1:\nVERDICT: PASS\n"
-    def entry(nid, n, word):  # shares most of its lines with the other lane's entry, as real entries do
+    def entry(nid, n, word):  # shares most of its lines with the other lanes' entries, as real entries do
         return (f"## {nid}\n\nBUILT; {n} standing.\n\nLesson: {word}.\n\nRound 2:\nVERDICT: REVISE\nF1: 🔬 — cell 2 — {word} two\n\n"
                 f"Round 1:\nVERDICT: REVISE\nF1: 🔬 — cell 2 — {word} one\n\n")
     def test(word):
         return f"\n\ndef test_{word}():\n    assert 1 + 1 == 2\n"
     base = {"learn/digest.md": head + old, "ledger.jsonl": '{"id": "10.01.01"}\n',
             "tests/test_methods.py": "import math\n\n\ndef test_base():\n    assert math.pi > 3\n", "LEDGER.md": "base\n"}
+    def read(p):
+        return (tmp_path / p).read_text()
     def write(files):
         for p, s in files.items():
             (tmp_path / p).write_text(s)
+    def build(br, nid, n, word):  # one notebook's edits to the shared files, committed on branch br
+        git("checkout", "-q", br)
+        write({"learn/digest.md": read("learn/digest.md").replace(head, head + entry(nid, n, word), 1),
+               "ledger.jsonl": read("ledger.jsonl") + json.dumps({"id": nid}) + "\n",
+               "tests/test_methods.py": read("tests/test_methods.py") + test(word), "LEDGER.md": f"{br} {nid}\n"})
+        git("commit", "-qam", nid)
+    def merge(br):  # T2 step 1, then the commit of step 5
+        git("checkout", "-q", "a")
+        r = subprocess.run(["git", "merge", "--no-ff", "--no-commit", br], cwd=tmp_path, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert not any(m in read(p) for p in base for m in ("<<<<<<<", "|||||||", ">>>>>>>"))
+        git("commit", "-qm", f"merge {br}")
     write(base); git("add", "-A"); git("commit", "-qm", "base")
-    lanes = {"a": ("13.03.01", 1, "alpha"), "b": ("20.01.01", 2, "beta")}
-    for br, (nid, n, word) in lanes.items():
-        git("checkout", "-q", "-b", br, "main")
-        write({"learn/digest.md": head + entry(nid, n, word) + old,
-               "ledger.jsonl": base["ledger.jsonl"] + json.dumps({"id": nid}) + "\n",
-               "tests/test_methods.py": base["tests/test_methods.py"] + test(word), "LEDGER.md": f"{br}\n"})
-        git("commit", "-qam", br)
-    git("checkout", "-q", "a")
-    r = subprocess.run(["git", "merge", "--no-ff", "--no-commit", "b"], cwd=tmp_path, capture_output=True, text=True)
-    assert r.returncode == 0, r.stdout + r.stderr
-    digest = (tmp_path / "learn" / "digest.md").read_text()
-    assert not any(m in digest for m in ("<<<<<<<", "|||||||", ">>>>>>>"))
-    assert digest == head + entry(*lanes["a"]) + entry(*lanes["b"]) + old  # every entry whole, blank lines included
-    assert [json.loads(x)["id"] for x in (tmp_path / "ledger.jsonl").read_text().splitlines()] == ["10.01.01", "13.03.01", "20.01.01"]
-    src = (tmp_path / "tests" / "test_methods.py").read_text()
+    for br in "abc":
+        git("branch", br, "main")
+    builds = [("a", "13.03.01", 1, "alpha"), ("b", "20.01.01", 2, "beta"), ("c", "17.01.01", 0, "gamma"),
+              ("a", "14.02.01", 1, "delta"), ("b", "19.01.01", 3, "epsilon"), ("a", "16.02.01", 0, "zeta")]
+    E = {b[1]: entry(*b[1:]) for b in builds}
+    for b in builds[:3]:
+        build(*b)
+    merge("b")
+    assert read("learn/digest.md") == head + E["13.03.01"] + E["20.01.01"] + old  # every entry whole, blank lines included
+    build(*builds[3])  # lane A builds on between merges
+    merge("c")
+    assert read("learn/digest.md") == head + E["14.02.01"] + E["13.03.01"] + E["20.01.01"] + E["17.01.01"] + old
+    git("checkout", "-q", "b"); git("merge", "-q", "--ff-only", "a")  # step 5's fast-forward, then lane B's next batch
+    build(*builds[4]); build(*builds[5])
+    merge("b")
+    order = ["16.02.01", "19.01.01", "14.02.01", "13.03.01", "20.01.01", "17.01.01"]
+    assert read("learn/digest.md") == head + "".join(E[i] for i in order) + old
+    ids = [json.loads(x)["id"] for x in read("ledger.jsonl").splitlines()]
+    assert ids == ["10.01.01", "13.03.01", "20.01.01", "14.02.01", "17.01.01", "16.02.01", "19.01.01"]
+    src = read("tests/test_methods.py")
     ast.parse(src)
-    assert src == base["tests/test_methods.py"] + test("alpha") + test("beta")
-    assert (tmp_path / "LEDGER.md").read_text() == "a\n"  # ours: LEDGER.md is regenerated after the merge
+    assert src == base["tests/test_methods.py"] + "".join(test(w) for w in ("alpha", "beta", "delta", "gamma", "zeta", "epsilon"))
+    names = re.findall(r"^def (test_\w+)", src, re.M)
+    assert len(names) == len(set(names)) == 7  # T2 step 4: no test name twice
+    assert read("LEDGER.md") == "a 16.02.01\n"  # ours: LEDGER.md is regenerated after the merge

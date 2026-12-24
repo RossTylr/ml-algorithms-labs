@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 140 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 141 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1464,6 +1464,14 @@ A crew that has run a route ten times can do more than remember which way felt b
 > 📈 *After 30 real runs, notes with 20 replays gave a plan worth {D[:, 2].mean():.2f} against {Q[:, 2].mean():.2f} without notes;\nafter 300, {D[:, -1].mean():.2f} against {Q[:, -1].mean():.2f}*
 
 <sub>P5 · decide · `21_reinforcement_learning/05_model_based/01_model_based_rl_dyna_q_world_models_muzero_dreamer.ipynb`</sub>
+
+### Hierarchical, Inverse & Multi-Agent RL
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *By order, one corner each: worth {SP[*
+
+<sub>P5 · decide · `21_reinforcement_learning/06_advanced_rl/01_hierarchical_inverse_multi_agent_rl.ipynb`</sub>
 
 ## 26 — AutoML & NAS
 

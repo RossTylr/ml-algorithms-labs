@@ -10706,3 +10706,135 @@ def test_modelbased_imagine():
     assert o["plan"][:2].tolist() == [3, 3] and o["v"][:2] == approx([0.92, 0.96], abs=0.05) and (o["plans"][-1] == o["plan"]).all()
     z = mb.imagine(t, w, 5, updates=0)
     assert (z["v"] == 0).all() and z["pi"][0] == approx([0.25] * 4)
+
+
+# ── advancedrl (21.06.01) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import advancedrl as ar  # noqa: E402
+
+AR_STRIP = {**MB_COST, "size": 3, "terrain": np.zeros((3, 3)), "threat": np.zeros((3, 3)), "start": (0, 0), "goal": (0, 2), "role1": (0, 1)}
+AR_TEAM = {**MB_COST, "terrain": np.zeros((1, 3)), "threat": np.zeros((1, 3))}
+
+
+def _ar_team(clock=24):
+    return ar.two_team_model({**AR_TEAM, "clock_limit": clock}, [(0, 1), (0, 1)], [(0, 0), (0, 2)])
+
+
+def test_advancedrl_options_q():
+    for chain in (True, False):
+        o = ar.options_q(AR_STRIP, [(0, 1), (0, 2)], 300, 1.0, 0.2, chain=chain, checkpoints=[300])
+        assert o["q"][0][0, 3] == approx(0.96) and o["q"][1][1, 3] == approx(0.96)
+        assert o["routes"] == [[0, 10, 11]]                                               # 3 × 3 grid: the stabilised layer starts at 9
+    short = {**AR_STRIP, "clock_limit": 3}                                               # three moves, up then down then up: Role 1 not reached
+    own, both = (ar.options_q(short, [(0, 1), (0, 2)], 1, 1.0, 0.0, share=x) for x in (False, True))
+    assert (own["q"][1] == 0).all() and (own["q"][0] != 0).any() and (both["q"][1] != 0).any()
+
+
+def test_advancedrl_exact_leg():
+    assert ar.exact_leg(MB_23, (1, 2), 1.0)[0] == 1
+
+
+def test_advancedrl_legs_route():
+    m = mdp.evac_model({**MB_STRIP, "role1": (0, 1)})
+    right = np.full(3, 3)
+    assert ar.legs_route(m, [right, right], [1, 2], 24) == [0, 4, 5]
+    assert ar.legs_route(m, [right, right], [1, 2], 1) == [0, 4]
+
+
+def test_advancedrl_evac_features():
+    m = ar.evac_features(MB_23)
+    assert m["phi"][0, 3].tolist() == [1, 0, 1, 0, 0] and m["phi"][2, 1].tolist() == [1, 0, 0, 0, 1]
+    m42 = ar.evac_features(load_evac())
+    assert m42["phi"] @ np.array([-0.04, -0.08, -0.1, 0.3, 1]) == approx(m42["R"])
+
+
+def test_advancedrl_soft_plan():
+    m = ar.evac_features(MB_23)
+    o = ar.soft_plan(m, np.zeros(5), 1, tau=0.5)
+    assert o["pi"][0, 0] == approx([0.25] * 4) and o["V"][0] == approx(0.5 * math.log(4))
+    assert ar.soft_plan(m, [0, 0, 0, 0, 1], 1, tau=1 / LN3)["pi"][0, 2] == approx([1 / 6, 0.5, 1 / 6, 1 / 6])
+    sure = ar.soft_plan(m, [-0.04, -0.08, -0.1, 0.3, 1], 24, tau=1e-4)                     # hardly any wobble: the best plan
+    assert sure["V"][0] == approx(0.80, abs=1e-3) and sure["pi"][0, 0, 1] == approx(1)
+
+
+def test_advancedrl_demonstrate():
+    m = ar.evac_features(MB_STRIP)
+    pi = np.zeros((4, 6, 4))
+    pi[..., 3] = 1
+    d = ar.demonstrate(m, pi, 2)
+    assert d["moves"][0, 0, 3] == 2 and d["moves"][1, 1, 3] == 2 and d["moves"].sum() == 4 and d["routes"] == [[0, 1, 2]] * 2
+
+
+def test_advancedrl_feature_totals():
+    m = ar.evac_features(MB_23)
+    plan = mdp.value_iteration(m["P"], m["R"])["plan"]
+    assert ar.feature_totals(m, np.broadcast_to(np.eye(4)[plan], (24, 12, 4))) == approx([3, 1, 0, 0, 1])
+
+
+def test_advancedrl_maxent_irl():
+    m = {**ar.evac_features(MB_23), "start": 2}
+    moves = np.zeros((1, 12, 4))
+    moves[0, 2] = [1, 3, 1, 1]
+    o = ar.maxent_irl([(m, moves)], 1, ridge=0, signs=False, w0=np.zeros(5))
+    q = m["phi"][2] @ o["w"]
+    assert q[1] - q[0] == approx(LN3, abs=1e-4)
+    big = ar.evac_features(load_evac())
+    his = np.array([-0.04, -0.08, -0.1, 0.05, 1])
+    d = ar.demonstrate(big, ar.soft_plan(big, his, 24, 0.03)["pi"], 300, seed=1)["moves"]
+    f = ar.maxent_irl([(big, d)], 24)
+    x = lambda w: np.einsum("tsa,saf->f", d, big["phi"]) / 300 @ w - ar.soft_plan(big, w, 24)["V"][0]
+    assert f["converged"] and x(f["w"]) >= x(his / 0.03) - 0.01                              # at least as likely as the truth, up to the ridge
+    assert f["w"][1] / f["w"][0] == approx(2, abs=0.3) and np.abs(f["gap"][:2]).max() < 0.01
+
+
+def test_advancedrl_points_lost():
+    m, his = ar.evac_features(MB_23), [-0.04, -0.08, -0.1, 0.3, 1]
+    assert ar.points_lost(m, his, his, 24) == approx(0)
+    assert ar.points_lost(m, [-0.04, -0.5, -0.1, 0.3, 1], his, 24) == approx(0.112)
+
+
+def test_advancedrl_clone_moves():
+    moves = np.zeros((2, 4, 4))                                                           # two cells, two layers
+    moves[0, 0, 3] = moves[1, 2, 3] = moves[1, 0, 1] = 1
+    c = ar.clone_moves(moves)
+    assert c.shape == (2, 4, 4) and c[0, 0].tolist() == c[1, 2].tolist() == [0, 0, 0, 1] and c[0, 1].tolist() == [0.25] * 4
+
+
+def test_advancedrl_two_team_model():
+    m = _ar_team()
+    assert m["cost"][1, 3] == approx(-0.04) and m["to"][1, 3] == 2 and m["collect"][2] == 2 and m["start"] == (1, 1, 3)
+
+
+def test_advancedrl_team_step():
+    m = _ar_team()
+    assert ar.team_step(m, (1, 1, 3), (2, 3)) == [(1.0, approx(1.92), (0, 2, 0), True)]
+    assert ar.team_step(m, (1, 1, 3), (3, 3)) == [(1.0, approx(0.92), (2, 2, 1), False)]
+    hot = ar.two_team_model({**AR_TEAM, "threat": np.array([[1, 0, 0]]), "clock_limit": 24}, [(0, 1), (0, 1)], [(0, 0), (0, 2)])
+    out = ar.team_step(hot, (1, 1, 3), (2, 3))
+    assert [x[0] for x in out] == approx([0.9, 0.1]) and out[1][1] == approx(-0.08 - 1 + 1) and out[1][2] == (3, 2, 1)
+
+
+def test_advancedrl_team_best():
+    m = _ar_team()
+    assert ar.team_best(m)["value"] == approx(1.92) and ar.team_best(m, teams=1)["value"] == approx(1.88)
+    assert divmod(int(ar.team_best(m)["plan"][0, 1, 1, 3]), 4) in ((2, 3), (3, 2))
+
+
+def test_advancedrl_team_learn():
+    m = _ar_team(clock=1)
+    assert ar.team_learn(m, "own", 1, 1.0, 0.0)["tables"][0][1 * 4 + 3, 0] == approx(-0.08)
+    assert ar.team_learn(m, "sum", 1, 0.5, 0.0)["tables"][1][1 * 4 + 3, 0] == approx(-0.04)
+    assert ar.team_learn(m, "joint", 1, 1.0, 0.0)["tables"][1, 1, 3][0] == approx(-0.08)
+    for how, roles in (("own", None), ("sum", None), ("joint", None), ("own", (1, 0))):
+        o = ar.team_learn(_ar_team(), how, 2000, 0.1, 0.2, seed=1, roles=roles, checkpoints=[2000])
+        assert ar.team_value(_ar_team(), o["plans"][0])["value"] == approx(1.92)
+    assert o["plans"][0][0][7] == 3 and o["plans"][0][1][7] == 2                            # roles (1, 0): crew 1 goes right, crew 2 left
+    with pytest.raises(ValueError):
+        ar.team_learn(m, "none", 1, 0.1, 0.1)
+
+
+def test_advancedrl_team_value():
+    m, left, right = _ar_team(), np.full(16, 2), np.full(16, 3)
+    v = ar.team_value(m, (left, right))
+    assert v["value"] == approx(1.92) and v["both"] == approx(1) and v["time"] == approx(1)
+    w = ar.team_value(m, (right, right))
+    assert w["value"] == approx(0.92 - 23 * 0.08) and w["reached"] == approx(1) and w["both"] == 0

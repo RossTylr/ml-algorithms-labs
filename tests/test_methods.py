@@ -10850,6 +10850,93 @@ def test_attention_attn_fit():
         assert fit["val"][fit["best"]] < 0.1, score
 
 
+# ── selfattention (18.01.01) ────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import selfattention as sa  # noqa: E402
+
+
+def _cue_notes(n, seed=0):
+    """Six words from 1..8, one of them the cue 9; the label is the word after the cue; read out at a closing word, 10."""
+    rng = np.random.default_rng(seed)
+    X, c = rng.integers(1, 9, (n, 7)), rng.integers(0, 5, n)
+    X[np.arange(n), c], X[:, 6] = 9, 10
+    return X, np.full(n, 6), X[np.arange(n), c + 1] - 1
+
+
+def test_selfattention_scaled_attention():
+    q, K, V = 2 * np.array([[np.log(3), 0, 0, 0]]), np.eye(4)[:1].repeat(2, 0) * [[1], [0]], np.array([[10.0], [2.0]])
+    out = sa.scaled_attention(q, K, V)
+    assert out["alpha"][0] == approx([0.75, 0.25]) and out["out"][0, 0] == approx(8)
+    raw = sa.scaled_attention(q, K, V, scale=False)
+    assert raw["alpha"][0] == approx([0.9, 0.1]) and raw["out"][0, 0] == approx(9.2)
+    assert sa.scaled_attention(q, K, V, mask=np.array([[False, True]]))["alpha"][0] == approx([0, 1])
+
+
+def test_selfattention_sinusoid():
+    P = sa.sinusoid(12, 4)
+    assert P[0] == approx([0, 1, 0, 1]) and P[1] == approx([0.841471, 0.540302, 0.0099998, 0.99995], abs=1e-6)
+    M = np.linalg.lstsq(P[:-3], P[3:], rcond=None)[0]                                     # an offset of 3 is one linear map
+    assert P[:-3] @ M == approx(P[3:], abs=1e-9)
+    with pytest.raises(ValueError):
+        sa.sinusoid(3, 5)
+
+
+def test_selfattention_encoder_init():
+    size = lambda net: sum(v.size for v in net["p"].values())
+    small = dict(hidden=2, heads=1, blocks=1, ffn=4, length=7)
+    assert size(sa.encoder_init(5, 3, **small)) == 67 and size(sa.encoder_init(5, 3, position="learned", **small)) == 81
+    a, b = sa.encoder_init(5, 3, position="none"), sa.encoder_init(5, 3, position="learned", scale=False)
+    assert all((a["p"][k] == b["p"][k]).all() for k in a["p"])
+    for bad in (dict(position="rotary"), dict(hidden=6, heads=4)):
+        with pytest.raises(ValueError):
+            sa.encoder_init(5, 3, **bad)
+
+
+def test_selfattention_encoder_forward():
+    X, read = np.array([[1, 2, 3, 4], [3, 1, 2, 4]]), np.array([3, 3])
+    net = sa.encoder_init(5, 3, hidden=4, position="none")
+    assert np.ptp(sa.encoder_forward(net, X, read)["z"], axis=0) == approx(0, abs=1e-12)   # same words, another order
+    net = sa.encoder_init(5, 3, hidden=4)
+    out = sa.encoder_forward(net, X, read)
+    assert np.abs(np.diff(out["z"], axis=0)).max() > 1e-3 and out["alpha"][1].sum(-1) == approx(1)
+    for pad in ([[0, 0, 1, 2, 3, 4]], [[1, 2, 3, 4, 0, 0]]):                               # padding at either end changes nothing
+        r = np.array([int(np.argmax(np.array(pad[0]) == 4))])
+        assert sa.encoder_forward(net, pad, r)["z"][0] == approx(out["z"][0])
+    cut = np.zeros((2, 4, 4), bool); cut[:, 3, 1] = True
+    assert all((a[:, :, 3, 1] == 0).all() for a in sa.encoder_forward(net, X, read, block=cut)["alpha"])
+    for b in range(2):
+        net["p"][f"A{b}"][:] = 0; net["p"][f"D{b}"][:] = 0
+    net["position"] = "none"
+    assert sa.encoder_forward(net, [[1, 4], [2, 4]], [1, 1])["z"][0] == approx(sa.encoder_forward(net, [[5, 4]], [1])["z"][0])
+
+
+def test_selfattention_encoder_predict():
+    net, (X, read, _) = sa.encoder_init(10, 8, hidden=4), _cue_notes(7)
+    p = sa.encoder_predict(net, X, read, start=2, batch=3)
+    assert p == approx(sa.encoder_forward(net, X, read, 2)["p"]) and p.sum(1) == approx(1)
+
+
+def test_selfattention_encoder_loss_grad():
+    X, read, y = np.array([[0, 1, 2, 5], [3, 2, 5, 0], [4, 4, 1, 5]]), np.array([3, 2, 3]), np.array([0, 2, 2])
+    net = sa.encoder_init(5, 3, hidden=4)
+    net["p"]["O"][:] = 0
+    g = sa.encoder_loss_grad(net, X, read, y)
+    assert g["loss"] == approx(np.log(3)) and g["grads"]["o"] == approx([0, 1 / 3, -1 / 3])
+    for position, scale in (("sinusoidal", True), ("learned", False), ("none", True)):     # every slope against numerical slopes
+        net = sa.encoder_init(5, 3, hidden=4, position=position, scale=scale, length=6, seed=2)
+        names = list(net["p"])
+        num = _numeric_grad(lambda: sa.encoder_loss_grad(net, X, read, y, 1)["loss"], [net["p"][k] for k in names])
+        got = sa.encoder_loss_grad(net, X, read, y, 1)["grads"]
+        assert all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), position
+
+
+def test_selfattention_encoder_fit():
+    (X, read, y), (Xv, rv, yv) = _cue_notes(4000), _cue_notes(400, 1)
+    net = sa.encoder_init(10, 8, hidden=16, dtype=np.float32)
+    assert sa.encoder_fit(net, X, read, y, Xv, rv, yv, epochs=0)["best"] == 0
+    fit = sa.encoder_fit(net, X, read, y, Xv, rv, yv, epochs=20, lr=0.005)
+    assert fit["val"][fit["best"]] < 0.1
+
+
 # ── convseq ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _ones_tcn():
     net = cq.tcn_init(1, 1, 1, (1, 2), gate=False)

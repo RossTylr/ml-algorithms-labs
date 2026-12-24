@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 145 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 146 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1392,6 +1392,16 @@ The familiar alternative is a stack of layers, one per hour, each adding its own
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `17_sequences/03_convolutional_sequences/02_neural_odes.ipynb`</sub>
+
+## 18 — Transformers
+
+### Self-Attention — Query, Key, Value, Heads & Positions
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *One note and its twin: swap *
+
+<sub>P1 · predict · `18_transformers/01_attention/01_self_attention_query_key_value_heads_positions.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

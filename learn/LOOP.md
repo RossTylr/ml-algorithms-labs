@@ -725,3 +725,13 @@
 - Thu 24 Dec 17:02 — 17.03.02 digest entry added; lesson merged into the crediting-an-effect bullet (25 bullets); battery 14%; charging. Resume at: step 9, ledger
 - Thu 24 Dec 17:02 — 17.03.02 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 3552 s; tokens 15409634 subagents + 726659 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 14%; charging. Resume at: step 1, next stub
 - Thu 24 Dec 17:07 — Merged lane C batch 1 (17.01.01, 17.02.01, 17.03.01, 17.03.02): clean merge; ledger summary and little_book regenerated (145 pages); LESSONS 27 → 25 by joining the two bullets both lanes had extended; no doubled digest entry, ledger row or test name; validate --all --built-only 149/149; pytest 1277 passed; battery 15%; charging. Resume at: commit, push, fast-forward lane C, start lane C batch 2 '18'
+- Thu 24 Dec 17:07 — 18.01.01 started: builder attempt 1 launched; battery 16%; charging. Resume at: step 2, builder
+- Thu 24 Dec 17:43 — 18.01.01 resumed: the last session ended while its builder waited on a background job; builder unreachable, relaunched fresh (still builder attempt 1; scratch and .t0 kept); battery 29%; charging. Resume at: step 2, builder
+- Thu 24 Dec 18:39 — 18.01.01 builder attempt 1 done; gates (--execute) running; battery 51%; charging. Resume at: step 3, gates
+- Thu 24 Dec 18:54 — 18.01.01 gates: validate --execute exit 0, no W2; skeptic round 1 launched; battery 56%; charging. Resume at: step 4, skeptic round 1
+- Thu 24 Dec 18:55 — 18.01.01 skeptic round 1: REVISE, F1–F6 (by file: scratch/18.01.01/round1.txt); pre-revision copy saved; fresh builder launched to revise; battery 57%; charging. Resume at: step 5, revision
+- Thu 24 Dec 19:12 — 18.01.01 revision done (builder attempt 2); gates (--execute) running; battery 63%; charging. Resume at: step 5, gates
+- Thu 24 Dec 19:31 — 18.01.01 gates after revision: exit 0; skeptic round 2 launched; battery 61%; discharging. Resume at: step 6, skeptic round 2
+- Thu 24 Dec 19:32 — 18.01.01 skeptic round 2: REVISE — F1: 🗣️ (by file: scratch/18.01.01/round2.txt); review cell written, validate exit 0; standing 1; battery 61%; discharging. Resume at: step 8, digest
+- Thu 24 Dec 19:32 — 18.01.01 digest entry added; lesson merged into the pseudocode bullet (25 bullets); battery 61%; discharging. Resume at: step 9, ledger
+- Thu 24 Dec 19:33 — 18.01.01 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 8738 s; tokens 4510254 subagents + 1225287 main, both sessions summed because the build was resumed); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 60%; discharging. Resume at: step 1, next stub

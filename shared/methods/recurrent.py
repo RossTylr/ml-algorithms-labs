@@ -195,15 +195,17 @@ def rnn_predict_logit(net, X, batch: int = 1000, prefixes: bool = False) -> np.n
     return np.concatenate(out)
 
 
-def _back(cell, P, X, run, dh, slopes=False):
+def _back(cell, P, X, run, dh, slopes=False, inject=None):
     """Back-propagation through time for one direction, from dh at the last step. Returns the grads or, with slopes=True, the slope
-    at each state."""
+    at each state. inject (n, T, H), for a read-out that uses every state (shared.methods.attention), is added to dh at each step."""
     W, U = P["W"], P["U"]
     H, T = U.shape[0], len(run)
     dc, das, h0s, seen = np.zeros_like(dh), [None] * T, [None] * T, np.zeros((len(dh), T)) if slopes else None
     rh0 = [None] * T
     for t in reversed(range(T)):
         m, h0, c0, h, c, gates = run[t]
+        if inject is not None:
+            dh = dh + inject[:, t]
         if slopes:
             seen[:, t] = np.sqrt((dh ** 2).sum(1) + (dc ** 2).sum(1))
         if m is not None:

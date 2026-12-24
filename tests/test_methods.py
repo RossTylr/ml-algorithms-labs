@@ -10452,3 +10452,88 @@ def test_recurrent_against_torch():
             lib.bias_ih_l0.copy_(torch.tensor(P["b"][cols])); lib.bias_hh_l0.zero_()
             h = lib(torch.eye(5, dtype=torch.float64)[torch.tensor(X)])[0].numpy()
         assert rn.rnn_forward(net, X)["h"][0] == approx(h, abs=1e-10)
+
+
+# ── attention (17.02.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import attention as at  # noqa: E402
+
+
+def _at_zero(score="additive"):
+    net = at.attn_init(3, 2, score, k=3, seed=1)
+    for P in net["dirs"]:
+        for v in P.values():
+            v[:] = 0
+    return net
+
+
+def test_attention_tokenise():
+    assert at.tokenise("76yo has cough, fever.") == ["76yo", "has", "cough", ",", "fever", "."]
+
+
+def test_attention_encode_words():
+    X, vocab = at.encode_words(["b a", "b"])
+    assert vocab == ["a", "b"] and X.tolist() == [[2, 1], [0, 2]]
+    assert at.encode_words([["b"]], vocab)[0].tolist() == [[2]]
+    with pytest.raises(ValueError):
+        at.encode_words(["c"], vocab)
+
+
+def test_attention_align():
+    s, H, I = np.array([[1.0, 0.0]]), np.array([[[0.0, 1.0], [np.log(3), 0.0]]]), np.eye(2)
+    out = at.align(s, H, "dot")
+    assert out["e"][0] == approx([0, 1.098612], abs=1e-6) and out["alpha"][0] == approx([0.25, 0.75]) and out["c"][0] == approx([0.823959, 0.25], abs=1e-6)
+    assert at.align(s, H, "general", {"M": 2 * I})["alpha"][0] == approx([0.1, 0.9])
+    add = at.align(s, H, "additive", {"A": I, "B": I, "v": np.ones(2)})
+    assert add["e"][0] == approx([1.523188, 0.970374], abs=1e-5) and add["alpha"][0] == approx([0.634798, 0.365202], abs=1e-5)
+    assert at.align(s, H, "dot", mask=np.array([[True, False]]))["alpha"][0] == approx([1, 0])
+    with pytest.raises(ValueError):
+        at.align(s, H, "cosine")
+
+
+def test_attention_attn_init():
+    size = lambda net: sum(p.size for p in at._params(net))
+    assert [size(at.attn_init(5, 2, sc, k=3)) for sc in ("additive", "general", "dot")] == [140, 129, 113]
+    assert (at.attn_init(5, 2, "dot")["w"] == at.attn_init(5, 2, "additive")["w"]).all()
+
+
+def test_attention_attn_forward():
+    X = np.array([[0, 1, 2, 3], [2, 2, 1, 3]])
+    out = at.attn_forward(_at_zero(), X)
+    assert out["alpha"][0] == approx([0, 1 / 3, 1 / 3, 1 / 3]) and out["z"] == approx(0)
+    net = at.attn_init(3, 2, "mean", seed=3)
+    out = at.attn_forward(net, X)
+    assert out["z"][0] == approx((out["H"][0, 1:] @ net["w"]).mean() + net["b"][0])
+    alone = at.attn_forward(net, X[:1, 1:])                                              # padding changes nothing
+    assert alone["z"][0] == approx(out["z"][0]) and alone["H"][0] == approx(out["H"][0, 1:])
+    one = np.array([[0, 0, 1, 0], [1, 0, 0, 0]])                                         # shares handed in are the ones used
+    assert at.attn_forward(net, X, one)["z"][0] == approx(out["H"][0, 2] @ net["w"] + net["b"][0])
+    back = at.attn_forward(net, X[1:, ::-1])["H"][0]                                     # the backward half reads the reversed note
+    swap = dict(net, dirs=net["dirs"][::-1])
+    assert at.attn_forward(swap, X[1:])["H"][0][:, 2:] == approx(back[::-1, :2])
+
+
+def test_attention_attn_predict():
+    net, X = at.attn_init(4, 3, "general"), np.random.default_rng(0).integers(1, 5, (7, 6))
+    z, a = at.attn_predict(net, X, batch=3)
+    assert z == approx(at.attn_forward(net, X)["z"]) and a.sum(1) == approx(1)
+
+
+def test_attention_attn_loss_grad():
+    X, y = np.random.default_rng(1).integers(1, 5, (4, 6)), np.array([1, 0, 1, 1])
+    X[0, :2] = 0; X[1, :4] = 0
+    g = at.attn_loss_grad(_at_zero(), np.minimum(X, 3), y)
+    assert g["loss"] == approx(np.log(2)) and g["grads"][-1][0] == approx(-0.25)
+    for score in at.SCORES:                                                              # every slope against numerical slopes
+        net = at.attn_init(4, 3, score, k=2, seed=2)
+        num = _numeric_grad(lambda: at.attn_loss_grad(net, X, y)["loss"], at._params(net))
+        got = at.attn_loss_grad(net, X, y)["grads"]
+        assert len(got) == len(num) and all(np.allclose(a, b, atol=1e-7) for a, b in zip(got, num)), score
+
+
+def test_attention_attn_fit():
+    X = np.random.default_rng(0).integers(1, 8, (600, 6))
+    y = (X == 1).any(1).astype(int)
+    assert at.attn_fit(X[:400], y[:400], X[400:], y[400:], hidden=4, epochs=0)["best"] == 0
+    for score in ("additive", "dot", "general"):
+        fit = at.attn_fit(X[:400], y[:400], X[400:], y[400:], hidden=8, score=score, epochs=40, lr=0.01)
+        assert fit["val"][fit["best"]] < 0.1, score

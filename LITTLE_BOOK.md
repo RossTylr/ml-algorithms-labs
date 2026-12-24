@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 139 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 140 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1326,6 +1326,20 @@ To judge it: *AUC* is the chance that a random urgent patient scores above a ran
 > 📈 *At the last symptom {SX0[*
 
 <sub>P1 · predict · `17_sequences/01_rnn/01_recurrent_networks_rnn_lstm_gru_bidirectional.ipynb`</sub>
+
+### Bahdanau & Luong Attention
+
+A section commander has to report on a long radio message. One way is to listen to the end and report from memory. The other is to keep a jotting for every word, then go back over the jottings with one question in mind and lean on those that seem to answer it. *Attention* is the second way.
+
+The network first reads the note in both directions and keeps a *memory* for every word: a short list of numbers. That memory is not about the word alone. It also holds something of the words around it, as each jotting would if it were written with the rest of the message in mind. The *question* is the memory at the two ends of the reading. Each word's memory is *marked* for how well it fits the question, and the marks are turned into *shares* that add up to 1. The memories are mixed in those shares, and the mixture, the *context*, is turned into a chance between 0 and 1 that the patient is urgent. The shares, drawn over the words, are the *attention heatmap*.
+
+The two methods differ in how they mark. *Bahdanau's additive* score passes question and memory through a small learned layer. *Luong's dot* score multiplies them number by number and adds up, with nothing extra to learn; his *general* score puts a learned table of weights in between. Nobody tells the network which words matter. It is shown notes labelled urgent or routine, and its rules are nudged until its chances fit the labels. A share therefore says how much a word's memory went into the mixture, not that the word decided the answer.
+
+To judge the chances: *AUC* is the chance that a random urgent patient scores above a random routine one; 0.5 is guessing, 1 is perfect. These notes come from a program, the *generator*, so each patient's *true risk* is known, and AUC is worked out from it. Even the true risk falls short of 1, since two patients with the same risk can turn out differently. *Sensitivity* is the share of urgent patients flagged; *specificity* is the share of routine patients not flagged. Readers are trained at made-up *departments*, each with its own notes, and scored on the same later notes. *SE* (standard error) is how far an average would be expected to move with new departments or, where stated, new later notes.
+
+> 📈 *Department 1, four later notes. Over {K} departments the symptoms got {T[*
+
+<sub>P1 · predict · `17_sequences/02_attention/01_bahdanau_luong_attention.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

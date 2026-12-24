@@ -677,3 +677,10 @@
 - Thu 24 Dec 13:30 — 17.01.01 digest entry added; lesson merged into the vary-that-setting-too bullet (25 bullets); battery 78%; charging. Resume at: step 9, ledger
 - Thu 24 Dec 13:30 — 17.01.01 ledger row written (BUILT, attempts 3, 13/13, skeptic REVISE, 1 standing; 39483 s, which includes the 03:06–10:01 interruption; tokens 9269398 subagents + 2094335 main, summed over both sessions); status built; little_book rebuilt; battery 78%; charging. Resume at: step 11, commit
 - Thu 24 Dec 13:31 — 17.01.01 committing (BUILT, 1 standing); scratch cleared after the commit; battery 78%; charging. Resume at: step 1, next stub
+- Thu 24 Dec 13:31 — 17.02.01 started: builder attempt 1 launched; battery 79%; charging. Resume at: step 2, builder
+- Thu 24 Dec 14:03 — 17.02.01 builder attempt 1 returned; validate --execute: 0 ✗; battery 90%; charging. Resume at: step 4, skeptic round 1
+- Thu 24 Dec 14:05 — 17.02.01 skeptic round 1: REVISE, F1–F5 (by file: scratch/17.02.01/round1.txt); fresh builder launched for the revision (attempt 2); battery 91%; charging. Resume at: step 5, revision
+- Thu 24 Dec 14:15 — 17.02.01 builder attempt 2 (revision) returned: F1–F5 addressed; validate --execute: 0 ✗; battery 95%; charging. Resume at: step 6, skeptic round 2
+- Thu 24 Dec 14:16 — 17.02.01 skeptic round 2: REVISE — F1: DOMINGOS (by file: scratch/17.02.01/round2.txt); review cell written, validated; standing 1; battery 95%; charging. Resume at: step 8, digest
+- Thu 24 Dec 14:16 — 17.02.01 digest entry added; lesson merged into the changed-in-revision bullet (25 bullets); battery 95%; charging. Resume at: step 9, ledger
+- Thu 24 Dec 14:16 — 17.02.01 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 2741 s; tokens 3632440 subagents + 845052 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 95%; charging. Resume at: step 1, next stub

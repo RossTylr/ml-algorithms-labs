@@ -2,6 +2,25 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 21.06.02
+
+BUILT; 2 standing (F1 BOX and F2 TRUTH, both from round 2); measures on simulated organ-support stays what a treatment plan learnt from a fixed registry promises against what it delivers, how far conservative and implicit Q-learning repair it, and what an unrecorded bedside sign does to both.
+
+Lesson: Two methods' scores can be set side by side only on one yardstick, and a failure must be reported for every method it hit, the best performer included.
+
+Round 2:
+VERDICT: REVISE
+F1: BOX — cell 15 (first bold claim) and cell 16 ("Where it breaks" bullet) — both name only CQL and IQL as falling below the clinicians when the sign is unrecorded, but the 50-patient minimum count did too, at 2 points a day. The Clinical Reading gives that method the highest survival (97.82) and never says it failed this way. — Cell 14, sign not recorded, 2 points: minimum count 80.99 (SE 0.12) against clinicians 81.58. Cell 15 prints both numbers but its headline reads "at 1.5 and 2, CQL and IQL also trailed the clinicians"; cell 16 reads "CQL and IQL as first set saved fewer patients than the clinicians".
+F2: TRUTH — cells 6 and 7 — round-1 F1 is fixed for IQL, but the two over-promises now quoted side by side use different yardsticks: "CQL over-promised by 0.87, and IQL's plan, scored on its own records, by 1.93". CQL's figure comes from its penalised scores, IQL's from the records' unpenalised averages; the # CENTRAL figure plots both as "promises", and neither cell 7 nor the figure says CQL's is penalised (only cell 2 does). — Re-run on registries 200-239 with alpha = 0.1: `rl.on_record(d, plan)` for the CQL plan averages 98.93 against a true 97.46, an over-promise of 1.47 (SE 0.12), not 0.87. On the same yardstick the CQL-IQL difference is 0.46, not 1.06.
+ATTEMPTS: 0 (no ledger row for 21.06.02 yet)
+
+Round 1:
+VERDICT: REVISE
+F1: TRUTH — cells 2, 6, 7 — IQL's "promise" is not a prediction for the plan it is compared with, so "IQL under-promised, by 1.69" and the amber IQL dots in the # CENTRAL figure compare unlike things. — `iql` returns `believes` = V, the tau = 0.7 expectile over the clinicians' own choices, while the deployed plan is the arg-max of n*exp(beta*(Q - V)); cell 2 nevertheless defines `believes` as "the survival the scores promise". The figure is set by tau, not by the plan: re-run on registries 200-239 with beta = 3, tau 0.5 / 0.7 / 0.9 gives 93.70 / 95.75 / 97.52 while the plan's true worth barely moves (97.48 / 97.44 / 97.31). Scoring the actual IQL plan on the same tallies gives 99.37, an over-promise of about 1.9, the opposite sign to the one reported.
+F2: BOX — cell 16 (opening line and "Where it breaks" bullet), cell 15 (first bold claim) — the failure is stated as "with a strong unrecorded sign, CQL and IQL as first set saved fewer patients than the clinicians", but it reverses at the strongest sign tested, and neither cell says so. — Cell 14, sign not recorded, 3 points a day: clinicians 76.47, CQL 76.66 (SE 0.07), IQL 76.86 (SE 0.07), minimum count 77.17 (SE 0.06), all above the clinicians. CQL and IQL fall below them only at 1.5 and 2 points (at 1 point: 91.52 and 91.13 against 91.07). Cell 15 quotes only the 2-point column.
+F3: BOX — cell 15 ("Re-tuning did not close the gap to copying") — the remaining gap comes from where the settings grid stops, not from the learners. — Every re-tuned choice at 2 points sits on the grid's edge (CQL 10, IQL 0.1, minimum count 200), and cell 2 itself says beta = 0 and alpha -> infinity copy the commonest action, so more caution must close the gap. Re-run on registries 400-419, 2 points a day, sign not recorded: CQL at alpha 100 / 1000 gives 83.83 / 83.93, IQL at beta 0.01 / 0.001 gives 83.83 / 83.93, minimum count at 500 gives 83.94, against copying's 83.93. What the data support is that the best setting becomes copying, not that tuning leaves a shortfall of 0.7 to 1.3.
+ATTEMPTS: 0 (no ledger row for 21.06.02 yet)
+
 ## 21.06.01
 
 BUILT; 3 standing (F1, F2 and F3 DOMINGOS, all from round 2); measures on the evacuation grid what learning a route in legs, reading a commander's priorities back from his runs, and naming a casualty for each crew are worth against simpler plans.

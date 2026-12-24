@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 141 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 142 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1472,6 +1472,14 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *By order, one corner each: worth {SP[*
 
 <sub>P5 · decide · `21_reinforcement_learning/06_advanced_rl/01_hierarchical_inverse_multi_agent_rl.ipynb`</sub>
+
+### Offline RL
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `21_reinforcement_learning/06_advanced_rl/02_offline_rl.ipynb`</sub>
 
 ## 26 — AutoML & NAS
 

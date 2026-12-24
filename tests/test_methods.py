@@ -10838,3 +10838,123 @@ def test_advancedrl_team_value():
     assert v["value"] == approx(1.92) and v["both"] == approx(1) and v["time"] == approx(1)
     w = ar.team_value(m, (right, right))
     assert w["value"] == approx(0.92 - 23 * 0.08) and w["reached"] == approx(1) and w["both"] == 0
+
+
+# ── offlinerl (21.06.02) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import offlinerl as orl  # noqa: E402
+
+
+def _orl_people(n=4000, seed=1):
+    from datasets import load_admissions
+    return load_admissions(n, seed=seed)
+
+
+ORL_N = np.array([[0, 0, 6, 3, 1.0]])
+ORL_Y = np.array([[np.nan, np.nan, 500 / 6, 200 / 3, 100]])
+ORL_M = orl.support_model(_orl_people(), sign=1.0, share=0.5)
+ORL_LOG = orl.registry_play(ORL_M, _orl_people(), 3)
+ORL_D = orl.tally(ORL_LOG)
+
+
+def _orl_day(scores_from):
+    """A tally in which ten patients at severity 8 fill every day; the last day has the by-hand outcomes."""
+    n, go, alive = np.zeros((5, 16, 5)), np.zeros((5, 16, 5, 16)), np.zeros((16, 5))
+    n[:, 8] = ORL_N
+    go[:, 8, :, 8] = ORL_N
+    alive[8] = [0, 0, 5, 2, 1]
+    return scores_from({"n": n, "go": go, "alive": alive, "first": np.eye(16)[8], "average": 80.0})
+
+
+def test_offlinerl_death_chance():
+    assert orl.death_chance(62, 0, 10) == approx(0.0759, abs=1e-4)
+
+
+def test_offlinerl_support_model():
+    m = ORL_M
+    assert m["K"].shape == (2, 5, 16, 16) and m["K"].sum(-1) == approx(1) and m["treat"].sum(-1) == approx(1)
+    assert m["mean"][0, 2, 6] == approx(5) and m["mean"][0, 0, 6] == approx(7) and m["mean"][1, 2, 6] == approx(6)
+
+
+def test_offlinerl_registry_play():
+    people = _orl_people()
+    assert (ORL_LOG["s"][:, 0] == np.floor(people["severity"].values + 0.5)).all()
+    truth = orl.plan_worth(ORL_M, ORL_M["treat"])["survival"]
+    assert abs(100 * ORL_LOG["alive"].mean() - truth) < 4 * 100 * ORL_LOG["alive"].std() / np.sqrt(4000)
+
+
+def test_offlinerl_tally():
+    assert ORL_D["n"].sum() == 4000 * 5 and ORL_D["go"].sum(-1) == approx(ORL_D["n"]) and ORL_D["alive"].sum() == ORL_LOG["alive"].sum()
+    assert orl.tally(ORL_LOG, recorded=True)["n"].reshape(5, 2, 16, 5).sum(1) == approx(ORL_D["n"])
+
+
+def test_offlinerl_offline_q():
+    out = _orl_day(orl.offline_q)
+    assert out["Q"][4, 8, 2:] == approx([83.3333, 66.6667, 100], abs=1e-3) and out["plan"][4, 8] == 4 and out["believes"] == approx(100)
+    assert _orl_day(lambda d: orl.offline_q(d, least=3))["plan"][4, 8] == 2
+    assert _orl_day(lambda d: orl.offline_q(d, untried=101.0))["plan"][4, 8] == 0
+
+
+def test_offlinerl_cql_scores():
+    assert orl.cql_scores([[70.0, 70.0]], [[5, 5]], 3.0) == approx(np.array([[70.0, 70.0]]))
+    p = ORL_N[0, 2:] / 10
+    for alpha in (0.1, 2.0, 5.0):
+        q = orl.cql_scores(ORL_Y, ORL_N, alpha)[0, 2:]
+        mu = np.exp(q - q.max()) / np.exp(q - q.max()).sum()
+        assert q == approx(ORL_Y[0, 2:] - alpha * (mu / p - 1), abs=1e-5) and (p * (q - ORL_Y[0, 2:])).sum() == approx(0, abs=1e-6)
+
+
+def test_offlinerl_cql():
+    a, b = orl.cql(ORL_D, 0.0), orl.offline_q(ORL_D)
+    assert (a["plan"] == b["plan"]).all() and a["believes"] == approx(b["believes"])
+    many = ORL_D["n"].sum(-1) > 200
+    assert (orl.cql(ORL_D, 1e4)["plan"] == orl.commonest(ORL_D))[many].all()
+
+
+def test_offlinerl_expectile():
+    assert orl.expectile(ORL_Y, ORL_N, 0.7) == approx([480 / 5.8]) and orl.expectile(ORL_Y, ORL_N, 0.5) == approx([80.0])
+
+
+def test_offlinerl_iql():
+    out = _orl_day(lambda d: orl.iql(d, 0.7, 0.1))
+    assert out["plan"][4, 8] == 2 and _orl_day(lambda d: orl.iql(d, 0.7, 0.2))["plan"][4, 8] == 4
+    assert out["believes"] == approx(500 / 6) and out["bar"] == approx(480 / 5.8)
+    assert (orl.iql(ORL_D, 0.7, 0.0)["plan"] == orl.commonest(ORL_D)).all()
+
+
+def test_offlinerl_commonest():
+    assert _orl_day(orl.commonest)[4, 8] == 2
+
+
+def test_offlinerl_on_record():
+    assert _orl_day(lambda d: orl.on_record(d, np.full((5, 16), 2))) == approx(500 / 6)
+    out = orl.offline_q(ORL_D)
+    assert orl.on_record(ORL_D, out["plan"]) == approx(out["believes"])
+    with pytest.raises(ValueError):
+        _orl_day(lambda d: orl.on_record(d, np.zeros((5, 16), int)))
+
+
+def test_offlinerl_plan_worth():
+    for plan in (ORL_M["treat"], orl.commonest(ORL_D), orl.best_support(ORL_M)):
+        w = orl.plan_worth(ORL_M, plan)
+        assert w["survival"] == approx(100 * (w["end"] @ (1 - ORL_M["death"])).sum()) and w["visits"].sum((1, 2)) == approx(1)
+
+
+def test_offlinerl_best_support():
+    best = orl.best_support(ORL_M)
+    assert best[4, 6] == 2
+    top = orl.plan_worth(ORL_M, best)["survival"]
+    r = np.random.default_rng(0)
+    assert all(orl.plan_worth(ORL_M, np.where(r.random(best.shape) < 0.05, r.integers(0, 5, best.shape), best))["survival"] <= top + 1e-9 for _ in range(50))
+
+
+def test_offlinerl_wis():
+    # one state throughout; four patients, levels chosen so that the matched weights are equal
+    log = {"s": np.full((4, 6), 6), "a": np.array([[1] * 5, [1] * 5, [2] * 5, [2] * 5]), "u": np.zeros(4, int), "alive": np.array([1, 0, 1, 1])}
+    w = orl.wis(log, np.ones((5, 16), int))
+    assert w["estimate"] == approx(50) and w["matched"] == 2 and w["effective"] == approx(2)
+    assert orl.wis(log, np.full((5, 16), 3))["matched"] == 0
+    # weights 1, 1, 2: half the patients at severity 7 on day one were given level 1, all of those at severity 6
+    log = {"s": np.array([[6] * 6, [6] * 6, [7] + [6] * 5, [7] + [6] * 5]), "a": np.array([[1] * 5, [1] * 5, [1] * 5, [2] + [1] * 4]),
+           "u": np.zeros(4, int), "alive": np.array([1, 1, 0, 1])}
+    w = orl.wis(log, np.ones((5, 16), int))
+    assert w["estimate"] == approx(50) and w["matched"] == 3 and w["effective"] == approx(16 / 6)

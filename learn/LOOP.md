@@ -686,3 +686,11 @@
 - Thu 24 Dec 15:30 — 21.06.01 revision gates: validate --execute 1/1 notebooks pass all gates, 0 ✗, no W2; skeptic round 2 launched. Battery 57%; discharging. Resume at: step 6, skeptic round 2.
 - Thu 24 Dec 15:31 — 21.06.01 skeptic round 2: REVISE — F1, F2, F3 DOMINGOS (by file: scratch/21.06.01/round2.txt). Review cell written. Standing 3. Battery 56%; discharging. Resume at: step 8, digest.
 - Thu 24 Dec 15:31 — 21.06.01 BUILT attempts=2 skeptic=REVISE standing=3; ledger row written (7643 s; tokens 6542742 subagents + 1131704 main); status built; committing. Battery 56%; discharging. Resume at: step 0, next stub.
+- Thu 24 Dec 15:31 — 21.06.02 started; builder launched (teachback=true). Battery 56%; discharging. Resume at: step 2, builder.
+- Thu 24 Dec 15:48 — 21.06.02 builder attempt 1 returned; validate --execute started. Battery 44%; discharging. Resume at: step 3, gates.
+- Thu 24 Dec 15:49 — 21.06.02 gates: validate --execute 1/1 notebooks pass all gates, 0 ✗, no W2; skeptic round 1 launched. Battery 43%; discharging. Resume at: step 4, skeptic round 1.
+- Thu 24 Dec 15:51 — 21.06.02 skeptic round 1: REVISE — 3 findings, F1 TRUTH, F2, F3 BOX (by file: scratch/21.06.02/round1.txt). Pre-revision copy saved; fresh builder launched to revise. Battery 42%; discharging. Resume at: step 5, revision.
+- Thu 24 Dec 15:56 — 21.06.02 revision returned (code 14 and shared/methods/offlinerl.py; cells 2, 6, 7, 14, 15, 16 changed); validate --execute started. Battery 38%; discharging. Resume at: step 5, gates.
+- Thu 24 Dec 15:57 — 21.06.02 revision gates: validate --execute 1/1 notebooks pass all gates, 0 ✗, no W2; skeptic round 2 launched. Battery 38%; discharging. Resume at: step 6, skeptic round 2.
+- Thu 24 Dec 15:58 — 21.06.02 skeptic round 2: REVISE — F1 BOX, F2 TRUTH (by file: scratch/21.06.02/round2.txt). Review cell written. Standing 2. Battery 37%; discharging. Resume at: step 8, digest.
+- Thu 24 Dec 15:58 — 21.06.02 BUILT attempts=2 skeptic=REVISE standing=2; ledger row written (1604 s; tokens 4338296 subagents + 1061731 main); status built; committing. Battery 36%; discharging. Resume at: step 0, next stub.

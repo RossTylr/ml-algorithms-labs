@@ -2,6 +2,26 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 21.04.01
+
+BUILT; 2 standing (F1 and F2, from round 2); policy-gradient methods from REINFORCE to PPO and SAC learn when to step up blood-pressure treatment, testing the noise of each push, clipping and repeated passes, entropy, and a rise in patients' response.
+
+Lesson: An early lead is not faster learning until you check what was learnt: compare it with the best plan that ignores the patient, and write 'only over X' after comparing every arm run, not just the paired ones.
+
+Round 2:
+VERDICT: REVISE
+F1: DOMINGOS — cell 13, last paragraph ("SAC's early lead was only over clipped PPO, and brief", "Unclipped PPO was as quick"), also cell 12, right panel title "After 100 patients: SAC 3.81, PPO 3.38, unclipped 3.78" — The early lead is read as learning speed, but what SAC had reached after 100 patients is the plan that ignores the patient, "always step up", worth 3.81 by itself. Neither the paragraph nor the panel says so. — Cell 1 output: always step up is worth 3.81. Cell 12 output: SAC alpha 0.03 at 100 patients is 3.81 (SE 0.00). Rerunning cell 12's settings and applying the notebook's own `blunt` test to the policies at 100 patients: 19 of 20 SAC runs are "always step up" (it steps up at 97% of visits), as are 11 of 20 unclipped PPO runs and 13 of 20 clipped.
+F2: DOMINGOS — cell 13, "SAC's early lead was only over clipped PPO" — "Only" is false on the notebook's own output: SAC also led the one-pass learner, by far more. — Cell 9 output: "1 pass" is worth 0.39 (SE 0.05) after 100 patients and 3.19 (SE 0.02) after 200; cell 12 output: SAC alpha 0.03 is 3.81 and 3.83. The paired comparison tested only the two ten-pass arms.
+ATTEMPTS: 1 (LOOP.md; no ledger line for 21.04.01 yet)
+
+Round 1:
+VERDICT: REVISE
+F1: GOAL — cell 16 (first "What a clinician would do differently" bullet), also cell 15 — The advice keeps the rule only for patients who "may respond much more strongly", but the notebook's own sweep shows the rule overtaking the learnt policies after a small rise in response. Neither cell reports where the crossover is; both quote only 12 a step. For a `decide` notebook that threshold is the decision, and the wording sets it too far out. — Cell 14 output, trained at 7 a step: at 8, SAC 4.17 against the rule's 4.32 (PPO 4.47); at 9, PPO 4.47 and SAC 3.77 against 4.73; at 10, 4.28 and 2.90 against 5.07, with 0.9 and 7.0 in 100 ever below 105 against the rule's 0.1. Rerunning the PPO arm at 9 a step, 17 of the 20 runs are worth less than the rule.
+F2: 🔬 — cell 7, "GAE gave a steadier push, but only 0.87 of the right length: biased" — The steadiness is almost all the shortness. Noise is variance divided by the squared length of the exact push, so a push that is simply shrunk scores as less noisy. The two halves of the sentence are one fact presented as a gain and a cost. — Cell 6 output, untrained policy: GAE noise 0.26 at length 0.87, and 0.26 / 0.87² = 0.34 against 0.36 at length 1.00 for the critic; agreement with the exact push is 0.90 against 0.89. Recomputed on six untrained seeds (100 to 105) with each push scaled by its own mean length: GAE 0.33 to 0.35, critic 0.35 to 0.37.
+F3: FIGURES — cell 12, left panel title "Rolling the dice at alpha 1 costs SAC 1.87 points" — The number is not the cost of rolling the dice. The code computes `best - w[1.0][-1].mean()`, the gap from the exact best plan (4.11) to SAC with the dice rolled, so it also includes what SAC's favourite choices fall short by. — Cell 12 output, SAC alpha 1.00: likeliest choice only 3.91, dice rolled 2.23, so rolling the dice costs those policies 1.68; the remaining 0.19 or so is 4.11 against 3.91.
+F4: DOMINGOS — cell 13, "SAC learnt faster, then fell slightly behind" — The lead is only over clipped PPO, at one checkpoint, and is credited to SAC. PPO without the clip reaches the same worth at the same point, and the lead over clipped PPO has gone by the next checkpoint reported; the prose gives neither. — Cell 9 output: "10 passes, no clip" is worth 3.81 (SE 0.01) after 100 patients, the same as SAC's 3.81 in cell 12. Cell 12 output: SAC alpha 0.03 minus PPO is 0.42 (SE 0.06) after 100 patients but 0.02 (SE 0.02) after 200.
+ATTEMPTS: 1 (LOOP.md; no ledger line for 21.04.01 yet)
+
 ## 21.03.01
 
 BUILT; 1 standing (F1, from round 2); deep Q-networks (DQN, Double, Dueling, PER, Rainbow) allocate beds on a simulated two-ward unit small enough to solve exactly, so each network's predicted worth is marked against its plan's true worth.

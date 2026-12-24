@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 138 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 139 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1444,6 +1444,18 @@ The rest are refinements. The highest of several shaky scores tends to be one th
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `21_reinforcement_learning/03_value_based/01_deep_q_networks_dqn_double_dueling_per_rainbow.ipynb`</sub>
+
+### Policy-Gradient Methods — REINFORCE to SAC
+
+Picture a new nurse adjusting tablets. In each situation (which visit, what pressure, what dose) the nurse has a leaning: so much chance of stepping down, holding, or stepping up. That set of leanings is a **policy**. The nurse treats some patients, looks back, and makes the changes that were followed by good results a little likelier. That is the **policy gradient**: nudge the chances towards what worked. The simplest version is called **REINFORCE**.
+
+Three habits improve it. **A baseline**: do not praise a dose change just because the patient did well; praise it if the patient did *better than expected*. The part that learns what to expect is the **critic**. **A clip**: patients are costly, so study each batch several times, but once a choice's chance has moved by about a fifth in the direction the batch suggested, that visit stops pushing. This is **PPO** (proximal policy optimisation). **Entropy**: this is a measure of indecision, zero when the next choice is certain. Paying a little for it keeps the nurse trying alternatives. **SAC** (soft actor-critic) builds that payment into everything it learns, and rereads old notes too.
+
+A policy learns only from the situations its own choices lead to. If it becomes sure too early, it stops seeing what else might have worked.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `21_reinforcement_learning/04_policy_based/01_policy_gradient_methods_reinforce_to_sac.ipynb`</sub>
 
 ## 26 — AutoML & NAS
 

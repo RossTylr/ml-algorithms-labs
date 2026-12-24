@@ -10478,3 +10478,141 @@ def test_dqn_dqn_fit():
         assert (dqn.greedy_plan(m, f["Q"][-1])[:, s] == best[s]).mean() > 0.9, kw
     f, g = dqn.dqn_fit(m, **small), dqn.dqn_fit(m, **small, double=True)
     assert (f["Q"] == dqn.dqn_fit(m, **small)["Q"]).all() and (f["points"][:200] == g["points"][:200]).all()
+
+
+# ── policy-gradient methods (21.04.01) ────────────────────────────────────────────────────────────────────────────────
+from shared.methods import policygrad as pg  # noqa: E402
+
+PG = pg.titration_model()
+PG_FREE = np.full((1610, 3), 1 / 3)
+
+
+def _pg_state(visit, pressure, dose):
+    return int(np.flatnonzero((PG["visit"] == visit) & (PG["pressure"] == pressure) & (PG["dose"] == dose))[0])
+
+
+def test_policygrad_titration_model():
+    assert len(PG["visit"]) == 1610 and PG["K"].sum(-1) == approx(1) and PG["first"].sum() == approx(1)
+    i = int(np.flatnonzero(PG["x"] == 165)[0])
+    assert PG["K"][1, i] @ PG["x"] == approx(161.5, abs=0.01)                                # 165 + 0.5 x (158 - 165)
+    r = dict(zip(PG["x"], PG["r"]))
+    assert [r[v] for v in (100, 105, 115, 120, 135, 140, 155, 160)] == [-6, 0, 0, 1, 1, 0, 0, -1]
+
+
+def test_policygrad_titration_rule():
+    p = pg.titration_rule(PG)
+    assert [p[_pg_state(3, x, 2)].argmax() for x in (145, 140, 135, 120, 115)] == [2, 2, 1, 1, 0]
+
+
+def test_policygrad_softmax():
+    assert pg.softmax([0, np.log(2), 0]) == approx([0.25, 0.5, 0.25])
+
+
+def test_policygrad_entropy():
+    assert pg.entropy([0.5, 0.5, 0]) == approx(np.log(2)) and pg.entropy([1 / 3] * 3) == approx(np.log(3))
+
+
+def test_policygrad_greedy():
+    assert pg.greedy([0.2, 0.5, 0.3]).tolist() == [0, 1, 0]
+
+
+def test_policygrad_policy_value():
+    one = pg.titration_model(visits=1)
+    hold = pg.policy_value(one, np.tile([0.0, 1, 0], (161, 1)))
+    s = int(np.flatnonzero((one["pressure"] == 165) & (one["dose"] == 0))[0])
+    assert hold["Q"][s, 1] == approx(-0.9332, abs=1e-4)                                       # Phi(1.5)
+    v = pg.policy_value(PG, PG_FREE)
+    play = pg.titration_play(PG, PG_FREE[None], np.random.default_rng(0).random((1, 40_000, 21)))
+    total = play["r"].sum(-1)
+    assert abs(total.mean() - v["worth"]) < 4 * total.std() / 200                             # simulation agrees
+
+
+def test_policygrad_best_policy():
+    best = pg.best_policy(PG)
+    assert pg.policy_value(PG, best["pi"])["worth"] == approx(best["worth"])
+    assert best["worth"] > pg.policy_value(PG, pg.titration_rule(PG))["worth"]
+    soft = pg.best_policy(PG, 0.3)
+    assert pg.policy_value(PG, soft["pi"], 0.3)["worth"] == approx(soft["worth"])              # Bellman's equation holds
+    assert soft["worth"] > pg.policy_value(PG, best["pi"], 0.3)["worth"]
+    assert 1.0 * np.log(np.exp([0, np.log(2), 0]).sum()) == approx(np.log(4))
+
+
+def test_policygrad_occupancy():
+    mu = pg.occupancy(PG, PG_FREE).reshape(10, -1)
+    assert mu.sum(1) == approx(1) and np.sort(mu[0])[-5:] == approx(0.2)
+    now = pg._look_ahead(PG, np.zeros((23, 7))).mean(-1).ravel()                              # mean points of the next reading
+    assert (mu @ now).sum() == approx(pg.policy_value(PG, PG_FREE)["worth"])
+
+
+def test_policygrad_course_rates():
+    play = pg.titration_play(PG, PG_FREE[None], np.random.default_rng(1).random((1, 40_000, 21)))
+    c = pg.course_rates(PG, PG_FREE)
+    assert (play["r"] == 1).sum(-1).mean() == approx(c["in_range"], abs=0.05)
+    assert (play["r"] == -6).any(-1).mean() == approx(c["ever_low"], abs=0.01)
+    assert pg.course_rates({**PG, "low": 0}, PG_FREE)["ever_low"] == approx(0)
+    assert pg.course_rates({**PG, "low": 999}, PG_FREE)["ever_low"] == approx(1)
+
+
+def test_policygrad_titration_play():
+    run = pg.titration_play(PG, PG_FREE[None], np.zeros((1, 1, 21)))
+    assert (run["a"] == 0).all() and PG["pressure"][run["s"][0, 0, 0]] == 155
+
+
+def test_policygrad_credit():
+    r, v = [0, 1, 1], [1, 1.5, 0.5]
+    assert pg.credit(r, "whole").tolist() == [2, 2, 2] and pg.credit(r, "to go").tolist() == [2, 2, 1]
+    assert pg.credit(r, "baseline", v) == approx([1, 0.5, 0.5]) and pg.credit(r, "gae", v, 0) == approx([0.5, 0, 0.5])
+    assert pg.credit(r, "gae", v, 1) == approx([1, 0.5, 0.5])
+    with pytest.raises(ValueError):
+        pg.credit(r, "nonsense")
+
+
+def test_policygrad_clipped_objective():
+    f, slope = pg.clipped_objective([1.5, 1.5, 0.5, 1.0], [2, -2, -2, 2])
+    assert f == approx([2.4, -3, -1.6, 2]) and slope == approx([0, -2, 0, 2])
+    assert pg.clipped_objective(1.5, 2, None) == (3, 2)
+
+
+def test_policygrad_logit_grad():
+    assert pg.logit_grad([0.25, 0.5, 0.25], 2, 2) == approx([-0.5, -1, 1.5])
+    z, f = np.array([0.3, -0.2, 0.1]), lambda z: 2 * np.log(pg.softmax(z)[1]) + 0.7 * pg.entropy(pg.softmax(z))
+    num = [(f(z + e) - f(z - e)) / 2e-6 for e in np.eye(3) * 1e-6]
+    assert pg.logit_grad(pg.softmax(z), 1, 2, 0.7) == approx(num, abs=1e-6)
+
+
+def test_policygrad_PolicyNet():
+    net = pg.PolicyNet([0, 1], 3, 8)
+    net.P[2][:] = 0; net.P[3][:] = [0, np.log(2), 0]
+    assert pg.softmax(net.forward(PG["z"][:4]))[1, 2] == approx([0.25, 0.5, 0.25])
+
+
+def test_policygrad_true_gradient():
+    net = pg.PolicyNet([0, 1], 3, 8, small=1.0)
+    g, at = pg.true_gradient(PG, net), 0
+    worth = lambda: pg.policy_value(PG, pg.softmax(net.forward(PG["z"])))["worth"]
+    for p in net.P:                                                                           # one weight from each block
+        old = p[1].flat[0]
+        side = []
+        for h in (1e-5, -1e-5):
+            p[1].flat[0] = old + h; side.append(worth()[1])
+        p[1].flat[0] = old
+        assert g[1, at] == approx((side[0] - side[1]) / 2e-5, abs=1e-5)
+        at += p[1].size
+
+
+def test_policygrad_pg_fit():
+    assert np.abs(pg.pg_fit(PG, [0], rounds=0)["pi"] - 1 / 3).max() < 0.02
+    a = pg.pg_fit(PG, [0, 1], rounds=40, how="gae", epochs=10, clip=0.2, every=40)
+    assert (pg.policy_value(PG, a["pi"][-1])["worth"] > pg.policy_value(PG, PG_FREE)["worth"] + 8).all()
+    one, two = (pg.pg_fit(PG, [0], rounds=3, epochs=1, clip=c, every=3)["pi"] for c in (None, 0.2))
+    assert (one == two).all()                                                                 # one pass: the clip has nothing to do
+    alone = pg.pg_fit(PG, [1], rounds=40, how="gae", epochs=10, clip=0.2, every=40)["pi"][-1, 0]
+    assert alone == approx(a["pi"][-1, 1], abs=1e-6)                                          # seeds do not share luck
+    types = pg.pg_fit([PG, pg.titration_model(effect=12, flag=1)], [0], rounds=2, share=[0.8, 0.2], every=1)
+    assert types["tables"].shape == (2, 3, 1, 1610, 3)
+
+
+def test_policygrad_sac_fit():
+    assert np.abs(pg.sac_fit(PG, [0], rounds=0)["pi"] - 1 / 3).max() < 0.02
+    b = pg.sac_fit(PG, [0, 1], rounds=10, every=10)
+    assert (pg.policy_value(PG, b["pi"][-1])["worth"] > pg.policy_value(PG, PG_FREE)["worth"] + 8).all()

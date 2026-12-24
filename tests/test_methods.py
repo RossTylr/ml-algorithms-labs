@@ -10518,3 +10518,138 @@ def test_segmentation_unet_fit():
     assert ((sgm.unet_predict_proba(fit["net"], X) > 0.5) == M).all() and fit["loss"][-1] < fit["loss"][0]
     held = sgm.unet_fit(X, M, widths=(2, 4), epochs=3, lr=0.02, batch=8, X_val=X[:6], M_val=M[:6])
     assert held["val"].shape == (4,) and 0 <= held["best"] <= 3
+
+
+# ── detection ───────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import detection as dtc  # noqa: E402
+
+
+def _dt_zero_net():
+    net = dtc.yolo_init((1,), [[2, 2]])
+    for a in dtc._flat(net):
+        a[...] = 0
+    return net
+
+
+def _dt_toy(n, seed):
+    r = np.random.default_rng(seed)
+    X, T = np.zeros((n, 16, 16)), []
+    for s in range(n):
+        x, y = r.integers(0, 13, 2)
+        X[s, y:y + 4, x:x + 4] = 1
+        T.append(np.array([[x, y, x + 4, y + 4]], float))
+    return X, T
+
+
+def test_detection_box_iou():
+    J = dtc.box_iou([[0, 0, 2, 2]], [[1, 1, 3, 3], [0, 0, 2, 2], [5, 5, 6, 6]])
+    assert J.shape == (1, 3) and J[0] == approx([1 / 7, 1, 0])
+
+
+def test_detection_shape_iou():
+    assert dtc.shape_iou([[2, 2]], [[4, 1], [2, 2]])[0] == approx([1 / 3, 1])
+    assert dtc.shape_iou([[4, 8]], [[4, 4]])[0, 0] == approx(0.5)
+
+
+def test_detection_kmeans_anchors():
+    wh = [[1, 1], [1, 1], [4, 4], [4, 4]]
+    assert dtc.kmeans_anchors(wh, 2).tolist() == [[1, 1], [4, 4]]
+    assert dtc.kmeans_anchors(wh, 1).tolist() == [[2.5, 2.5]]
+
+
+def test_detection_nms():
+    B, S = [[0, 0, 4, 4], [1, 0, 5, 4], [10, 10, 12, 12]], [0.9, 0.8, 0.7]
+    assert dtc.box_iou([B[0]], [B[1]])[0, 0] == approx(0.6)
+    assert dtc.nms(B, S, 0.5).tolist() == [0, 2] and dtc.nms(B, S, 0.7).tolist() == [0, 1, 2]
+    assert dtc.nms(B, [0.5, 0.5, 0.5], 0.5).tolist() == [0, 2]                      # a tie keeps the earlier box
+
+
+def test_detection_assign():
+    a = dtc.assign([np.array([[2, 2, 6, 10]])], [[4, 4], [4, 8]], 8, 2)
+    assert np.argwhere(a["obj"]).tolist() == [[0, 0, 0, 1]] and a["g"][a["obj"]][0] == approx([0.5, 0.75, 0, 0])
+    two = dtc.assign([np.array([[0, 0, 4, 4], [1, 1, 5, 5]]), np.zeros((0, 4))], [[4, 4]], 8, 2)
+    assert two["lost"].tolist() == [False, True] and two["obj"].sum() == 1          # same cell, same prior: the second is lost
+
+
+def test_detection_yolo_init():
+    net = dtc.yolo_init((2,), [[8, 8]])
+    assert sum(a.size for a in dtc._flat(net)) == 35 and net["stride"] == 2 and net["head"][1][0] == approx(-4.5951, abs=1e-4)
+    assert sum(a.size for a in dtc._flat(dtc.yolo_init((8, 16, 32), [[1, 1], [2, 2], [3, 3]]))) == 6383
+    one, three = dtc.yolo_init((4, 8), [[4, 4]]), dtc.yolo_init((4, 8), [[2, 2], [4, 4], [8, 8]])
+    assert all(np.array_equal(a, b) for a, b in zip(dtc._flat(one)[:4], dtc._flat(three)[:4]))
+    assert dtc.yolo_init((8, 16, 32), pools=2)["stride"] == 4
+
+
+def test_detection_yolo_forward():
+    f = dtc.yolo_forward(_dt_zero_net(), np.zeros((1, 4, 4)))
+    assert f["t"].shape == (1, 2, 2, 1, 5) and f["scores"].ravel() == approx([0.5] * 4)
+    assert f["boxes"][0, 0, 0, 0] == approx([0, 0, 2, 2]) and f["boxes"][0, 1, 1, 0] == approx([2, 2, 4, 4])
+    assert dtc.yolo_forward(dtc.yolo_init((2, 3, 4), [[1, 1]] * 3, pools=2), np.zeros((2, 8, 8)))["t"].shape == (2, 2, 2, 3, 5)
+
+
+def test_detection_yolo_loss_grad():
+    out = dtc.yolo_loss_grad(_dt_zero_net(), np.zeros((1, 4, 4)), [np.array([[0, 0, 2, 2]])])
+    assert out["loss"] == approx(4 * math.log(2)) and out["grads"][-1][0] == approx(1.0)
+    rng = np.random.default_rng(0)                                                  # against numerical slopes, pooled and unpooled blocks
+    X = rng.uniform(size=(3, 8, 8))
+    T = [np.array([[1, 1, 4, 5], [4, 4, 7, 6]], float), np.zeros((0, 4)), np.array([[0, 2, 3, 4]], float)]
+    for pools in (2, 1):
+        net = dtc.yolo_init((2, 3), [[3, 3], [5, 2]], pools=pools, seed=1)
+        for a in dtc._flat(net):
+            a += rng.normal(0, 0.3, a.shape)
+        params = dtc._flat(net)
+        num = _numeric_grad(lambda: dtc.yolo_loss_grad(net, X, T, ignore=1.1, lam=2.0, grad=False)["loss"], params)
+        g = dtc.yolo_loss_grad(net, X, T, ignore=1.1, lam=2.0)["grads"]
+        assert all(np.allclose(a, b, atol=1e-6) for a, b in zip(g, num))
+
+
+def test_detection_yolo_fit():
+    X, T = _dt_toy(48, 0)
+    Xn, Tn = _dt_toy(24, 1)
+    zero = dtc.yolo_fit(X, T, (4, 8), [[4, 4]], epochs=0)
+    assert len(zero["loss"]) == 1 and zero["best"] == 0
+    fit = dtc.yolo_fit(X, T, (4, 8), [[4, 4]], epochs=40, batch=8, lr=0.01)
+    assert dtc.average_precision(dtc.yolo_detect(fit["net"], Xn), Tn) > 0.9 and fit["loss"][-1] < fit["loss"][0]
+    held = dtc.yolo_fit(X, T, (4, 8), [[4, 4]], epochs=3, batch=8, lr=0.01, X_val=Xn, truth_val=Tn)
+    assert held["val"].shape == (4,) and 0 <= held["best"] <= 3
+
+
+def test_detection_yolo_detect():
+    d = dtc.yolo_detect(_dt_zero_net(), np.zeros((1, 4, 4)), 0.5)
+    assert len(d) == 1 and d[0][0].shape == (4, 4) and d[0][1] == approx([0.5] * 4)
+    assert dtc.yolo_detect(_dt_zero_net(), np.zeros((1, 4, 4)), 0.5, min_score=0.6)[0][0].shape == (0, 4)
+
+
+def test_detection_match():
+    dets = [(np.array([[0, 0, 2, 2], [0, 0, 2, 2], [5, 5, 6, 6]]), np.array([0.9, 0.8, 0.7]))]
+    r = dtc.match(dets, [np.array([[0, 0, 2, 2]])])
+    assert r["hit"].tolist() == [True, False, False] and r["truth"].tolist() == [0, -1, -1]
+    assert r["tscore"].tolist() == [0.9] and r["iou"] == approx([1, 1, 0])
+
+
+def test_detection_average_precision():
+    T = [np.array([[0, 0, 2, 2]])]
+    assert dtc.average_precision([(np.array([[0, 0, 2, 2], [0, 0, 2, 2], [5, 5, 6, 6]]), np.array([0.9, 0.8, 0.7]))], T) == approx(1.0)
+    assert dtc.average_precision([(np.array([[5, 5, 6, 6], [0, 0, 2, 2]]), np.array([0.9, 0.8]))], T) == approx(0.5)
+    d = [(np.array([[0, 0, 2, 2], [5, 5, 6, 6]]), np.array([0.9, 0.8])), (np.array([[0, 0, 2, 2]]), np.array([0.7]))]
+    T2 = T * 2
+    assert dtc.average_precision(d, T2) == approx(0.5 + 0.5 * 2 / 3)
+    assert dtc.average_precision(d, T2, weights=[0, 1]) == approx(1.0)
+    assert dtc.average_precision(d, T2, matched=dtc.match(d, T2)) == approx(0.5 + 0.5 * 2 / 3)
+
+
+def test_detection_operating_point():
+    d = [(np.array([[0, 0, 2, 2]]), np.array([0.8])), (np.array([[3, 3, 4, 4]]), np.array([0.6]))]
+    T = [np.array([[0, 0, 2, 2]]), np.zeros((0, 4))]
+    hi, lo = dtc.operating_point(d, T, 0.7), dtc.operating_point(d, T, 0.5)
+    assert (hi["sens"], hi["fa_per_scan"], hi["scan_sens"], hi["scan_spec"]) == (1.0, 0.0, 1.0, 1.0)
+    assert (lo["fa_per_scan"], lo["scan_spec"]) == (0.5, 0.0)
+    unclaimed = dtc.operating_point([(np.array([[5, 5, 6, 6]]), np.array([0.9]))], [np.array([[0, 0, 2, 2]])], -np.inf)
+    assert unclaimed["sens"] == 0.0 and unclaimed["found"] == 0
+
+
+def test_detection_blob_boxes():
+    X = np.zeros((1, 7, 7))
+    X[0, 2:4, 3:5] = 1
+    b, s = dtc.blob_boxes(X, 0.5, size=1)[0]
+    assert b.tolist() == [[3, 2, 5, 4]] and s.tolist() == [1.0]

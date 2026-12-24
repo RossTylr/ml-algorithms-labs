@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 140 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 141 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1170,6 +1170,14 @@ The stencils' numbers are *learnt*: shown outlined patches, each number is nudge
 > 📈 *in the band (circles, solid)\nand away from it (squares, dashed)*
 
 <sub>P1 · predict · `16_cnns/03_tasks/01_u_net_segmentation.ipynb`</sub>
+
+### Object Detection — YOLO, R-CNN family, FPN
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *AP50 against the NMS line*
+
+<sub>P1 · predict · `16_cnns/03_tasks/02_object_detection_yolo_r_cnn_family_fpn.ipynb`</sub>
 
 ## 22 — Time Series & Forecasting
 

@@ -9,7 +9,7 @@ this before it designs anything; /build-next step 8 adds a lesson when a new one
 - A false-alarm level set by design is not a measured rate: when the yardstick is estimated from the same data, give the measured rate and the world it was measured in.
 - Count what came between: an order among the causes is not a ranking if no-effect items sit between them.
 - Bands and bins must not overlap: use lo ≤ x < hi, and print a check that the counts add up to the total.
-- A rule for practice ("pick the model that fits best") that worked because one candidate had the generator's own form is a fact about this generator: it goes under "What they must not conclude". Score every model against the same answer key.
+- A rule for practice ("pick the model that fits best", "ask the brightness rule") that worked because one candidate had the generator's own form is a fact about this generator (only lesions are bright on these clear scans): it goes under "What they must not conclude", for the yardstick as well as the method. Score every model against the same answer key.
 - Pseudocode is read as a recipe: check it against the code that produced the numbers, weight for weight.
 - A library's self-check that passes (additivity, convergence) says the parts are consistent, not that they are right; where the library is used, compare it with the from-scratch code and print the largest difference.
 - A count the set-up fixes is not a finding: before quoting "k of n still …", "X held" or "X matched", ask whether the design lets it come out the other way, and work out the floor it forces (57 of 60 above the line makes 17 of any 20 the least possible; when every best route takes 10 moves, a 10-move clock cannot cost a best plan anything).

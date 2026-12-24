@@ -10344,3 +10344,82 @@ def test_convolution_cnn_fit_snapshots_and_pairing():
     plain = cv.cnn_fit(X, y, ((2, 3, 2),), epochs=3, batch=20)                           # one batch of everyone: order cannot matter
     turned = cv.cnn_fit(X, y, ((2, 3, 2),), epochs=3, batch=20, augment="dihedral")    # (Adam's first step is ±lr whatever the slope)
     assert plain["loss"][0] == approx(turned["loss"][0]) and not np.allclose(plain["net"]["w"], turned["net"]["w"])
+
+
+# ── architectures (16.02.01) ────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import architectures as ar  # noqa: E402
+
+
+def _ar_hand_net(skip=True, k2=2.0):
+    """The docstrings' stack: width 1, identity stem and K₁, c₁ = −0.5, K₂ = k2 at the centre, w = 1, b = −1."""
+    eye = np.zeros((1, 1, 3, 3)); eye[0, 0, 1, 1] = 1
+    return {"K": [eye.copy(), eye.copy(), eye * k2], "c": [np.zeros(1), np.array([-0.5]), np.zeros(1)], "w": np.array([1.0]),
+            "b": np.array([-1.0]), "skip": skip}
+
+
+def test_architectures_receptive_field():
+    assert ar.receptive_field([(3, 1)] * 3) == [(3, 1), (5, 1), (7, 1)]
+    assert ar.receptive_field([(3, 1), (2, 2), (3, 1)]) == [(3, 1), (4, 2), (8, 2)]
+    assert ar.receptive_field([(11, 4)]) == [(11, 4)]
+
+
+def test_architectures_conv_same():
+    out = ar.conv_same(np.ones((1, 3, 3)), np.full((1, 3, 3), 1 / 9))[0, 0]
+    assert out == approx(np.array([[4, 6, 4], [6, 9, 6], [4, 6, 4]]) / 9)
+    rng = np.random.default_rng(0)
+    X, K = rng.normal(size=(2, 2, 5, 6)), rng.normal(size=(3, 2, 3, 3))
+    assert ar.conv_same(X, K, c=[1, 2, 3]) == approx(cv.conv2d(X, K, c=[1, 2, 3], pad=1))
+    with pytest.raises(ValueError):
+        ar.conv_same(X, K[:, :, :2, :2])
+
+
+def test_architectures_stack_init():
+    net = ar.stack_init(1, 4)
+    assert len(net["K"]) == 3 and sum(a.size for a in net["K"]) == 324 and sum(a.size for a in net["c"]) == 12
+    assert len(ar.stack_init(8, 4)["K"]) == 17
+    a, b = ar.stack_init(4, 4, skip=True, seed=5), ar.stack_init(4, 4, skip=False, seed=5)
+    assert all(np.array_equal(x, z) for x, z in zip(a["K"], b["K"])) and a["skip"] and not b["skip"]
+
+
+def test_architectures_stack_forward():
+    X = [[[0, 1], [1, 1]]]
+    f = ar.stack_forward(_ar_hand_net(True), X)
+    assert f["maps"][0, 0] == approx(np.array([[0, 2.0], [2, 2]])) and f["g"][0, 0] == approx(1.5) and f["p"][0] == approx(0.622459, abs=1e-6)
+    f = ar.stack_forward(_ar_hand_net(False), X)
+    assert f["g"][0, 0] == approx(0.75) and f["z"][0] == approx(-0.25) and f["p"][0] == approx(0.437823, abs=1e-6)
+    assert ar.stack_forward(_ar_hand_net(False, 0.0), X)["g"][0, 0] == 0 and ar.stack_forward(_ar_hand_net(True, 0.0), X)["g"][0, 0] == approx(0.75)
+
+
+def test_architectures_stack_predict_proba():
+    p = ar.stack_predict_proba(_ar_hand_net(True), [[[0, 1], [1, 1]], [[0, 1], [1, 1]]], batch=1)
+    assert p == approx([0.622459] * 2, abs=1e-6) and ar.stack_predict_proba(_ar_hand_net(True), [[[0, 1], [1, 1]]], logit=True) == approx([0.5])
+
+
+def test_architectures_stack_loss_grad():
+    out = ar.stack_loss_grad(_ar_hand_net(True), [[[0, 1], [1, 1]]], [1])
+    assert out["loss"] == approx(0.474077, abs=1e-6) and out["grads"]["w"][0] == approx(-0.566312, abs=1e-6) and out["grads"]["b"][0] == approx(-0.377541, abs=1e-6)
+    rng = np.random.default_rng(1)                                                        # two blocks, both kinds, against numerical slopes
+    X, y = rng.uniform(size=(4, 6, 6)), np.array([1, 0, 1, 0])
+    for skip in (True, False):
+        net = ar.stack_init(2, 3, skip=skip, seed=3)
+        for c in net["c"]:
+            c += 0.05
+        params = net["K"] + net["c"] + [net["w"], net["b"]]
+        num = _numeric_grad(lambda: ar.stack_loss_grad(net, X, y)["loss"], params)
+        g = ar.stack_loss_grad(net, X, y)["grads"]
+        assert all(np.allclose(a, b, atol=1e-7) for a, b in zip(g["K"] + g["c"] + [g["w"], g["b"]], num))
+
+
+def test_architectures_stack_fit():
+    rng = np.random.default_rng(0)
+    y = np.tile([0, 1], 20)
+    X = rng.uniform(0, 0.2, (40, 5, 5))
+    X[y == 1, 2, 2] += 1                                                                  # a lesion is a bright centre pixel
+    zero = ar.stack_fit(X, y, epochs=0)
+    assert len(zero["loss"]) == 1 and zero["best"] == 0
+    fit = ar.stack_fit(X, y, epochs=40, lr=0.02)
+    assert ((ar.stack_predict_proba(fit["net"], X) > 0.5) == y).all() and fit["loss"][-1] < fit["loss"][0]
+    moved = ar.stack_fit(X, y, epochs=0, start=fit["net"], seed=9)
+    assert all(np.array_equal(a, b) for a, b in zip(moved["net"]["K"], fit["net"]["K"])) and moved["net"]["w"] == approx(ar.stack_init(seed=9)["w"])
+    held = ar.stack_fit(X, y, epochs=3, X_val=X[:10], y_val=y[:10])
+    assert held["val"].shape == (4,) and 0 <= held["best"] <= 3

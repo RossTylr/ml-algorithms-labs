@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 138 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 139 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1146,6 +1146,18 @@ To judge the chances: *sensitivity* is the share of lesion patches flagged, *spe
 > 📈 *flatness {flat(S[j][None])[0]:.2f}*
 
 <sub>P1 · predict · `16_cnns/01_fundamentals/01_convolution_pooling_a_first_cnn.ipynb`</sub>
+
+### Classic CNN Architectures — LeNet to EfficientNet
+
+A *patch* is a small square photograph of tissue, 16 by 16 pixels. A *convolutional neural network* (CNN) reads it with *stencils*: small squares of numbers, here mostly 3 by 3, laid on every position of the patch in turn. At each position the pixels under the stencil are multiplied by its numbers and added up; laying a stencil this way is a *convolution*, and the totals make a new picture, a *map*, bright where the patch looks like the stencil; each value of a map is one *unit*'s answer. Negative totals become zero (*ReLU*), each map is averaged into one number, and an *output neuron* weighs those numbers into a chance between 0 and 1 that the patch holds a lesion. The first layer is the *stem*. The numbers are *learnt*: shown labelled patches, each is nudged to shrink the *log loss*, a fine that is largest for confident wrong answers; a network that always says "even chance" scores 0.693, a coin's loss. A number's *slope* is how much the loss changes when it is nudged, and training moves each number against its slope, so a number whose slope is 0 cannot learn. One pass through the patches is an *epoch*.
+
+The classic architectures differ in how they stack these layers. A first-layer unit sees only the 3 × 3 pixels under its stencil; a second-layer unit sees 3 × 3 first-layer units, so 5 × 5 pixels. How far across the patch one unit can see is its *receptive field*, like a section commander whose picture widens with each relay of reports from the posts in front. LeNet widened it by *pooling*, shrinking each 2 × 2 block of a map to one value (LeNet averaged the four; the pooled network here keeps the largest), AlexNet by big stencils, VGG by stacking many 3 × 3 ones. Deep stacks proved hard to train: past some depth a stack ended training with a higher log loss on the very patches it learnt from than a shallower one did, which is called *degradation*. ResNet's answer was *skips*: each pair of layers adds what came in to what it passes on, so a pair that has learnt nothing hands the patch on instead of wiping it out. ResNet also rescaled each layer's output while training (*batch normalisation*); the stacks here leave that out. EfficientNet grew depth, width (stencils per layer, or *channels*) and image size together. Esteva's skin-cancer network was *transferred*: its stencils were first learnt on over a million everyday photographs, then every number was trained again on skin images.
+
+To judge a network: *sensitivity* is the share of lesion patches it flags, *specificity* the share of clear patches it leaves alone. Moving the flagging line trades one for the other. Here the line is set so that 1 clear patch in 100 is flagged (specificity 0.99), and we count the lesions it still misses. *AUC* is the chance that a random lesion patch scores above a random clear one: 0.5 is guessing, 1 is perfect. Most comparisons are repeated at 5 *clinics*, each with its own labelled patches and 200 held back to choose which epoch to keep, and every network is scored on the same 10,000 later patches. *SE* (standard error) is how far a mean over the clinics would be expected to move if the clinics were drawn again.
+
+> 📈 *At specificity 0.99, units seeing 1 or 3 pixels missed {T1.loc[*
+
+<sub>P1 · predict · `16_cnns/02_classic/01_classic_cnn_architectures_lenet_to_efficientnet.ipynb`</sub>
 
 ## 22 — Time Series & Forecasting
 

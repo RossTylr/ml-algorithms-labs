@@ -11449,3 +11449,74 @@ def test_experts_moe_fit():
     assert all(np.array_equal(same["p"][k], v) for k, v in net["p"].items())
     f = moe.moe_fit(net, X[:500], y[:500], X[500:], y[500:], balance=.01, steps=400, lr=.01)
     assert f["val"].min() < .05 and f["load"].shape == (400, 3) and f["load"].sum(1) == approx(1)
+
+
+# ── efficient (18.03.03) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import efficient as ef  # noqa: E402
+from shared.methods.selfattention import scaled_attention as _whole_table  # noqa: E402
+
+
+def _record(n=37, d=6, v=3):
+    rng = np.random.default_rng(0)
+    return rng.normal(size=(n, d)) * 3, rng.normal(size=(n, d)) * 3, rng.normal(size=(n, v))
+
+
+def test_efficient_flash_attention():
+    q, k, v = np.array([[1.0]]), np.log([[2.0], [1], [4], [1]]), np.array([[1.0], [2], [3], [4]])
+    assert ef.flash_attention(q, k, v, block=2)[0, 0] == approx(2.5)
+    Q, K, V = _record()
+    tri = np.tril(np.ones((37, 37), bool))
+    for block in (1, 5, 16, 64):
+        assert ef.flash_attention(Q, K, V, block) == approx(_whole_table(Q, K, V)["out"])
+        assert ef.flash_attention(Q, K, V, block, causal=True) == approx(_whole_table(Q, K, V, mask=tri)["out"])
+
+
+def test_efficient_window_attention():
+    z, v = np.zeros((4, 1)), np.array([[1.0], [2], [3], [6]])
+    assert ef.window_attention(z, z, v, 2)[:, 0] == approx([1, 1.5, 2.5, 4.5])
+    Q, K, V = _record()
+    age = np.arange(37)[:, None] - np.arange(37)
+    for block in (1, 5, 64):
+        for w in (1, 7, 50):
+            assert ef.window_attention(Q, K, V, w, block) == approx(_whole_table(Q, K, V, mask=(age >= 0) & (age < w))["out"])
+
+
+def test_efficient_probsparse_attention():
+    z, v = np.zeros((4, 1)), np.array([[1.0], [2], [3], [6]])
+    assert ef.probsparse_attention(z, z, v)[0][:, 0] == approx([3] * 4)
+    assert ef.probsparse_attention(z, z, v, causal=True)[0][:, 0] == approx([1, 1.5, 2, 3])
+    Q, K, V = _record()
+    out, chosen = ef.probsparse_attention(Q, K, V, factor=2)
+    assert len(chosen) == 8 and out[chosen] == approx(_whole_table(Q, K, V)["out"][chosen])
+    assert np.delete(out, chosen, 0) == approx(np.repeat(V.mean(0)[None], 29, 0))
+    assert ef.probsparse_attention(Q, K, V, factor=99, causal=True)[0] == approx(ef.flash_attention(Q, K, V, causal=True))
+
+
+def test_efficient_linear_attention():
+    k, v = np.array([[0.0], [2]]), np.array([[4.0], [8]])
+    assert ef.linear_attention(np.zeros((2, 1)), k, v)[:, 0] == approx([7, 7])
+    Q, K, V = _record()
+    whole = np.concatenate([ef.linear_attention(Q[:i + 1], K[:i + 1], V[:i + 1])[-1:] for i in range(37)])
+    for block in (1, 5, 64):
+        assert ef.linear_attention(Q, K, V, causal=True, block=block) == approx(whole)
+
+
+def test_efficient_prompt_join():
+    net = tfm.transformer_init(3, 3, hidden=2, heads=1, blocks=1)
+    new, X, Y = ef.prompt_join(net, np.ones((2, 2)), [[1, 3]], [[0, 2]])
+    assert X.tolist() == [[4, 5, 1, 3]] and Y.tolist() == [[0, 0, 0, 2]]
+    assert new["p"]["E"].shape == (6, 2) and net["p"]["E"].shape == (4, 2) and new["p"]["O"] is net["p"]["O"]
+
+
+def test_efficient_prompt_fit():
+    rng = np.random.default_rng(0)
+    X = np.repeat(rng.integers(1, 5, (600, 1)), 6, 1)
+    net = tfm.transformer_fit(tfm.transformer_init(4, 4, hidden=16), X, X, steps=200, lr=.01)["net"]          # it copies
+    before = {k: v.copy() for k, v in net["p"].items()}
+    Y = np.zeros_like(X)
+    Y[:, -1] = 2
+    start = ef.prompt_fit(net, X, Y, X[:50], Y[:50], length=2, steps=0)
+    assert all(any(np.array_equal(r, e) for e in net["p"]["E"][1:]) for r in start["prompt"])
+    out = ef.prompt_fit(net, X, Y, X[:50], Y[:50], length=2, steps=300, lr=.1)
+    assert out["val"].min() < .5 * out["val"][0] and out["prompt"].shape == (2, 16)
+    assert all(np.array_equal(net["p"][k], v) for k, v in before.items())

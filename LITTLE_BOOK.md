@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 148 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 149 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1430,6 +1430,14 @@ Two choices matter. The desk may send a **whole note** to one expert, or send **
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `18_transformers/03_variants/02_mixture_of_experts.ipynb`</sub>
+
+### Flash Attention & Efficient Variants
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `18_transformers/03_variants/03_flash_attention_efficient_variants.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

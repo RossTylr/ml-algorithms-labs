@@ -763,3 +763,14 @@
 - Fri 25 Dec 15:40 — 18.03.02 skeptic round 2: REVISE, F1;F2 (scratch/18.03.02/round2.txt); review cell written, validate run; standing 2; battery 100%; finishing charge. Resume at: step 8, digest
 - Fri 25 Dec 15:40 — 18.03.02 digest entry added; lesson merged into the crediting and grid-count bullets; battery 100%; finishing charge. Resume at: step 9, ledger
 - Fri 25 Dec 15:40 — 18.03.02 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 2 standing; 2757 s; tokens 3365312 subagents + 1109289 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 100%; finishing charge. Resume at: step 1, next stub
+- Fri 25 Dec 15:40 — 18.03.03 started; builder launched (attempt 1, teachback=true); battery 100%; finishing charge. Resume at: step 2, builder
+- Fri 25 Dec 16:26 — 18.03.03 builder attempt 1 done; gates (--execute) running; battery 100%; charged. Resume at: step 3, gates
+- Fri 25 Dec 16:35 — 18.03.03 gates: validate --execute exit 0, no W2; skeptic round 1 launched; battery 100%; charged. Resume at: step 4, skeptic round 1
+- Fri 25 Dec 16:38 — 18.03.03 skeptic round 1: REVISE, F1–F6 (scratch/18.03.03/round1.txt); pre-revision copy saved; fresh builder launched for the revision (attempt 2); battery 100%; charged. Resume at: step 5, revision
+- Fri 25 Dec 16:59 — 18.03.03 revision done (builder attempt 2); gates (--execute) running; battery 100%; charged. Resume at: step 5, gates
+- Fri 25 Dec 17:13 — 18.03.03 gates after revision: ✗ G12 on --execute (printed reason is only a rule of dashes; cause not yet known, load average 114), 12 others ✓ + W3; ✗ line going to the same builder (attempt 3); battery 100%; charged. Resume at: step 5, gate fix
+- Fri 25 Dec 18:17 — 18.03.03 gate fix done (builder attempt 3; very probably the 600 s cell limit, cells 6 and 9 made faster); gates (--execute) running; battery 73%; discharging. Resume at: step 5, gates
+- Fri 25 Dec 18:24 — 18.03.03 gates after the fix: validate --execute exit 0, no W2; skeptic round 2 launched; battery 69%; discharging. Resume at: step 6, skeptic round 2
+- Fri 25 Dec 18:25 — 18.03.03 skeptic round 2: REVISE, F1;F2;F3 (scratch/18.03.03/round2.txt); review cell written, validate run; standing 3; battery 68%; discharging. Resume at: step 8, digest
+- Fri 25 Dec 18:25 — 18.03.03 digest entry added; lesson merged into the cost and revision bullets; battery 68%; discharging. Resume at: step 9, ledger
+- Fri 25 Dec 18:25 — 18.03.03 ledger row written (BUILT, attempts 3, 13/13, skeptic REVISE, 3 standing; 9914 s; tokens 8404367 subagents + 1605753 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 68%; discharging. Resume at: step 1, next stub

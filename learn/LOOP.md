@@ -839,3 +839,11 @@
 - Fri 25 Dec 19:25 — 19.03.01 gates after revision: 13 ✓, 0 ✗, no W2; skeptic round 2 launched. Battery 35%; discharging. Resume at: step 6, skeptic round 2.
 - Fri 25 Dec 19:26 — 19.03.01 skeptic round 2: REVISE — F1 DOMINGOS, F2 DOMINGOS, F3 DOMINGOS (by file: scratch/19.03.01/round2.txt). Review cell written. Standing 3. Battery 34%; discharging. Resume at: step 8, digest.
 - Fri 25 Dec 19:27 — 19.03.01 BUILT attempts=2 skeptic=REVISE standing=3; ledger row written (9945 s; tokens 9932730 subagents + 1206422 main); final gates 15 ✓ counting the W1 and W3 lines; status built; committing. Battery 34%; discharging. Resume at: step 0, next stub.
+- Fri 25 Dec 19:27 — 19.04.01 started; builder launched (attempt 1). Battery 34%; discharging. Resume at: step 2, builder.
+- Fri 25 Dec 19:56 — 19.04.01 builder done (attempt 1); validate --execute running. Battery 17%; discharging. Resume at: step 3, gates.
+- Fri 25 Dec 19:58 — 19.04.01 gates: 14 ✓, 0 ✗, no W2; skeptic round 1 launched. Battery 16%; discharging. Resume at: step 4, skeptic round 1.
+- Fri 25 Dec 20:00 — 19.04.01 skeptic round 1: REVISE — F1 🔬, F2 🔬, F3 DOMINGOS, F4 GOAL, F5 TRUTH, F6 GOAL (by file: scratch/19.04.01/round1.txt). Pre-revision copy saved; fresh builder launched for the revision. Battery 15%; discharging. Resume at: step 5, revision.
+- Fri 25 Dec 20:03 — 19.04.01 revision done (attempt 2, prose only); gates after revision next. Battery 13%; discharging. Resume at: step 5, gates after revision.
+- Fri 25 Dec 20:09 — 19.04.01 gates after revision: 14 ✓, 0 ✗, no W2; skeptic round 2 launched. Battery 10%; discharging. Resume at: step 6, skeptic round 2.
+- Fri 25 Dec 20:10 — 19.04.01 skeptic round 2: REVISE — F1 DOMINGOS (by file: scratch/19.04.01/round2.txt). Review cell written. Standing 1. Battery 10%; discharging. Resume at: step 8, digest.
+- Fri 25 Dec 20:10 — 19.04.01 BUILT attempts=2 skeptic=REVISE standing=1; ledger row written (2611 s; tokens 3009966 subagents + 1032154 main); final gates 14 ✓; status built; committing. Battery 10%; discharging. Resume at: step 0, next stub.

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 158 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 159 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1450,6 +1450,20 @@ The danger: a trainee who has seen few patients can learn them by heart, and "in
 > 📈 *{deg}°: {100 * np.cos(a) ** 2:.0f}% patient*
 
 <sub>P1 · predict · `19_generative/03_diffusion/01_diffusion_flow_matching_ddpm_ddim_score_based.ipynb`</sub>
+
+### Normalising Flows
+
+Draw every past patient as a dot on a rubber sheet: age one way, length of stay the other. The dots make an awkward shape. A *normalising flow* learns to stretch and slide the sheet until the dots make one plain round heap, thickest in the middle: the *standard bell*.
+
+It does this in *coupling steps*. In each step you hold some readings still and move the others, and the readings held still decide how far. For a severe patient, slide the stay a long way; for a mild one, a little. Because the held readings have not moved, you can always work out what you did and undo it exactly. The next step swaps which readings are held.
+
+That gives two things. **A score.** To see how typical a patient is, find where they land on the heap, and correct for how much the sheet was stretched there: stretching thins the dots out. The result is a *density*, how thickly patients crowd around that spot. The average of its logarithm over patients is the *log-likelihood*. It is exact for the model, which is not to say the model is right. **New patients.** Pick a point on the heap at random and undo every step.
+
+The rubber cannot be torn, only stretched. Real records have hard edges (no severity score is above 10) and whole numbers (nobody has 1.4 conditions). A flow can only squeeze towards those.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `19_generative/04_energy_flows/01_normalising_flows.ipynb`</sub>
 
 ## 20 — Graph Neural Networks
 

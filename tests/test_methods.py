@@ -11247,3 +11247,120 @@ def test_transformers_transformer_write():
     assert words.tolist() == [[1, 2, 3, 4, 5]] * 2 and chance.min() > 0.9
     assert tfm.transformer_write(net, 6, 5, prefix=[[1, 2]])[0].tolist() == [[3, 4, 5]]
     assert tfm.transformer_write(net, 6, 5, n=3, seed=0)[0].shape[0] == 3
+
+
+# ── vision (18.03.01) ───────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import vision as vi  # noqa: E402
+
+_VI_X = np.random.default_rng(0).random((3, 4, 8))
+_VI_KINDS = ({}, {"extra": 2}, {"window": 2}, {"window": 2, "shift": True})
+
+
+def _vit(**kw):
+    return vi.vit_init(**{"grid": (2, 4), "out": 3, "patch": 2, "hidden": 4, "seed": 1, "dtype": float} | kw)
+
+
+def test_vision_patchify():
+    assert vi.patchify([[[1, 2, 3, 4], [5, 6, 7, 8]]], 2).tolist() == [[[1, 2, 5, 6], [3, 4, 7, 8]]]
+    with pytest.raises(ValueError):
+        vi.patchify(np.zeros((1, 3, 4)), 2)
+
+
+def test_vision_window_plan():
+    order, may = vi.window_plan((2, 4), 2)
+    assert order.tolist() == [[0, 1, 4, 5], [2, 3, 6, 7]] and may.all()
+    order, may = vi.window_plan((2, 4), 2, 1)
+    assert order[0].tolist() == [5, 6, 1, 2] and may[0].tolist() == [[1, 1, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1], [0, 0, 1, 1]]
+    assert sorted(order.ravel()) == list(range(8))
+    with pytest.raises(ValueError):
+        vi.window_plan((3, 4), 2)
+
+
+def test_vision_reach():
+    still, moved, whole = (vi.reach(_vit(**kw)) for kw in ({"window": 2, "blocks": 4}, {"window": 2, "shift": True}, {}))
+    assert np.flatnonzero(still[-1][0]).tolist() == [0, 1, 4, 5]
+    assert moved[0][1].sum() == 4 and moved[1][1].all() and whole[0].all()
+
+
+def test_vision_vit_init():
+    size = lambda **kw: sum(v.size for v in vi.vit_init((1, 2), 3, patch=2, hidden=2, heads=1, blocks=1, **kw)["p"].values())
+    assert (size(), size(extra=2)) == (93, 106)
+    with pytest.raises(ValueError):
+        _vit(window=2, extra=1)
+    with pytest.raises(ValueError):
+        _vit(vocab=5)
+
+
+def test_vision_vit_forward():
+    r = np.random.default_rng(1)
+    base, left, right = _VI_X[:1], _VI_X[:1].copy(), _VI_X[:1].copy()
+    left[:, :, :4], right[:, :, 4:] = r.random((2, 1, 4, 4))
+    both = np.concatenate([left[:, :, :4], right[:, :, 4:]], 2)
+    for kw, sums in (({"window": 2, "blocks": 3}, True), ({"window": 2, "shift": True}, False), ({}, False)):
+        a, b, c, d = (vi.vit_forward(_vit(**kw), x)["z"] for x in (base, left, right, both))
+        assert np.allclose(d + a, b + c, atol=1e-10) == sums                              # one function per window, added up
+    net = _vit(patch=None, vocab=5, grid=(1, 4))                                           # blanks at the end of a report change nothing
+    assert vi.vit_forward(net, [[1, 2, 0, 0]])["z"] == approx(vi.vit_forward(net, [[1, 2]])["z"])
+
+
+def test_vision_vit_predict():
+    net = _vit(extra=2)
+    P = vi.vit_predict(net, _VI_X, batch=2)
+    z = vi.vit_forward(net, _VI_X)["z"]
+    assert P == approx((np.exp(z) / np.exp(z).sum(-1, keepdims=True)).mean(1))
+    net["p"]["O"][:] = 0
+    assert vi.vit_predict(net, _VI_X) == approx(1 / 3)
+
+
+def test_vision_vit_loss_grad():
+    Y = np.array([[0, 1], [2, -1], [1, 1]])
+    for X, kw in [(_VI_X, k) for k in _VI_KINDS] + [(np.array([[1, 2, 3, 0], [4, 5, 0, 0], [1, 1, 2, 3]]), {"patch": None, "vocab": 5, "grid": (1, 4)})]:
+        net = _vit(**kw)
+        y, names = Y[:, :max(net["extra"], 1)], list(net["p"])
+        got = vi.vit_loss_grad(net, X, y)["grads"]
+        num = _numeric_grad(lambda: vi.vit_loss_grad(net, X, y)["loss"], [net["p"][k] for k in names])
+        assert set(got) == set(names) and all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), kw
+        net["p"]["O"][:] = 0
+        assert vi.vit_loss_grad(net, X, y)["loss"] == approx(np.log(3))
+
+
+def test_vision_vit_fit():
+    X = np.random.default_rng(2).random((60, 4, 8))
+    y = (X[:, :, :4].mean((1, 2)) > X[:, :, 4:].mean((1, 2))).astype(int)
+    net = _vit(out=2, hidden=8)
+    same = vi.vit_fit(net, X, y, steps=0)["net"]["p"]
+    assert all(np.array_equal(same[k], v) for k, v in net["p"].items())
+    f = vi.vit_fit(net, X, y, X, y, steps=200, lr=0.01)
+    assert (vi.vit_predict(f["net"], X).argmax(1) == y).mean() > 0.9 and f["best"] in f["at"]
+    two = vi.vit_fit(_vit(out=2, extra=2), np.stack([X, X[:, ::-1]]), np.stack([np.c_[y, y]] * 2), steps=2)
+    assert len(two["loss"]) == 2
+
+
+def test_vision_clip_loss_grad():
+    assert vi.clip_loss_grad(np.eye(2), np.eye(2), np.log(LN3))["loss"] == approx(math.log(4 / 3))
+    alike = vi.clip_loss_grad(np.eye(2), np.ones((2, 2)), 0.0)
+    assert alike["loss"] == approx(math.log(2)) and alike["S"][:, 0] == approx(alike["S"][:, 1])
+    r = np.random.default_rng(0)
+    A, B, s = r.normal(size=(4, 3)), r.normal(size=(4, 3)), np.array([0.7])
+    g = vi.clip_loss_grad(A, B, 0.7)
+    num = _numeric_grad(lambda: vi.clip_loss_grad(A, B, s[0])["loss"], [A, B, s])
+    assert np.allclose(g["dA"], num[0], atol=1e-6) and np.allclose(g["dB"], num[1], atol=1e-6) and g["dscale"] == approx(num[2][0], abs=1e-6)
+
+
+def test_vision_clip_embed():
+    assert (vi.clip_embed(_vit(), _VI_X, batch=2) ** 2).sum(1) == approx(1)
+
+
+def test_vision_clip_fit():
+    r = np.random.default_rng(3)
+    kind = r.integers(0, 2, 80)
+    X = 0.1 * r.random((80, 4, 8))
+    X[kind == 0, :, :4] += 0.8
+    X[kind == 1, :, 4:] += 0.8
+    R = np.where(kind[:, None] == 0, [[1, 3]], [[2, 3]])                                  # "left lesion", "right lesion"
+    nets = _vit(out=4, hidden=8), _vit(out=4, hidden=8, patch=None, vocab=3, grid=(1, 2))
+    start = vi.clip_fit(*nets, X, R, steps=0)
+    assert start["scale"] == approx(-math.log(0.07)) and np.array_equal(start["image"]["p"]["W"], nets[0]["p"]["W"])
+    f = vi.clip_fit(*nets, X, R, X, R, steps=100, batch=16, lr=0.01)
+    S = vi.clip_embed(f["image"], X) @ vi.clip_embed(f["report"], [[1, 3], [2, 3]]).T
+    assert (S.argmax(1) == kind).mean() > 0.95

@@ -2,6 +2,25 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 18.03.01
+
+BUILT; 1 standing (F1, from round 2); shows that fixed windows cannot compare the two sides of a scan while shifted windows can, distils a CNN teacher into a small transformer, matches scans to report sentences without labels, then breaks the matcher with patients ill on both sides and with dark spots no report describes
+
+Lesson: When a result depends on the starting weights, the clinical cell must report every arm that was run from a random start, the like-for-like one and its failures included, or say that the starts cannot rank them.
+
+Round 2:
+VERDICT: REVISE
+F1: LOTTERY — cell 16, Results, Windows — round-1 F1 is fixed in cells 6 and 7 but not in the Clinical Reading, which reports the random-start comparison selectively. It sets four shifted blocks against two global blocks only: "From a random start, shifted gave 0.500, 0.501 and 0.950; two global blocks, 0.965 to 0.985". The global network of the same depth also failed from one start, and cell 16 leaves that out. A reader concludes that global reading learns the question from any start and shifted windows do not. — Cell 6 output: "global, 4 blocks, no first stage (random start), asked directly: right 0.976 0.500 0.985". Cell 7 gives that line and says "three starts cannot rank them"; cell 16 has neither.
+ATTEMPTS: 1 (no ledger entry for 18.03.01 yet; validate.py passes every gate)
+
+Round 1:
+VERDICT: REVISE
+F1: LOTTERY — cells 7 and 16 — the shifted-window result depends on the starting weights, and the notebook leaves out the comparison that shows it. Cell 7 presents four shifted blocks as level with global reading ("0.990 to 0.995, against 0.987 to 0.995") and then says "Reach is not learning", giving only the shifted network's random-start scores. Cell 16 reports "shifted, 0.990 to 0.995" with no mention that this needed a first stage of being taught to name each side. — Cell 6 output, asked directly from a random start: "global, 2 blocks ... right 0.985 0.965 0.967"; "shifted, 4 blocks ... right 0.500 0.501 0.950". Global learned the question in all three starts and shifted failed in two of three; the global line appears nowhere in the prose. (Global with 4 blocks was not run from a random start, so depth and windowing are not separated in this comparison either.)
+F2: 🔬 — cell 7, "no better than guessing, as foretold by hand" — the hand working did not foretell guessing. It foretold that the four groups cannot all be right. — Cell 3's own additive scores −1, 1, 1, 3 get three of the four patients right, and cell 2 states "at most ¾ can be right"; the networks got 0.496 to 0.501. What predicts guessing is the separate log-loss argument in cell 2 ("the least expected log loss is ln 2, that of guessing"), which cell 6 bears out (held-back log loss 0.693 to 0.694) and cell 7 never mentions.
+F3: DOMINGOS — cell 16, Results, Distillation (also cell 13) — the headline gain of 0.028 is measured only against the weaker transformer, without saying that the teacher alone does almost as well. A reader takes away a gain from distillation when nearly all of it is the teacher's own accuracy passed on. — Cell 12 output with 20 labels: CNN teacher 0.984, student 0.987; "teacher also labels 2,000 more minus the CNN teacher ... 20: +0.003 (SE 0.002)"; "the CNN teacher minus transformer alone ... 20: +0.025 (SE 0.005)". Neither difference is in the prose, and cell 16 does not give the teacher's score.
+F4: FORMULA — cell 16, "every dark spot was read so" (and cell 15, "A finding no report describes is read as something else") — a claim about dark spots, and about undescribed findings in general, made from a single stimulus. — Cell 14 stamps one identical spot on all 745 clear scans: same centre (row 8, column 8, left side only), same radius (dd < 9), same depth (0.35). Position, side, size and depth were never varied, and no other kind of undescribed finding was tried.
+ATTEMPTS: 1 (no ledger entry for 18.03.01 yet; validate.py passes every gate)
+
 ## 18.02.01
 
 BUILT; 0 standing (round 2 PASS); trains small encoder, decoder and encoder–decoder transformers on synthetic notes to show what the mask hides, compares frozen with fine-tuned reading, draws scaling plots against an exactly computed floor, then breaks the encoder–decoder with five-symptom patients

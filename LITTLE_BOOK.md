@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 146 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 147 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1402,6 +1402,22 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *One note and its twin: swap *
 
 <sub>P1 · predict · `18_transformers/01_attention/01_self_attention_query_key_value_heads_positions.ipynb`</sub>
+
+### Swin, DeiT & CLIP
+
+A transformer cuts a scan into small squares, called *tokens*, and lets the squares gather information from one another in rounds, called *blocks*. The three names are three changes to that idea.
+
+**Swin: windows.** Letting every square talk to every other is slow on a large scan. So put the squares in small rooms, and let them talk only inside their room. That is quicker, but a room on the left never learns what a room on the right saw. The cure is to move the walls by half a room every second round, so that neighbours mix and news can travel.
+
+**DeiT: a teacher.** With few labelled scans, a transformer learns slowly. So a second network of another kind, the *teacher*, is trained on them first. The student then learns from two answers for each scan: the doctor's label and the teacher's opinion. This is *distillation*.
+
+**CLIP: scans and reports.** Nobody labels anything. Shuffle a pile of scans and their reports; the network must match them up again. It turns each scan and each report into an arrow, and learns to make partners point the same way. How closely two arrows agree is their *similarity* (the *cosine*: 1 for the same direction, 0 for unrelated, −1 for opposite). To read a new scan, offer it a list of possible reports and take the nearest.
+
+Its "chance" for a report is a share among the reports on that list. If the right one is not there, the shares still add up to 1.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `18_transformers/03_variants/01_swin_deit_clip.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

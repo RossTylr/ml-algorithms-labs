@@ -11153,3 +11153,97 @@ def test_continuous_ode_fit():
     fit = co.ode_fit(net, (y0[:40], u[:40], ts[:40], Y[:40], w[:40]), (y0[40:], u[40:], ts[40:], Y[40:], w[40:]),
                      epochs=60, batch=20, lr=0.05, steps=2)
     assert fit["val"][-1] < 0.01 * fit["val"][0] and 0 < fit["best"] <= 60
+
+
+# ── transformers (18.02.01) ─────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import transformers as tfm  # noqa: E402
+
+
+def _plus_one(n=600, T=6, top=9, seed=0):
+    """Notes that count up by one from a random start; 0 at the end where the count would pass top."""
+    first = np.random.default_rng(seed).integers(1, top, n)[:, None]
+    W = first + np.arange(T)
+    return np.where(W <= top, W, 0)
+
+
+def test_transformers_reading_mask():
+    keys = [[5, 6, 0]]
+    assert tfm.reading_mask(keys, 3, True)[0, 0].astype(int).tolist() == [[1, 0, 0], [1, 1, 0], [1, 1, 0]]
+    assert tfm.reading_mask(keys, 3)[0, 0].astype(int).tolist() == [[1, 1, 0]] * 3
+
+
+def test_transformers_shift_right():
+    X, Y = tfm.shift_right([[7, 8, 0]], 9)
+    assert X.tolist() == [[9, 7, 0]] and Y.tolist() == [[7, 8, 0]]
+
+
+def test_transformers_transformer_init():
+    size = lambda net: sum(v.size for v in net["p"].values())
+    dec, enc = (tfm.transformer_init(5, 5, k, hidden=2, heads=1, blocks=1) for k in ("decoder", "encoder"))
+    assert size(dec) == size(enc) == 97 and dec["causal"] and not enc["causal"]
+    with pytest.raises(ValueError):
+        tfm.transformer_init(5, 5, "encdec", hidden=2, heads=1)
+    with pytest.raises(ValueError):
+        tfm.transformer_init(5, 5, hidden=3, heads=1)
+
+
+def test_transformers_body_weights():
+    assert tfm.body_weights(tfm.transformer_init(5, 5, hidden=2, heads=1, blocks=1)) == 70
+
+
+def test_transformers_transformer_forward():
+    a, b = np.array([[1, 2, 3, 4]]), np.array([[1, 2, 3, 5]])
+    for kind, still in (("decoder", True), ("encoder", False)):
+        net = tfm.transformer_init(5, 5, kind, hidden=4, dtype=float)
+        za, zb = (tfm.transformer_forward(net, x)["z"][0, :3] for x in (a, b))
+        assert np.array_equal(za, zb) == still
+        blank = tfm.transformer_forward(net, np.c_[a, [[0]]])["z"][0, :4]                 # a blank at the end changes nothing
+        assert blank == approx(tfm.transformer_forward(net, a)["z"][0])
+    net = tfm.transformer_init(5, 5, "encdec", hidden=4, source=3, dtype=float)
+    out = tfm.transformer_forward(net, a, np.array([[2, 3, 0]]))
+    assert out["cross"][0].shape == (1, 2, 4, 3) and out["cross"][0][..., 2] == approx(0)
+    with pytest.raises(ValueError):
+        tfm.transformer_forward(net, a)
+
+
+def test_transformers_transformer_word_loss():
+    net = tfm.transformer_init(5, 5, hidden=4)
+    net["p"]["O"][:] = 0
+    loss = tfm.transformer_word_loss(net, [[1, 2, 0]], [[2, 3, 0]])
+    assert loss[0, :2] == approx(np.log(5)) and np.isnan(loss[0, 2])
+
+
+def test_transformers_transformer_loss_grad():
+    X, Y, S = np.array([[1, 2, 5, 3], [3, 2, 4, 0]]), np.array([[2, 0, 1, 3], [2, 1, 0, 0]]), np.array([[1, 2, 3], [3, 1, 0]])
+    net = tfm.transformer_init(5, 3, hidden=4)
+    net["p"]["O"][:] = 0
+    g = tfm.transformer_loss_grad(net, X, Y)
+    assert g["loss"] == approx(np.log(3)) and g["grads"]["o"] == approx([1 / 3 - 0.4, 1 / 3 - 0.4, 1 / 3 - 0.2], abs=1e-6)
+    for kind in ("encoder", "decoder", "encdec"):                                          # every slope against numerical slopes
+        s = S if kind == "encdec" else None
+        net = tfm.transformer_init(5, 3, kind, hidden=4, source=3 * (kind == "encdec"), seed=1, dtype=float)
+        got, names = tfm.transformer_loss_grad(net, X, Y, s)["grads"], list(net["p"])
+        num = _numeric_grad(lambda: tfm.transformer_loss_grad(net, X, Y, s)["loss"], [net["p"][k] for k in names])
+        assert set(got) == set(names) and all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), kind
+        assert set(tfm.transformer_loss_grad(net, X, Y, s, ("O", "o"))["grads"]) == {"O", "o"}
+
+
+def test_transformers_transformer_fit():
+    (X, Y), (Xv, Yv) = (tfm.shift_right(_plus_one(seed=s), 10) for s in (0, 1))
+    Y, Yv = np.where(np.arange(6) > 0, Y, 0), np.where(np.arange(6) > 0, Yv, 0)            # the first number cannot be foretold
+    net = tfm.transformer_init(10, 9, hidden=16)
+    same = tfm.transformer_fit(net, X, Y, Xv, Yv, steps=0)
+    assert same["best"] == 0 and all(np.array_equal(same["net"]["p"][k], v) for k, v in net["p"].items())
+    head = tfm.transformer_fit(net, X, Y, steps=5, train=("O", "o"))["net"]["p"]
+    assert all(np.array_equal(head[k], v) != (k in ("O", "o")) for k, v in net["p"].items())
+    fit = tfm.transformer_fit(net, X, Y, Xv, Yv, steps=300, lr=0.01)
+    assert fit["val"].min() < 0.05 and fit["best"] in fit["at"]
+
+
+def test_transformers_transformer_write():
+    X, Y = tfm.shift_right(np.array([[1, 2, 3, 4, 5]] * 8), 6)
+    net = tfm.transformer_fit(tfm.transformer_init(6, 5, hidden=16), X, Y, steps=200, lr=0.01)["net"]
+    words, chance = tfm.transformer_write(net, 6, 5, n=2)
+    assert words.tolist() == [[1, 2, 3, 4, 5]] * 2 and chance.min() > 0.9
+    assert tfm.transformer_write(net, 6, 5, prefix=[[1, 2]])[0].tolist() == [[3, 4, 5]]
+    assert tfm.transformer_write(net, 6, 5, n=3, seed=0)[0].shape[0] == 3

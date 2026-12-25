@@ -735,3 +735,13 @@
 - Thu 24 Dec 19:32 — 18.01.01 skeptic round 2: REVISE — F1: 🗣️ (by file: scratch/18.01.01/round2.txt); review cell written, validate exit 0; standing 1; battery 61%; discharging. Resume at: step 8, digest
 - Thu 24 Dec 19:32 — 18.01.01 digest entry added; lesson merged into the pseudocode bullet (25 bullets); battery 61%; discharging. Resume at: step 9, ledger
 - Thu 24 Dec 19:33 — 18.01.01 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 8738 s; tokens 4510254 subagents + 1225287 main, both sessions summed because the build was resumed); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 60%; discharging. Resume at: step 1, next stub
+- Thu 24 Dec 19:33 — 18.02.01 started; builder attempt 1 launched; battery 60%; discharging. Resume at: step 2, builder
+- Fri 25 Dec 09:41 — 18.02.01 restarted (interrupted build left the stub unchanged); builder attempt 1 launched fresh; battery 7%; charging. Resume at: step 2, builder
+- Fri 25 Dec 10:49 — 18.02.01 builder attempt 1 done; gates (--execute) running; battery 27%; charging. Resume at: step 3, gates
+- Fri 25 Dec 11:01 — 18.02.01 gates: validate --execute exit 0, no W2; skeptic round 1 launched; battery 30%; charging. Resume at: step 4, skeptic round 1
+- Fri 25 Dec 11:04 — 18.02.01 skeptic round 1: REVISE, F1–F5 (by file: scratch/18.02.01/round1.txt); pre-revision copy saved; fresh builder launched to revise; battery 30%; charging. Resume at: step 5, revision
+- Fri 25 Dec 12:11 — 18.02.01 revision done (builder attempt 2); gates (--execute) running; battery 51%; charging. Resume at: step 5, gates
+- Fri 25 Dec 12:24 — 18.02.01 gates after revision: validate --execute exit 0, no W2; skeptic round 2 launched; battery 55%; charging. Resume at: step 6, skeptic round 2
+- Fri 25 Dec 12:29 — 18.02.01 skeptic round 2: PASS (by file: scratch/18.02.01/round2.txt); standing 0; battery 57%; charging. Resume at: step 8, digest
+- Fri 25 Dec 12:29 — 18.02.01 digest entry added; lesson merged into the credit bullet; battery 57%; charging. Resume at: step 9, ledger
+- Fri 25 Dec 12:29 — 18.02.01 ledger row written (BUILT, attempts 2, 13/13, skeptic PASS, 0 standing; 10086 s; tokens 6668529 subagents + 1055511 main); status built; little_book rebuilt but omits this notebook (little_book.py turns the en dash in the title into "_", the file name drops it; script left alone); committing, scratch cleared after the commit; battery 57%; charging. Resume at: step 1, next stub

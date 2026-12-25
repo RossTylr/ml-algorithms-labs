@@ -2,6 +2,26 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 18.02.01
+
+BUILT; 0 standing (round 2 PASS); trains small encoder, decoder and encoder–decoder transformers on synthetic notes to show what the mask hides, compares frozen with fine-tuned reading, draws scaling plots against an exactly computed floor, then breaks the encoder–decoder with five-symptom patients
+
+Lesson: An edit to the input that is meant to test one cause must change only that cause, and a plateau in size or data is not a limit until the runs on it have finished training.
+
+Round 2:
+VERDICT: PASS
+Checks run on the changed cells (6, 9, 10, 12-16): round-1 F1-F5 all fixed; G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, SHCHUR, ZENG, LOTTERY, LLM, PROSPECTIVE. The explainer (cell 2) did not change, so it was out of scope. Cell 10's "Foretelling the next word does not explain the extra" was attacked by re-running: 12 decoders pre-trained on notes whose symptoms were drawn from all systems (so no next word needs the system) still gained 0.244 from reading at the last symptom with 384 labels, against 0.274 for 12 trained on the notebook's notes and 0.109 never trained; the claim stands.
+ATTEMPTS: 0 (no ledger entry for 18.02.01 yet)
+
+Round 1:
+VERDICT: REVISE
+F1: TRUTH — cell 10, "Where you read matters" — the stated reason is false for this generator. "Read at the last symptom, where the body system helps to foretell the next word" and "One reading of the rest is that next-word learning keeps what the next word needs": once a symptom is complete, the next word (a comma or the first word of a duration) depends only on how many symptoms have been listed. — load_notes draws the number of symptoms (2 to 4) and the duration independently of the complaint. Enumerating the templates gives P(list ends) after 1, 2, 3, 4 symptoms = 0, 1/3, 1/2, 1 in all six systems. The body system helps only with the word after a comma, so the 0.275 gain is not explained by what the next word needs there.
+F2: DOMINGOS — cell 16, Results, "at width 4, nor did notes beyond 2,000 [buy anything]", and cell 13, "did not help width 4 (0.1830 to 0.2395)" under "Weights and notes limit each other" — the notebook's own output contradicts the first, and the second reads unfinished training as a limit of size. — Cell 12: width 4 excess is 0.1830 at 2,000 notes, 0.1694 at 8,000, 0.2395 at 32,000 (single networks 0.3096, 0.2218, 0.1871). With four times the steps the 32,000-note excess is 0.0806, under half the 2,000-note value. No 2,000-note network was given the longer training, so no run shows that notes stop helping at width 4. The clinical bullet does not mention the step budget.
+F3: DOMINGOS — cell 15, "It had learned places as well as codes … An unfamiliar place is enough to lose a symptom" — the empty line after the age moves all four symptoms and puts a blank where the first belongs, so 0.618 to 0.835 is not the cost of a symptom standing in an unfamiliar place. Symptoms 1 to 3 land in places 2 to 4, where symptoms stood in training; only the last reaches a place no training symptom had. — Re-run with the notebook's code and seeds on the same 346 patients: empty line just before the last symptom, so that it alone moves to the fifth symptom place, a coded symptom missing in 0.090, 0.046, 0.040 (networks 42, 43, 44), against 0.835, 0.618, 0.757 with the line after the age. The cell offers this test as the account of the five-symptom failure (fifth missing in 0.749), and the unfamiliar place alone reproduces little of it.
+F4: AMRHEIN — cell 10, bold heading "Learning to write notes did not help here." — a no-effect verdict from differences too uncertain to give one. — Cell 9, fine-tuned minus from scratch: 24 labels -0.065 (SE 0.051) read at the end and +0.013 (SE 0.013) at the last symptom; 96 labels +0.018 (SE 0.009); 384 labels +0.002 (SE 0.001). These allow harm or help of several points at 24 labels and lean towards a small gain at 96 and 384. The SE also treats 9 draws as independent although they reuse 3 pre-trained networks (`PRE[r % 3]`), which the prose does not say.
+F5: FIGURES — cell 6 (# CENTRAL), lower panel — the heat map carries no argument. Its title, "notes exactly right 1.000; without it, 0.000", reports a score the panel does not show, and cell 7 never mentions the shares. — The panel plots one network's last-block shares for one patient. Removing it changes no conclusion, and what it does show goes unexplained: while writing "nose", most of the share goes to the code for "previous similar episode.", not to the code for "runny nose".
+ATTEMPTS: 0 (no ledger entry for 18.02.01 yet)
+
 ## 18.01.01
 
 BUILT; 1 standing (F1, from round 2); works self-attention by hand on two patients, trains small networks to say which reported symptom "it" refers to, and tests the √d division, the cue words and the place labels, then breaks the network with longer and renumbered notes

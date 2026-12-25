@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 157 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 158 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1436,6 +1436,20 @@ A *Wasserstein* judge gives a score for how far the forgeries are from the real 
 > 📈 *% of lesions in each place*
 
 <sub>P1 · predict · `19_generative/02_gans/01_generative_adversarial_networks_gan_to_cyclegan.ipynb`</sub>
+
+### Diffusion & Flow Matching — DDPM, DDIM & Score-Based
+
+Bury a photograph in snow, a little more at each stop, until only snow is left. That needs no skill. Now show a trainee thousands of patients' pictures, each under a known depth of snow, and have them guess what lies beneath. Once they guess well at every depth, hand them pure snow. They guess, clear a little, look again, and guess again, until a picture stands there that belongs to no one. That is a *diffusion model*.
+
+In deep snow the best guess is a blur: the average of every patient it could be. Clear it all in one go and you get that blur. Small steps let the guess sharpen as the snow thins.
+
+A *schedule* is the timetable: how deep the snow is at each stop. *DDPM* scatters a little fresh snow after each clearing; *DDIM* does not, and so always turns the same snow into the same picture. *Flow matching* fades picture into snow along a straight line. The *score* is an arrow at every spot on a map of patients, pointing the way the crowd thickens fastest; knowing the best guess is the same as knowing the arrow.
+
+The danger: a trainee who has seen few patients can learn them by heart, and "invent" one of them.
+
+> 📈 *{deg}°: {100 * np.cos(a) ** 2:.0f}% patient*
+
+<sub>P1 · predict · `19_generative/03_diffusion/01_diffusion_flow_matching_ddpm_ddim_score_based.ipynb`</sub>
 
 ## 20 — Graph Neural Networks
 

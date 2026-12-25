@@ -830,3 +830,12 @@
 - Fri 25 Dec 16:39 — 19.02.01 gates after revision: 14 ✓, 0 ✗; skeptic round 2 launched. Battery 100%; charged. Resume at: step 6, skeptic round 2.
 - Fri 25 Dec 16:40 — 19.02.01 skeptic round 2: REVISE — F1 DOMINGOS, F2 DOMINGOS, F3 DOMINGOS (by file: scratch/19.02.01/round2.txt). Review cell written. Standing 3. Battery 100%; charged. Resume at: step 8, digest.
 - Fri 25 Dec 16:41 — 19.02.01 BUILT attempts=2 skeptic=REVISE standing=3; ledger row written (6803 s; tokens 5531011 subagents + 1181699 main); status built; committing. Battery 100%; charged. Resume at: step 0, next stub.
+- Fri 25 Dec 16:41 — 19.03.01 started; builder launched (attempt 1). Battery 100%; charged. Resume at: step 2, builder attempt 1.
+- Fri 25 Dec 17:31 — 19.03.01 builder stopped by an API connection error (ENOTFOUND), no gate ledger; resuming the same builder, still attempt 1. Battery 99%; discharging. Resume at: step 2, builder attempt 1.
+- Fri 25 Dec 18:36 — 19.03.01 builder attempt 1 finished; validate --execute running. Battery 62%; discharging. Resume at: step 3, gates.
+- Fri 25 Dec 18:51 — 19.03.01 gates: 13 ✓, 0 ✗, no W2; skeptic round 1 launched. Battery 54%; discharging. Resume at: step 4, skeptic round 1.
+- Fri 25 Dec 18:54 — 19.03.01 skeptic round 1: REVISE — F1 DOMINGOS, F2 GOAL, F3 DOMINGOS, F4 DOMINGOS, F5 PREREG, F6 BOX (by file: scratch/19.03.01/round1.txt). Pre-revision copy saved; fresh builder launched for the revision. Battery 52%; discharging. Resume at: step 5, revision.
+- Fri 25 Dec 19:12 — 19.03.01 revision done (attempt 2); validate --execute running. Battery 42%; discharging. Resume at: step 5, gates after revision.
+- Fri 25 Dec 19:25 — 19.03.01 gates after revision: 13 ✓, 0 ✗, no W2; skeptic round 2 launched. Battery 35%; discharging. Resume at: step 6, skeptic round 2.
+- Fri 25 Dec 19:26 — 19.03.01 skeptic round 2: REVISE — F1 DOMINGOS, F2 DOMINGOS, F3 DOMINGOS (by file: scratch/19.03.01/round2.txt). Review cell written. Standing 3. Battery 34%; discharging. Resume at: step 8, digest.
+- Fri 25 Dec 19:27 — 19.03.01 BUILT attempts=2 skeptic=REVISE standing=3; ledger row written (9945 s; tokens 9932730 subagents + 1206422 main); final gates 15 ✓ counting the W1 and W3 lines; status built; committing. Battery 34%; discharging. Resume at: step 0, next stub.

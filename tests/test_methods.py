@@ -12388,3 +12388,113 @@ def test_adversarial_cycle_translate():
     m = {"mean": [0.0, 10.0], "sd": [1.0, 2.0], "move": [_one(0), _one(0)]}
     assert adv.cycle_translate(m, [[3.0]]) == approx(np.array([[16.0]]))
     assert adv.cycle_translate(m, [[16.0]], "A") == approx(np.array([[3.0]]))
+
+
+# ── diffusion (19.03.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import diffusion as dfn  # noqa: E402
+
+A34, A43 = np.arctan(0.75), np.arctan(4 / 3)                       # cos, sin = 0.8, 0.6 and 0.6, 0.8
+
+
+def _plain_model(p, seed=None, linear=False, spread=None):
+    """A float64 model for finite differences; seed None gives a net of zeros."""
+    net = [[np.zeros((p + 8, p)), np.zeros(p)]] if seed is None else _dense([p + 8, 6, p], seed)
+    return {"mean": np.zeros(p), "scale": 1.0, "schedule": "cosine", "target": "noise", "linear": linear, "axes": np.eye(p),
+            "spread": np.ones(p) if spread is None else np.asarray(spread, float), "net": net, "history": []}
+
+
+def test_diffusion_noise_angle():
+    for s in ("cosine", "line"):
+        assert dfn.noise_angle([0, 0.5, 1], s) == approx(np.array([0, np.pi / 4, np.pi / 2]))
+    assert dfn.noise_angle(0.5, "linear") == approx(1.2858, abs=1e-4)
+    assert np.cos(dfn.noise_angle(1, "linear")) == approx(0.0066, abs=1e-4)
+    with pytest.raises(ValueError):
+        dfn.noise_angle(0.5, "square")
+
+
+def test_diffusion_add_noise():
+    assert dfn.add_noise(np.array([[2.0]]), A34, 1.0) == approx(np.array([[2.2]]))
+    assert dfn.add_noise(np.array([[2.0], [5.0]]), np.array([A34, 0]), 1.0).ravel() == approx([2.2, 5])
+
+
+def test_diffusion_exact_denoiser():
+    assert dfn.exact_denoiser([[0.36]], A34, [[-1.0], [1.0]])[0, 0] == approx(np.tanh(0.8))
+    assert dfn.exact_denoiser([[0.3, 9.0]], np.pi / 2, [[1.0, 2], [3, 6]]) == approx(np.array([[2.0, 4.0]]))
+
+
+def test_diffusion_score_from_clean():
+    x, D = 0.36, np.array([[-1.0], [1.0]])
+    assert dfn.score_from_clean([[x]], [[0.6640]], A34)[0, 0] == approx(0.4756, abs=1e-4)
+    logp = lambda v: np.log(np.exp(-(v - 0.8 * D) ** 2 / 0.72).sum())  # the score is the slope of the log density
+    assert dfn.score_from_clean([[x]], dfn.exact_denoiser([[x]], A34, D), A34)[0, 0] == approx((logp(x + 1e-5) - logp(x - 1e-5)) / 2e-5)
+
+
+def test_diffusion_reverse_step():
+    x, c = np.array([[1.0]]), np.array([[0.5]])
+    assert dfn.reverse_step(x, c, A43, A34)[0, 0] == approx(0.925)
+    assert dfn.reverse_step(x, c, A43, A34, 1.0, np.array([[2.0]]))[0, 0] == approx(0.4 + 0.2953 + 2 * 0.4961, abs=1e-3)
+    t, s = 0.7, 0.4                                                 # an Euler step of flow matching, on the unscaled line
+    a, b, r = np.arctan2(t, 1 - t), np.arctan2(s, 1 - s), lambda q: np.hypot(1 - q, q)
+    y = x * r(t); e = (y - (1 - t) * c) / t
+    assert dfn.reverse_step(x, c, a, b) * r(s) == approx(y + (s - t) * (e - c))
+    ab, ab2 = np.cos(A43) ** 2, np.cos(A34) ** 2                    # DDPM's posterior mean and variance (Ho et al. 2020, eq. 7)
+    al = ab / ab2
+    mean = np.sqrt(ab2) * (1 - al) / (1 - ab) * 0.5 + np.sqrt(al) * (1 - ab2) / (1 - ab) * 1.0
+    at0, at1 = (dfn.reverse_step(x, c, A43, A34, 1.0, np.array([[z]]))[0, 0] for z in (0.0, 1.0))
+    assert at0 == approx(mean) and (at1 - at0) ** 2 == approx((1 - ab2) / (1 - ab) * (1 - al))
+
+
+def test_diffusion_reverse_walk():
+    z = np.random.default_rng(0).normal(size=(4000, 1))
+    for s in ("linear", "cosine", "line"):
+        for fresh in (0, 1):
+            assert dfn.reverse_walk(lambda x, a: np.full_like(x, 3.0), z, 4, s, fresh) == approx(np.full_like(z, 3.0))
+    gauss = lambda x, a: 0.25 * np.cos(a) * x / (0.25 * np.cos(a) ** 2 + np.sin(a) ** 2)   # data N(0, 0.5²): exact answer
+    for fresh in (0, 1):
+        assert dfn.reverse_walk(gauss, z, 400, "cosine", fresh).std() == approx(0.5, abs=0.02)
+    assert len(dfn.reverse_walk(gauss, z, 5, path=True)) == 6
+
+
+def test_diffusion_diffusion_loss_grad():
+    m, X, e = _plain_model(1), np.array([[2.0]]), np.array([[1.0]])
+    assert dfn.diffusion_loss_grad(m, X, [A34], e)["loss"] == approx(0.1024)
+    assert dfn.diffusion_loss_grad(m, X, [A34], e, "velocity")["loss"] == approx(0.3136)
+    r = np.random.default_rng(1)
+    X, e, a = r.normal(size=(7, 3)), r.normal(size=(7, 3)), r.uniform(0, np.pi / 2, 7)
+    for target in ("noise", "velocity"):
+        for m in (_plain_model(3, 2), _plain_model(3, 2, True, [0.2, 1.0, 1.8])):
+            num = _numeric_grad(lambda: dfn.diffusion_loss_grad(m, X, a, e, target)["loss"], [v for layer in m["net"] for v in layer])
+            for g, n in zip([v for layer in dfn.diffusion_loss_grad(m, X, a, e, target)["grads"] for v in layer], num):
+                assert g == approx(n, abs=1e-6)
+    with pytest.raises(ValueError):
+        dfn.diffusion_loss_grad(m, X, a, e, "score")
+
+
+def test_diffusion_diffusion_fit():
+    m = dfn.diffusion_fit([[0.0], [2.0]], steps=0)
+    assert m["mean"][0] == 1 and m["scale"] == 1 and m["spread"][0] == approx(1)
+    r = np.random.default_rng(0)
+    X = np.where(r.random((4000, 1)) < 0.5, -1.0, 1.0) + 0.1 * r.normal(size=(4000, 1))    # two groups
+    m = dfn.diffusion_fit(X, hidden=64, depth=2, steps=3000, every=1500, watch=lambda i, _: i)
+    x = np.array([[0.36]])
+    assert dfn.diffusion_clean(m, (x - m["mean"]) / m["scale"], A34)[0, 0] * m["scale"] > 0.4 and m["history"] == [0, 1500, 3000]
+    F = dfn.diffusion_sample(m, 2000, 50)
+    assert np.mean(np.abs(np.abs(F) - 1) < 0.4) > 0.9 and np.mean(F > 0) == approx(0.5, abs=0.06)
+
+
+def test_diffusion_diffusion_clean():
+    assert dfn.diffusion_clean(_plain_model(2), [[1.0, 2.0]], A34) == approx(np.array([[0.8, 1.6]]))
+    m = _plain_model(1, None, True, [0.25])                        # the straight-line part alone is the exact Gaussian answer
+    assert dfn.diffusion_clean(m, [[1.0]], A34)[0, 0] == approx(0.25 * 0.8 / (0.25 * 0.64 + 0.36), abs=1e-5)
+
+
+def test_diffusion_diffusion_loss():
+    m = _plain_model(2)
+    e2 = np.mean(np.random.default_rng(42).standard_normal((50, 2), dtype=np.float32) ** 2)
+    assert dfn.diffusion_loss(m, np.zeros((50, 2)), [A34, 0]) == approx([0.64 * e2, e2], rel=1e-5)
+
+
+def test_diffusion_diffusion_sample():
+    m = {**_plain_model(2), "mean": np.array([5.0, 7.0]), "scale": 2.0}
+    assert dfn.diffusion_sample(m, 3, 1) == approx(np.tile([5.0, 7.0], (3, 1)), abs=1e-5)
+    assert len(dfn.diffusion_sample(m, 3, 4, path=True)) == 5

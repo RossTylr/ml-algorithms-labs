@@ -5,7 +5,7 @@ this before it designs anything; /build-next step 8 adds a lesson when a new one
 
 - Describe the test you ran, not the test you meant: if the code fits all terms at once and drops one, the prose must say so. Reviewers re-run the described version.
 - State a theorem's conditions exactly: a sufficient condition is not a necessary one.
-- When the best-fitting model draws a different picture from the others, a claim drawn from the others is a claim about them: say which model, and check which model fits best within each draw (paired), not on averages.
+- When the best-fitting model draws a different picture from the others, a claim drawn from the others is a claim about them: say which model, and check which model fits best within each draw (paired), not on averages. Likewise a behaviour seen in one arm is a fact about that arm (MixMatch's cut collapsed at λ_U 100, not at 10 or without alteration): name its setting wherever the claim appears, and test a proposed cause against every draw, not a median that hides the one draw that broke it.
 - A false-alarm level set by design is not a measured rate: when the yardstick is estimated from the same data, give the measured rate and the world it was measured in.
 - Count what came between: an order among the causes is not a ranking if no-effect items sit between them.
 - Bands and bins must not overlap: use lo ≤ x < hi, and print a check that the counts add up to the total.

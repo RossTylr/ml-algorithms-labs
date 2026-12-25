@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 146 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 147 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1348,6 +1348,20 @@ The patients are made up by a *generator*, a program that follows fixed, known r
 > 📈 *Moons: harmonic {MM.harm[0.05]:.3f} against vote {MM.vote[0.05]:.3f} at σ = 0.05*
 
 <sub>P1 · predict · `14_semi_supervised/02_graph_based/01_label_propagation_spreading.ipynb`</sub>
+
+### TSVM, MixMatch & FixMatch
+
+A *patch* is a small square cut from a scan, here 16 × 16 pixels, and a *lesion* is a bright blob in it. A patch is *labelled* when a radiologist has said *lesion* or *clear*, and *unlabelled* when nobody has. Labels cost a consultant's time; unlabelled patches are almost free. All three methods put the unlabelled patches to work, and each brings an assumption about them that it cannot check for itself.
+
+*TSVM.* A *support vector machine* (SVM) gives each patch a score, *f*, and draws the boundary between lesion and clear that leaves the widest empty strip on either side, the *corridor* (or *margin*). Think of laying a road between two villages when you have been shown only two houses: the road may run through the middle of a village. A map with every house on it, named or not, shows where the empty fields are. The *transductive SVM* (TSVM) guesses a label for every unlabelled patch, then moves the corridor towards the empty fields. Whenever a patch guessed clear scores higher than a patch guessed lesion, and both sit inside the corridor or beyond it, it swaps their two guesses and draws the boundary again. It must be told what share of the unlabelled patches are lesions. *C\** sets how much an unlabelled patch left inside the corridor counts against a boundary; C\* = 0 is the plain SVM. The assumption: a gap where few patches lie separates lesions from clear tissue.
+
+*FixMatch and MixMatch* train a *network*: a chain of weighted sums of the pixels whose weights are nudged, step by step, to make fewer mistakes. Its output is a score between 0 and 1, read as *lesion* above 0.5. It is often called a chance, but nothing in training here makes it behave like one: MixMatch ranked patches well yet, every time it was trained, put nearly all of them on the same side of 0.5, though about half hold a lesion (Where it breaks). The networks here are *dense*: every pixel has its own weights, so what one learns about a lesion in one corner does not carry over to the other corners. A *convolutional network* (CNN) instead slides the same small learnt stencils over every position. FixMatch and MixMatch both use *augmentation*: altered copies of a patch that a radiologist would read the same way, here turned or flipped, slid a pixel or two, or made grainier. *FixMatch*: when the network scores a lightly altered copy of an unlabelled patch very near 1 or very near 0 (0.95 or more either way), the call it implies becomes a *pseudo-label*, and the network is trained to give the same answer for a more heavily altered copy. *MixMatch*: average the network's answers over two altered copies, push the average towards the nearer of 0 and 1 (*sharpening*), blend patches and their answers in pairs (*mixup*), and train on the blends; *λ_U* sets how much the unlabelled blends count. The assumption: the answer survives the alteration. *Cutout*, blanking a square of the patch, can cover the lesion, and then it does not.
+
+*Measures.* A *draw* is one simulated clinic: 1,020 new patches, 20 of them (10 lesion, 10 clear) labelled at random. Every model is judged on the same 2,000 later patches. The *AUC* is the chance that a randomly chosen lesion patch scores above a randomly chosen clear one: 0.5 is a coin toss, 1 is perfect. A *cut* turns a score into a call: an SVM score above 0, or a network's score above 0.5, is called *lesion*. *Sensitivity* is the share of lesion patches called lesion; *specificity* is the share of clear patches called clear. An *SE* (standard error) is how far a mean over the draws would be expected to move if the draws were made again. The patches come from a *generator*, a program with fixed rules, so which patches hold a lesion, and each lesion's outline, are known exactly.
+
+> 📈 *Turns and shifts lifted the 20-label network from {A2[*
+
+<sub>P1 · predict · `14_semi_supervised/03_deep/01_tsvm_mixmatch_fixmatch.ipynb`</sub>
 
 ## 17 — RNNs & Sequences
 

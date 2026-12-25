@@ -10181,6 +10181,81 @@ def test_semisupervised_co_training_score():
     assert s == approx([LN3 + 1])
 
 
+def test_semisupervised_tsvm_fit():
+    x, y = [-1, 3, -2, 0, 2.2, 4], [0, 1, -1, -1, -1, -1]
+    r = ssl.tsvm_fit(x, y, C=1000, C_star=1000)
+    assert r["svm0"]["w"] == approx([0.5], abs=1e-6) and r["svm0"]["b"] == approx(-0.5, abs=1e-6)
+    f0 = cl.svm_decision(r["svm0"], np.array([[0], [2.2]]))
+    assert (np.abs(f0) < 1).all()                                          # the labelled SVM's corridor holds 0 and 2.2
+    assert r["svm"]["w"] == approx([2 / 2.2], abs=1e-6) and r["svm"]["b"] == approx(-1, abs=1e-6)
+    assert r["label"].tolist() == [0, 0, 1, 1] and r["unlabelled"].tolist() == [2, 3, 4, 5] and r["n_switched"] == 0
+    assert (np.abs(cl.svm_decision(r["svm"], np.array([[-2], [0], [2.2], [4]]))) >= 1 - 1e-6).all()
+
+
+def test_semisupervised_augment_patches():
+    X = np.arange(16, dtype=float).reshape(1, 4, 4) / 16
+    assert np.array_equal(ssl.augment_patches(X, np.random.default_rng(0))["X"], X)
+    M = np.zeros((1, 4, 4)); M[0, 1, 1] = 1                                  # a one-pixel lesion at (1, 1)
+    for s in range(10):
+        a = ssl.augment_patches(X, np.random.default_rng(s), cutout=4, masks=M)
+        assert a["hidden"][0] == 1 and (a["X"][0] == np.median(X)).sum() >= 4   # every 4 × 4 square covers (1, 1) and a 2 × 2 corner
+        assert ssl.augment_patches(X, np.random.default_rng(s), cutout=2, masks=M, spare=0.0)["hidden"][0] == 0
+    k = np.random.default_rng(7).integers(0, 8, 1)[0]
+    assert np.array_equal(ssl.augment_patches(X, np.random.default_rng(7), turns=True)["X"], cv.dihedral(X, k))
+    sh = ssl.augment_patches(X, np.random.default_rng(3), shift=2)["X"]
+    assert set(sh.ravel()) <= set(X.ravel())                                  # edge pixels repeated, nothing new
+
+
+def test_semisupervised_sharpen():
+    assert ssl.sharpen(0.7, 0.5) == approx(0.49 / 0.58) and ssl.sharpen(0.7, 0.5) == approx(0.844828, abs=1e-6)
+    assert ssl.sharpen(0.5, 0.5) == approx(0.5) and ssl.sharpen([0.2, 0.9], 1.0) == approx([0.2, 0.9])
+
+
+def test_semisupervised_mixup():
+    Xm, Ym = ssl.mixup([[1.0]], [1.0], [[0.0]], [0.5], [0.3])
+    assert np.allclose(Xm, [[0.7]]) and np.allclose(Ym, [0.85])
+
+
+def _ssl_toy():
+    g = np.random.default_rng(0)
+    X = g.uniform(0, 0.2, (24, 4, 4)); y = np.r_[np.ones(12), np.zeros(12)]; X[:12, 1:3, 1:3] += 0.7   # a bright centre is a lesion
+    lab = np.r_[0, 1, 12, 13]
+    return X[lab], y[lab], np.delete(X, lab, 0)
+
+
+def test_semisupervised_fixmatch_fit():
+    Xl, yl, Xu = _ssl_toy()
+    blocks = ((2, 4, 1),)
+    r0 = ssl.fixmatch_fit(Xl, yl, Xu, blocks=blocks, steps=0, seed=3)
+    init = cv.cnn_init(blocks, 4, seed=3)
+    assert np.array_equal(r0["net"]["K"][0], init["K"][0]) and np.array_equal(r0["net"]["w"], init["w"])
+    a = ssl.fixmatch_fit(Xl, yl, Xu, blocks=blocks, steps=20, tau=1.01, seed=3)
+    b = ssl.fixmatch_fit(Xl, yl, Xu, blocks=blocks, steps=20, lambda_u=0, seed=3)
+    assert np.array_equal(a["net"]["K"][0], b["net"]["K"][0]) and np.array_equal(a["net"]["w"], b["net"]["w"])
+    assert len(a["mask"]) == 20 and (a["mask"] == 0).all() and len(b["mask"]) == 0
+
+
+def test_semisupervised_mixmatch_fit():
+    Xl, yl, Xu = _ssl_toy()
+    blocks = ((2, 4, 1),)
+    r0 = ssl.mixmatch_fit(Xl, yl, Xu, blocks=blocks, steps=0, seed=3)
+    assert np.array_equal(r0["net"]["K"][0], cv.cnn_init(blocks, 4, seed=3)["K"][0])
+    a = ssl.mixmatch_fit(Xl, yl, Xu, blocks=blocks, steps=15, seed=3)
+    b = ssl.mixmatch_fit(Xl, yl, Xu, blocks=blocks, steps=15, seed=3)
+    assert np.array_equal(a["net"]["K"][0], b["net"]["K"][0]) and np.array_equal(a["guess"], b["guess"])
+    assert len(a["guess"]) == 15 and ((a["guess"] >= 0) & (a["guess"] <= 1)).all()
+    c = ssl.mixmatch_fit(Xl, yl, Xu, blocks=blocks, steps=15, K=0, lambda_u=0, seed=3)        # mixup among the labelled only
+    d = ssl.mixmatch_fit(Xl, yl, 1 - Xu, blocks=blocks, steps=15, K=0, lambda_u=0, seed=3)    # other unlabelled patches
+    assert np.array_equal(c["net"]["K"][0], d["net"]["K"][0]) and np.array_equal(c["net"]["w"], d["net"]["w"])
+    assert np.isnan(c["guess"]).all() and not np.array_equal(c["net"]["K"][0], r0["net"]["K"][0])
+
+
+def test_semisupervised_auc_gap_bootstrap():
+    r = ssl.auc_gap_bootstrap([0, 1], [[0, 1]], [[1, 0]], n_boot=50)
+    assert r["est"] == approx(1) and r["se"] == approx(0) and (r["reps"] == 1).all()
+    assert ssl.auc_gap_bootstrap([0, 0, 1, 1], [[0.1, 0.4, 0.35, 0.8]], [[0.1, 0.2, 0.3, 0.4]], n_boot=20)["est"] == approx(-0.25)
+
+
 # ── propagation ─────────────────────────────────────────────────────────────────────────────────────────────────────
 from shared.methods import propagation as lp  # noqa: E402
 

@@ -12245,3 +12245,146 @@ def test_preference_win_rate():
 
 def test_preference_kl_from_untrained():
     assert prf.kl_from_untrained([1.0, 0], [0]) == approx(np.log(2)) and prf.kl_from_untrained([0.5, 0.5], [0]) == approx(0)
+
+
+# ── adversarial (19.02.01) ──────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import adversarial as adv  # noqa: E402
+
+
+def _dense(sizes, seed):
+    """A float64 net with non-zero biases, for finite differences."""
+    r = np.random.default_rng(seed)
+    return [[r.normal(size=(a, b)), r.normal(size=b)] for a, b in zip(sizes[:-1], sizes[1:])]
+
+
+def _one(*w):
+    return [[np.array([[float(v)]]), np.zeros(1)] for v in w]
+
+
+def test_adversarial_optimal_judge():
+    assert adv.optimal_judge([0.6, 0.4, 0], [0.2, 0.4, 0.4]) == approx([0.75, 0.5, 0])
+    assert np.isnan(adv.optimal_judge([0.0], [0.0])[0])
+
+
+def test_adversarial_js_divergence():
+    assert adv.js_divergence([1, 0], [0, 1]) == approx(np.log(2)) and adv.js_divergence([3, 1], [3, 1]) == approx(0)
+    assert adv.js_divergence([1, 0], [0.5, 0.5]) == approx(0.2158, abs=1e-4)
+    p, q = np.array([0.6, 0.4, 0]), np.array([0.2, 0.4, 0.4])      # Goodfellow et al. (2014), eq. 6
+    D = adv.optimal_judge(p, q)
+    V = np.sum(p[:2] * np.log(D[:2])) + np.sum(q * np.log(1 - D))
+    assert V == approx(-np.log(4) + 2 * adv.js_divergence(p, q))
+
+
+def test_adversarial_wasserstein_1d():
+    assert adv.wasserstein_1d([0, 1], [2, 3]) == approx(2) and adv.wasserstein_1d([0, 1], [3, 0]) == approx(1)
+    assert adv.wasserstein_1d([0], [0, 1]) == approx(0.5)
+    from scipy.stats import wasserstein_distance
+    r = np.random.default_rng(0)
+    a, b = r.normal(size=50), r.normal(1, 2, size=70)
+    assert adv.wasserstein_1d(a, b) == approx(wasserstein_distance(a, b))
+
+
+def test_adversarial_two_number_game():
+    g = adv.two_number_game(1, 0, 0.5, 3)
+    assert g.tolist() == [[1, 0], [1, -0.5], [0.75, -1], [0.25, -1.375]]
+    assert (adv.two_number_game(1, 0, 0.3, 20) ** 2).sum(1) == approx(1.09 ** np.arange(21))
+    alt = adv.two_number_game(1, 0, 0.5, 2000, alternate=True)
+    assert alt[1:3].tolist() == [[0.75, -0.5], [0.3125, -0.875]] and np.abs(alt).max() < 1.5
+    assert np.abs(adv.two_number_game(1, 0, 0.5, 200, penalty=1.0)[-1]).max() < 1e-6
+
+
+def test_adversarial_judge_loss_grad():
+    w = adv.judge_loss_grad(_one(2), [[1.0]], [[0.0]], "wasserstein", 10)
+    assert w["loss"] == approx(-2) and w["penalty"] == approx(10) and w["grads"][0][0][0, 0] == approx(-1 + 20)
+    lg = adv.judge_loss_grad(_one(2), [[1.0]], [[0.0]])
+    assert lg["loss"] == approx(0.8201, abs=1e-4) and lg["grads"][0][0][0, 0] == approx(-0.1192, abs=1e-4)
+    r = np.random.default_rng(0)
+    R, F, mix, net = r.normal(size=(6, 4)), r.normal(size=(6, 4)), r.random((6, 1)), _dense([4, 5, 3, 1], 1)
+    for loss in ("log", "wasserstein"):
+        def f():
+            o = adv.judge_loss_grad(net, R, F, loss, 3.0, mix)
+            return o["loss"] + o["penalty"]
+        num = _numeric_grad(f, [a for layer in net for a in layer])
+        for g, n in zip([a for layer in adv.judge_loss_grad(net, R, F, loss, 3.0, mix)["grads"] for a in layer], num):
+            assert g == approx(n, abs=1e-6)
+    with pytest.raises(ValueError):
+        adv.judge_loss_grad(net, R, F, "hinge")
+
+
+def test_adversarial_maker_loss_grad():
+    o = adv.maker_loss_grad(_one(1), _one(1), np.array([[1.0]]))
+    assert o["loss"] == approx(0.3133, abs=1e-4) and o["grads"][0][0][0, 0] == approx(-0.2689, abs=1e-4)
+    o = adv.maker_loss_grad(_one(1), _one(1), np.array([[1.0]]), "wasserstein")
+    assert o["loss"] == approx(-1) and o["grads"][0][0][0, 0] == approx(-1)
+    r = np.random.default_rng(2)
+    Z, E, s, mk, jd = r.normal(size=(6, 2)), r.normal(size=(6, 4)), r.normal(size=4), _dense([2, 5, 4], 3), _dense([4, 5, 1], 4)
+    for loss in ("log", "wasserstein"):
+        num = _numeric_grad(lambda: adv.maker_loss_grad(mk, jd, Z, loss, E, s)["loss"], [a for layer in mk for a in layer] + [s])
+        o = adv.maker_loss_grad(mk, jd, Z, loss, E, s)
+        for g, n in zip([a for layer in o["grads"] for a in layer] + [o["d_log_sd"]], num):
+            assert g == approx(n, abs=1e-6)
+
+
+def test_adversarial_gan_fit():
+    x = np.random.default_rng(0).normal(3, 2, size=2000)
+    still = adv.gan_fit(x, k=2, hidden=8, steps=5, judge_steps=0, maker_steps=0, every=5)
+    zero = adv.gan_fit(x, k=2, hidden=8, steps=0)
+    assert np.array_equal(adv.gan_sample(still, 50), adv.gan_sample(zero, 50)) and still["history"]["round"] == [0, 5]
+    m = adv.gan_fit(x, k=2, hidden=32, steps=4000, lr=1e-3, anneal=True, every=1000, watch=lambda t, made, _: made.mean())
+    assert adv.wasserstein_1d(adv.gan_sample(m, 2000), x) < 0.35 < adv.wasserstein_1d(adv.gan_sample(zero, 2000), x)
+    assert m["history"]["value"][-1] == approx(-np.log(4), abs=0.05) and len(m["history"]["watch"]) == 5
+    on = adv.gan_fit(x, start=m, steps=20, maker_steps=0)          # only the judge moves, and the first fit is untouched
+    assert np.array_equal(on["maker"][0][0], m["maker"][0][0]) and not np.array_equal(on["judge"][0][0], m["judge"][0][0])
+    c = adv.gan_fit(x, k=2, hidden=8, steps=5, loss="wasserstein", clip=0.01)
+    assert max(np.abs(a).max() for layer in c["judge"] for a in layer) <= 0.01 + 1e-9
+
+
+def test_adversarial_gan_sample():
+    m = adv.gan_fit(np.array([[1.0, 5.0], [3.0, 7.0]]), k=2, hidden=4, steps=0)
+    for layer in m["maker"]:
+        layer[0][:] = 0
+    assert adv.gan_sample(m, 3) == approx(np.tile([2, 6], (3, 1)))
+    assert adv.gan_sample(m, Z=np.ones((4, 2))) == approx(np.tile([2, 6], (4, 1)))
+    g = adv.gan_fit(np.array([[1.0, 5.0], [3.0, 7.0]]), k=2, hidden=4, steps=0, grain=True)
+    for layer in g["maker"]:
+        layer[0][:] = 0
+    assert adv.gan_sample(g, 20000).std(0) == approx(np.full(2, np.exp(-1.5)), abs=0.01)
+
+
+def test_adversarial_judge_score():
+    m = adv.gan_fit(np.arange(5.0), k=1, hidden=4, steps=0)
+    for layer in m["judge"]:
+        layer[0][:] = 0
+    assert adv.judge_score(m, [1, 2]).tolist() == [0.5, 0.5]
+    m["loss"] = "wasserstein"
+    assert adv.judge_score(m, [1, 2]).tolist() == [0, 0]
+
+
+def test_adversarial_cycle_loss_grad():
+    o = adv.cycle_loss_grad(_one(0.5), _one(0), _one(1), np.array([[2.0]]), 1.0)
+    assert o["fool"] == approx(-3) and o["cycle"] == approx(1)
+    assert o["grads_there"][0][0][0, 0] == approx(2) and o["grads_back"][0][0][0, 0] == approx(6)
+    X, a, b, j = np.random.default_rng(0).normal(size=(5, 3)), _dense([3, 4, 3], 1), _dense([3, 4, 3], 2), _dense([3, 4, 1], 3)
+    for loss in ("log", "wasserstein"):
+        def f():
+            o = adv.cycle_loss_grad(a, b, j, X, 2.0, loss)
+            return o["fool"] + 2 * o["cycle"]
+        o = adv.cycle_loss_grad(a, b, j, X, 2.0, loss)
+        for net, key in ((a, "grads_there"), (b, "grads_back")):
+            for g, n in zip([v for layer in o[key] for v in layer], _numeric_grad(f, [v for layer in net for v in layer])):
+                assert g == approx(n, rel=1e-4, abs=1e-5)
+
+
+def test_adversarial_cycle_fit():
+    r = np.random.default_rng(0)                                   # two unpaired piles, the second twice as wide and shifted
+    A, B = r.normal(size=(400, 3)), 10 + 2 * r.normal(size=(400, 3))
+    m = adv.cycle_fit(A, B, hidden=8, judge_hidden=8, steps=300, judge_steps=1)
+    there = adv.cycle_translate(m, A)
+    assert there.mean() == approx(10, abs=0.6) and there.std() == approx(2, abs=0.5)
+    assert np.mean((adv.cycle_translate(m, there, "A") - A) ** 2) < 0.1
+
+
+def test_adversarial_cycle_translate():
+    m = {"mean": [0.0, 10.0], "sd": [1.0, 2.0], "move": [_one(0), _one(0)]}
+    assert adv.cycle_translate(m, [[3.0]]) == approx(np.array([[16.0]]))
+    assert adv.cycle_translate(m, [[16.0]], "A") == approx(np.array([[3.0]]))

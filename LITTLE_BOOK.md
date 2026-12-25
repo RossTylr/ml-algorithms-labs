@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 156 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 157 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1424,6 +1424,18 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Width 8: error {m1.error[*
 
 <sub>P1 · predict · `19_generative/01_autoencoders/01_autoencoders_ae_vae_β_vae_vq_vae.ipynb`</sub>
+
+### Generative Adversarial Networks — GAN to CycleGAN
+
+A forger and an inspector train together. The forger (the *maker*) turns random numbers into pictures and is never shown a real one. The inspector (the *judge*) sees real and forged pictures mixed and says how likely each is to be real. After each verdict the judge learns to spot forgeries better, and the maker learns which change would have earned a better mark. If all goes well, the judge ends up tossing a coin.
+
+Two things can go wrong. Each player reacts to the other, so the game can go round in circles instead of settling. And the maker is marked on whether each picture is believable, not on whether its pictures cover every kind of patient, so it can win for a while by drawing one good forgery again and again. That is *mode collapse*.
+
+A *Wasserstein* judge gives a score for how far the forgeries are from the real thing, not a yes-or-no verdict. It must be kept from changing its mind too sharply over small differences between pictures. A *CycleGAN* uses two makers as translators between two scanners when no patient was scanned on both: each translation must fool the other scanner's judge, and translating back must return the original.
+
+> 📈 *% of lesions in each place*
+
+<sub>P1 · predict · `19_generative/02_gans/01_generative_adversarial_networks_gan_to_cyclegan.ipynb`</sub>
 
 ## 20 — Graph Neural Networks
 

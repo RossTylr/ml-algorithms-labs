@@ -12152,3 +12152,129 @@ def test_preference_win_rate():
 
 def test_preference_kl_from_untrained():
     assert prf.kl_from_untrained([1.0, 0], [0]) == approx(np.log(2)) and prf.kl_from_untrained([0.5, 0.5], [0]) == approx(0)
+
+
+# ── contrastive ─────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import contrastive as ctr  # noqa: E402
+
+CTR_P = np.array([[0.4, 0.1], [0.1, 0.4]])
+
+
+def _ctr_numgrad(f, X, eps=1e-6):
+    G = np.zeros_like(X)
+    for idx in np.ndindex(X.shape):
+        Xp, Xm = X.copy(), X.copy()
+        Xp[idx] += eps
+        Xm[idx] -= eps
+        G[idx] = (f(Xp) - f(Xm)) / (2 * eps)
+    return G
+
+
+def test_contrastive_info_nce():
+    r = ctr.info_nce(np.eye(2), np.eye(2))
+    g = 1 / (1 + np.e)
+    assert r["loss"] == approx(0.626523, abs=1e-6) and r["top1"] == 1 and r["dA"] == approx(np.array([[-g, g], [g, -g]]))
+    A, B = np.random.default_rng(0).normal(size=(2, 5, 3))
+    for norm in (False, True):
+        r = ctr.info_nce(A, B, 0.7, norm)
+        assert r["dA"] == approx(_ctr_numgrad(lambda a: ctr.info_nce(a, B, 0.7, norm)["loss"], A), abs=1e-7)
+        assert r["dB"] == approx(_ctr_numgrad(lambda b: ctr.info_nce(A, b, 0.7, norm)["loss"], B), abs=1e-7)
+
+
+def test_contrastive_nt_xent():
+    r = ctr.nt_xent(np.eye(2), np.eye(2), 1.0)
+    assert r["loss"] == approx(0.551445, abs=1e-6) and r["top1"] == 1
+    A, B = np.random.default_rng(1).normal(size=(2, 4, 3))
+    r = ctr.nt_xent(A, B, 0.5)
+    assert r["dZ1"] == approx(_ctr_numgrad(lambda a: ctr.nt_xent(a, B, 0.5)["loss"], A), abs=1e-7)
+    assert r["dZ2"] == approx(_ctr_numgrad(lambda b: ctr.nt_xent(A, b, 0.5)["loss"], B), abs=1e-7)
+
+
+def test_contrastive_moco_loss():
+    r = ctr.moco_loss([[1.0, 0]], [[1.0, 0]], [[0, 1.0], [-1.0, 0]], 1.0)
+    assert r["loss"] == approx(0.407606, abs=1e-6) and r["top1"] == 1
+    g = np.random.default_rng(2)
+    q, k, Q = g.normal(size=(3, 4)), g.normal(size=(3, 4)), g.normal(size=(5, 4))
+    Q /= np.linalg.norm(Q, axis=1, keepdims=True)
+    assert ctr.moco_loss(q, k, Q)["dq"] == approx(_ctr_numgrad(lambda a: ctr.moco_loss(a, k, Q)["loss"], q), abs=1e-7)
+
+
+def test_contrastive_byol_loss():
+    assert ctr.byol_loss([[1.0, 0]], [[0, 2.0]])["loss"] == approx(2)
+    assert ctr.byol_loss([[1.0, 1]], [[1.0, 0]])["loss"] == approx(0.585786, abs=1e-6)
+    p, z = np.random.default_rng(3).normal(size=(2, 3, 4))
+    assert ctr.byol_loss(p, z)["dp"] == approx(_ctr_numgrad(lambda a: ctr.byol_loss(a, z)["loss"], p), abs=1e-7)
+
+
+def test_contrastive_log_pmi():
+    L = ctr.log_pmi(CTR_P)
+    assert L == approx(np.array([[0.470004, -0.916291], [-0.916291, 0.470004]]), abs=1e-6)
+    assert (L - L.mean()) == approx(np.log(2) * np.array([[1, -1], [-1, 1]]))
+
+
+def test_contrastive_sufficiency():
+    assert ctr.sufficiency(CTR_P, ctr.log_pmi(CTR_P)) == approx(0, abs=1e-12)
+    assert ctr.sufficiency(CTR_P, ctr.log_pmi(CTR_P) + 3.0) == approx(0, abs=1e-12)
+    assert ctr.sufficiency(CTR_P, np.zeros((2, 2))) == approx(0.385490, abs=1e-6)
+
+
+def test_contrastive_pmi_fit():
+    r = ctr.pmi_fit(CTR_P, 1, steps=1500, batch=128)
+    assert (r["S"] - r["S"].mean()) == approx(np.log(2) * np.array([[1, -1], [-1, 1]]), abs=0.05)
+    assert ctr.sufficiency(CTR_P, r["S"]) < 0.005 and len(r["loss"]) == 1500
+
+
+def test_contrastive_contrastive_init():
+    m = ctr.contrastive_init(4, 3, 2, 2, "byol", seed=0)
+    assert [W.shape for W, _ in m["enc"]] == [(4, 3), (3, 2)] and [W.shape for W, _ in m["head"]] == [(2, 3), (3, 2)]
+    assert [W.shape for W, _ in m["pred"]] == [(2, 3), (3, 2)] and "pred" not in ctr.contrastive_init(4, 3, 2, 2, seed=0)
+    assert np.array_equal(ctr.contrastive_init(seed=5)["enc"][0][0], ctr.contrastive_init(seed=5)["enc"][0][0])
+
+
+def _ctr_patches():
+    g = np.random.default_rng(0)
+    X = g.uniform(0, 0.2, (40, 4, 4))
+    y = np.r_[np.ones(20), np.zeros(20)]
+    X[:20, 1:3, 1:3] += 0.7
+    return X, y
+
+
+def test_contrastive_contrastive_fit():
+    X, _ = _ctr_patches()
+    m0 = ctr.contrastive_fit(X, steps=0, hidden=3, dim=2, proj=2, seed=0)
+    assert np.array_equal(m0["enc"][0][0], ctr.contrastive_init(16, 3, 2, 2, seed=0)["enc"][0][0])
+    assert m0["mean"] == approx(X.reshape(40, -1).mean(0)) and m0["scale"] == approx(X.std()) and len(m0["hist"]["loss"]) == 0
+    for method in ("simclr", "moco", "byol"):
+        a, b = (ctr.contrastive_fit(X, method, steps=5, batch=8, hidden=3, dim=2, proj=2, queue=16, seed=1) for _ in range(2))
+        assert np.array_equal(a["enc"][0][0], b["enc"][0][0]) and len(a["hist"]["spread"]) == 5
+
+
+def test_contrastive_contrastive_encode():
+    X, _ = _ctr_patches()
+    m = ctr.contrastive_fit(X, steps=0, hidden=3, dim=2, proj=2, seed=0)
+    (W1, b1), (W2, b2) = m["enc"]
+    Xs = (X.reshape(40, -1) - m["mean"]) / m["scale"]
+    assert ctr.contrastive_encode(m, X) == approx(np.tanh(Xs @ W1 + b1) @ W2 + b2)
+
+
+def test_contrastive_cosine_matrix():
+    assert ctr.cosine_matrix([[1, 0]], [[1, 1], [0, 2]]) == approx(np.array([[1 / math.sqrt(2), 0]]))
+
+
+def test_contrastive_finetune_fit():
+    X, y = _ctr_patches()
+    m = ctr.contrastive_fit(X, steps=0, hidden=3, dim=2, proj=2, seed=0)
+    beta = ssl.ridge_logistic(ctr.contrastive_encode(m, X), y, 1.0)
+    net = ctr.finetune_fit(m, X, y, steps=0)
+    assert net["out"][0][0][:, 0] == approx(beta[1:]) and net["out"][0][1] == approx(beta[:1])
+    fr = ctr.finetune_fit(m, X, y, steps=20, freeze=True)
+    tu = ctr.finetune_fit(m, X, y, steps=20)
+    assert np.array_equal(fr["enc"][0][0], m["enc"][0][0]) and not np.array_equal(tu["enc"][0][0], m["enc"][0][0])
+
+
+def test_contrastive_finetune_predict():
+    X, y = _ctr_patches()
+    m = ctr.contrastive_fit(X, steps=0, hidden=3, dim=2, proj=2, seed=0)
+    beta = ssl.ridge_logistic(ctr.contrastive_encode(m, X), y, 1.0)
+    z = beta[0] + ctr.contrastive_encode(m, X) @ beta[1:]
+    assert ctr.finetune_predict(ctr.finetune_fit(m, X, y, steps=0), X) == approx(1 / (1 + np.exp(-z)))

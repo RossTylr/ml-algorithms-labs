@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 155 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 156 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1362,6 +1362,14 @@ A *patch* is a small square cut from a scan, here 16 × 16 pixels, and a *lesion
 > 📈 *Turns and shifts lifted the 20-label network from {A2[*
 
 <sub>P1 · predict · `14_semi_supervised/03_deep/01_tsvm_mixmatch_fixmatch.ipynb`</sub>
+
+### Contrastive Learning — SimCLR, BYOL, MoCo
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Same grain-only copies, clear patches only: twin ranked first\nin {u.top1_clear_g:.3f} untrained, {ts.top1_clear_g:.3f} turns and shifts, {gd.top1_clear_g:.3f} grain alone;\nsame-class AUC {ts.auc_class_g:.3f} turns and shifts, {gd.auc_class_g:.3f} grain alone*
+
+<sub>P1 · predict · `14_semi_supervised/03_deep/02_contrastive_learning_simclr_byol_moco.ipynb`</sub>
 
 ## 17 — RNNs & Sequences
 

@@ -2,6 +2,25 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 14.03.02
+
+BUILT; 0 standing (round 2 PASS after round 1's F1 advice to freeze, F2 twin-matching scored on each arm's own copies, F3 unpaired figure were fixed); SimCLR, MoCo and BYOL pretrained on unread scan patches, where frozen networks beat training from scratch with 4 labels in 10 of 10 draws by a few thousandths of AUC, fine-tuning beat frozen in 2 of 30 draws, and grain-only alterations taught the networks each patch's background.
+
+Lesson: A comparison between arms must score every arm, the untrained baseline included, on the same test copies: when each arm makes its own altered copies, the gap measures the copies as much as the training.
+
+Round 2:
+VERDICT: PASS
+Checks run: round-1 F1 LEVEL (cell 13 now asks for frozen and fine-tuned compared at the cut in use, no default for practice), F2 DOMINGOS (cell 11 scores every encoder, untrained included, on the same grain-only and turned copies; cells 12-13 now quote those), F3 FIGURES (cell 9 now plots the differences paired within each draw, and its titles give the 2-of-30 result), all fixed; changed cells 9, 11, 12, 13 checked against G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, 🔬, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, PROSPECTIVE.
+ATTEMPTS: 1 (ledger.jsonl has no 14.03.02 entry yet)
+
+Round 1:
+VERDICT: REVISE
+F1: LEVEL — cell 13, "What a clinician would do differently", bullet 2 — it turns a synthetic result, run at one step size and one length, into a default for practice: "With 4 or 20 labels, keep the pretrained network frozen and train only the final score, unless fine-tuning has been shown to help on held-out patients". The same cell's "must not conclude" contradicts it: "That freezing beats fine-tuning in general: one step size and length were tried" — the AUC gaps behind the advice are 0.0007 to 0.0018 (cell 10). At the 0.5 cut in use, fine-tuned minus frozen with 4 labels gave sensitivity −0.006 to +0.003 (SE 0.004 to 0.005) and specificity −0.001 to −0.006 (SE 0.002 to 0.004) (cell 9 output), so at that cut the two do not differ with 4 labels.
+F2: DOMINGOS — cells 11–12; cell 13 (Results "Where it breaks", must-not-conclude bullet 2) — "the networks learnt each patch's background: its twin was ranked first among 2,000 in 0.943 to 0.964 ... (turns and shifts: 0.010 to 0.021)" credits pretraining with a gap from a comparison that changes two things at once. Each arm's test copies are made with that arm's own alterations (`ssl.augment_patches(XT, g, **aug)`; "test copies made the same way"), so grain-alone encoders are scored on near-identical twins and turns-and-shifts encoders on turned and shifted ones. No encoder, the untrained one included, was scored on the other arm's copies — I reran cell 11's own measurement on grain-only copies. The untrained encoder ranks the twin first in 0.782, 0.794 and 0.776 of test patches (draws 0–2; 0.659 to 0.685 among clear ones). The turns-and-shifts SimCLR encoder (draw 0) scores 0.743, against 0.954 for grain-alone SimCLR. Most of the 0.94-against-0.02 gap comes from the copies; grain-alone pretraining added about 0.78 → 0.95. Same-class AUC does not have this problem (turns-and-shifts SimCLR, draw 0: 0.874 on its own copies, 0.886 on grain-only ones), so that comparison stands.
+F3: FIGURES — cell 9 figure — the suptitle is a table of 15 means, not the finding ("Mean AUC, frozen: 4 labelled SimCLR 0.9990, MoCo 0.9991, …"), and the panel titles only name the setting ("4 labelled patches", "20 labelled patches"). The experiment's result is a paired one: fine-tuning gave higher AUC than freezing in only 0 to 2 of 10 draws. The figure plots frozen and fine-tuned as two separate clouds of draws, with no pairing. Their spread from draw to draw (SimCLR frozen, 4 labels: AUC 0.9954 to 0.9999, so 1 − AUC 0.0001 to 0.0046) is wider than the 0.0010 gap, so the figure cannot show the paired result the text rests on.
+U1: 🗣️ — Unknown — the explainer's 🗣️ paragraph is a `_teachback_` placeholder; judging it needs the author's text.
+ATTEMPTS: 1 (ledger.jsonl has no 14.03.02 entry yet)
+
 ## 14.03.01
 
 BUILT; 2 standing (round 2 F1: the revised Plain sentence and a must-not bullet claim MixMatch put nearly all patches on one side of 0.5 every time, true only of the λ_U 100 arm; F2: the early-weight reading of the drift leaves out the λ_U 10 draw that drifted late at a smaller weight); a transductive SVM, FixMatch and MixMatch on 20 labelled and 1,000 unread scan patches, where the TSVM beat the 20-label SVM in 20 of 20 draws and, once turns and shifts were used, the unread patches moved the network's AUC by a few thousandths.

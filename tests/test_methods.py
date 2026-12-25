@@ -11250,3 +11250,905 @@ def test_convnext_cnx_cost():
     assert c["weights"] == 1017 and c["madds"] == 59912 and [m for _, m in c["layers"]] == [2048, 25088, 16384, 16384, 8]
     c = cx.cnx_cost(cx.cnx_init(("conv", 3), cx.RESNET_BLOCK, blocks=1, width=4), 16)
     assert c["weights"] == 341 and c["madds"] == 82948
+
+
+# ── evolution (28.07.01) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import evolution as evo  # noqa: E402
+
+
+def test_evolution_tournament():
+    assert evo.tournament([-4, -2, -8, -6], [[0, 1], [2, 3]]).tolist() == [1, 3]
+
+
+def test_evolution_crossover():
+    assert evo.crossover([1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1]).tolist() == [1, 1, 1, 0]
+
+
+def test_evolution_flip():
+    assert evo.flip([1, 1, 1, 0], [0, 0, 0, 1]).tolist() == [1, 1, 1, 1]
+
+
+def test_evolution_diversity():
+    assert evo.diversity([[1, 1], [1, 0], [0, 0]]) == approx(2 / 3) and evo.diversity([[1, 0]] * 4) == 0
+
+
+def test_evolution_genetic_algorithm():
+    ones = lambda P: P.sum((1, 2))
+    still = evo.genetic_algorithm(ones, [[[0, 0]], [[1, 1]]], 5, 0.0, cross=False)
+    assert still["best_fitness"] == 2 and still["evals"] == 7
+    init = np.random.default_rng(0).integers(0, 2, (30, 4, 5))
+    seen = []
+    r = evo.genetic_algorithm(lambda P: (seen.append(len(P)), ones(P))[1], init, 60, 1 / 20, seed=1)
+    assert sum(seen) == r["evals"] and (np.diff(r["best_h"]) >= 0).all() and r["best_fitness"] == 20 == r["best"].sum()
+
+
+def test_evolution_hill_climb():
+    r = evo.hill_climb(lambda P: P.sum(1), [[0]], 3, 1.0)
+    assert r["best_h"][:, 0].tolist() == [0, 1, 1, 1] and r["evals"] == 4
+    r = evo.hill_climb(lambda P: P.sum(1), np.zeros((3, 8), int), 400, 1 / 8)
+    assert r["best_fitness"].tolist() == [8, 8, 8]
+
+
+def test_evolution_cma_settings():
+    s = evo.cma_settings(2)
+    assert (s["lam"], s["mu"]) == (6, 3) and s["w"] == approx([0.637043, 0.284570, 0.078387], abs=1e-6)
+    assert s["mueff"] == approx(2.028611, abs=1e-6) and 0 < s["c1"] + s["cmu"] < 1
+
+
+def test_evolution_cma_es():
+    f = lambda X: (X ** 2 * [1, 100]).sum(1)
+    Z = np.random.default_rng(5).normal(size=(6, 2)) * 0.5
+    order = np.argsort(f(Z))[:3]
+    one = evo.cma_es(f, [0, 0], 0.5, 6, seed=5)
+    assert one["evals"] == 6 and one["mean"] == approx(evo.cma_settings(2)["w"] @ Z[order])
+    r = evo.cma_es(f, [1, 1], 0.5, 5000, 1e-12, seed=0)
+    assert r["hit"] and f(r["x"][None])[0] == approx(r["fun"]) and r["evals"] < 1500
+    flat = evo.cma_es(f, [1, 1], 0.5, 600, seed=0, adapt=False)
+    assert (flat["C"] == np.eye(2)).all() and r["C"][0, 0] > 10 * r["C"][1, 1]
+
+
+def test_evolution_neat_genome():
+    assert len(evo.neat_genome(2)["conns"]) == 3 and len(evo.neat_genome(2, 1)["conns"]) == 7
+
+
+def test_evolution_neat_forward():
+    g = evo.neat_genome(2, 0, [1, -1, 0])
+    assert evo.neat_forward(g, [[0.2, 0.2], [1, 0]]) == approx([0.5, 0.992608], abs=1e-6)
+
+
+def test_evolution_neat_add_node():
+    g = evo.neat_genome(2, 0, [0.7, 0, 0])
+    book = dict(wires={(0, 3): 0, (1, 3): 1, (2, 3): 2}, splits={}, given=0)
+    s = evo.neat_add_node(g, 0, book)
+    assert s["conns"][0] == [0, 3, 0.7, False] and s["conns"][3] == [0, 4, 1.0, True] and s["conns"][4] == [4, 3, 0.7, True]
+    inner = 1 / (1 + math.exp(-4.9 * 0.3))
+    assert evo.neat_forward(s, [[0.3, 9]])[0] == approx(1 / (1 + math.exp(-4.9 * 0.7 * inner)))
+    assert g["conns"][0][3] and evo.neat_add_node(g, 0, book)["conns"].keys() == s["conns"].keys()
+
+
+def test_evolution_neat_add_connection():
+    book = dict(wires={(0, 3): 0, (1, 3): 1, (2, 3): 2}, splits={}, given=0)
+    s = evo.neat_add_node(evo.neat_genome(2, 0, [0.7, 0, 0]), 0, book)
+    a = evo.neat_add_connection(s, 1, 4, 0.5, book)
+    assert a["conns"][5] == [1, 4, 0.5, True]
+    assert evo.neat_add_connection(s, 4, 0, 1, book) is s and evo.neat_add_connection(s, 1, 3, 1, book) is s
+    t = evo.neat_add_node(a, 5, book)                                          # 1→5→4
+    assert evo.neat_add_connection(t, 4, 5, 1, book) is t
+
+
+GENOME_A = dict(n_in=2, conns={0: [0, 3, 1.0, True], 1: [1, 3, 1.0, True], 2: [2, 3, 1.0, True], 5: [0, 4, 1.0, True]})
+GENOME_B = dict(n_in=2, conns={0: [0, 3, 1.0, True], 1: [1, 3, 2.0, True], 2: [2, 3, 3.0, True], 7: [1, 5, 1.0, True]})
+
+
+def test_evolution_neat_distance():
+    assert evo.neat_distance(GENOME_A, GENOME_B) == approx(2.4) and evo.neat_distance(GENOME_A, GENOME_A) == 0
+
+
+def test_evolution_neat_crossover():
+    c = evo.neat_crossover(GENOME_A, GENOME_B, np.random.default_rng(0))
+    assert sorted(c["conns"]) == [0, 1, 2, 5] and c["conns"][1][2] in (1.0, 2.0) and c["conns"][5][2] == 1.0
+
+
+def test_evolution_neat_evolve():
+    X = np.array([[0, 0], [0, 1], [1, 0], [1, 1.0]])
+    y = np.array([0, 1, 1, 0])
+    fit = lambda q: 1 - np.mean((evo.neat_forward(q, X) - y) ** 2)
+    r0 = evo.neat_evolve(fit, 2, pop=20, generations=0)
+    assert r0["evals"] == 20 and fit(r0["best"]) == approx(r0["best_fitness"])
+    flat = evo.neat_evolve(fit, 2, pop=40, generations=20, grow=False)
+    assert flat["hidden_h"].max() == 0 and flat["best_fitness"] <= 0.76
+    r = evo.neat_evolve(fit, 2, pop=100, generations=100, p_node=0.1, p_wire=0.2, seed=1)
+    assert ((evo.neat_forward(r["best"], X) > 0.5) == y).all() and r["hidden_h"][-1] >= 1
+    assert (np.diff(r["best_h"]) >= 0).all() and r["evals"] == 10100
+
+
+# ── gnn ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import gnn  # noqa: E402
+
+
+def _links(n, pairs):
+    A = np.zeros((n, n))
+    for i, j in pairs:
+        A[i, j] = A[j, i] = 1
+    return A
+
+
+GNN_PATH = _links(3, [(0, 1), (1, 2)])
+GNN_PAIR = _links(6, [(0, 1), (0, 2), (1, 2), (2, 3), (3, 4), (3, 5), (4, 5)])
+
+
+def test_gnn_mixing():
+    P = gnn.mixing(GNN_PATH, "gcn").toarray()
+    assert P[0, 1] == approx(1 / math.sqrt(6)) and P[1, 1] == approx(1 / 3)
+    assert gnn.mixing(GNN_PATH, "sage").toarray()[1] == approx([0.5, 0, 0.5])
+    assert gnn.mixing(GNN_PATH, "gin").toarray()[1] == approx([1, 0, 1]) and gnn.mixing(GNN_PATH, "gat").toarray()[1] == approx([1, 1, 1])
+
+
+def test_gnn_gnn_init():
+    count = lambda kind, h=1: sum(a.size for p in gnn.gnn_init([3, 4, 2], kind, h) for a in p.values())
+    assert [count("gcn"), count("sage"), count("gin"), count("gat", 2)] == [26, 46, 52, 38]
+
+
+def test_gnn_gnn_forward():
+    x, one, no = np.array([[1.0], [0], [0]]), np.ones((1, 1)), np.zeros(1)
+    run = lambda kind, **k: gnn.gnn_forward(GNN_PATH, x, [dict(W=one, b=no, **k)], kind)["out"].ravel()
+    assert run("gcn") == approx([0.5, 1 / math.sqrt(6), 0]) and run("sage", V=one) == approx([1, 0.5, 0])
+    assert run("gat", l=np.zeros((1, 1)), r=np.zeros((1, 1))) == approx([0.5, 1 / 3, 0])
+    assert run("gin", V=one, c=no) == approx([1, 1, 0])
+    order = np.array([3, 0, 5, 1, 4, 2])                                         # renumbering the units renumbers the rows
+    X = np.random.default_rng(0).normal(size=(6, 3))
+    for kind in gnn.KINDS:
+        p = gnn.gnn_init([3, 4, 2], kind)
+        assert gnn.gnn_forward(GNN_PAIR[np.ix_(order, order)], X[order], p, kind)["out"] == approx(gnn.gnn_forward(GNN_PAIR, X, p, kind)["out"][order])
+
+
+def test_gnn_gnn_loss_grad():
+    r = gnn.gnn_loss_grad(np.zeros((1, 1)), [[1.0]], [0], [0], [dict(W=np.zeros((1, 2)), b=np.zeros(2))])
+    assert r["loss"] == approx(math.log(2)) and r["grads"][0]["W"] == approx(np.array([[-0.5, 0.5]]))
+    rng = np.random.default_rng(1)
+    y, train = np.array([0, 0, 0, 1, 1, 1]), np.array([0, 2, 4])
+    for kind, X, extra in [(k, X, {}) for k in gnn.KINDS for X in (None, rng.normal(size=(6, 3)))] + [
+            ("gcn", rng.normal(size=(6, 3)), dict(residual=True, mix=[True, False, True]))]:
+        params = gnn.gnn_init([6 if X is None else 3, 4, 4, 2], kind, 2 if kind == "gat" else 1, seed=3)
+        for p in params:
+            for a in p.values():
+                a += rng.normal(0, 0.2, a.shape)
+        f = lambda: gnn.gnn_loss_grad(GNN_PAIR, X, y, train, params, kind, l2=0.1, **extra)
+        g = f()["grads"]
+        for p, q in zip(params, g):
+            assert p.keys() == q.keys()
+            for name, a in p.items():
+                i = tuple(rng.integers(s) for s in a.shape)
+                old = a[i]
+                a[i] = old + 1e-5
+                up = f()["loss"]
+                a[i] = old - 1e-5
+                down = f()["loss"]
+                a[i] = old
+                assert q[name][i] == approx((up - down) / 2e-5, abs=1e-6), (kind, name)
+
+
+def test_gnn_gnn_fit():
+    y = np.array([0, 0, 0, 1, 1, 1])
+    for kind in gnn.KINDS:
+        right = gnn.gnn_fit(GNN_PAIR, y, [0, 1, 4, 5], kind=kind, starts=5)["pred"] == y
+        assert right[[0, 1, 4, 5]].all() and (right.all() or kind in ("gat", "gin")), kind
+    r = gnn.gnn_fit(GNN_PAIR, y, [0, 5], epochs=0)
+    assert r["epoch"] == 0 and (r["params"][0]["W"] == gnn.gnn_init([6, 16, 2])[0]["W"]).all()
+    v = gnn.gnn_fit(GNN_PAIR, y, [0, 5], [1, 4])
+    assert v["epoch"] == v["val_loss"].argmin() and v["val_loss"].min() < v["val_loss"][0]
+    assert (gnn.gnn_fit(GNN_PAIR, y, [0, 5], kind="gat", attention=False)["params"][0]["l"] == 0).all()
+
+
+def test_gnn_wl_colours():
+    c = gnn.wl_colours(_links(4, [(0, 1), (1, 2), (2, 3)]))
+    assert c.tolist() == [[0, 0, 0, 0], [0, 1, 1, 0]]
+    tri_ring = _links(12, [(0, 1), (1, 2), (0, 2), (3, 4), (4, 5), (3, 5)] + [(6 + i, 6 + (i + 1) % 6) for i in range(6)])
+    assert (gnn.wl_colours(tri_ring, rounds=5) == 0).all() and gnn.wl_colours(tri_ring).shape == (1, 12)
+
+
+def test_gnn_spread():
+    A, H = _links(2, [(0, 1)]), np.array([1.0, 0])
+    assert gnn.spread(A, H) == approx(1 / math.sqrt(2)) and gnn.spread(A, gnn.mixing(A) @ H) == approx(0, abs=1e-12)
+
+
+def test_gnn_spread_labels():
+    F = gnn.spread_labels(_links(4, [(0, 1), (1, 2), (2, 3)]), [0, 0, 1, 1], [0, 3])
+    assert F[1] == approx([2 / 3, 1 / 3]) and F[2] == approx([1 / 3, 2 / 3])
+
+
+# ── dqn ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import dqn  # noqa: E402
+
+DQN_UNIT = dqn.bed_model()
+DQN_ONE = dqn.bed_model(high=1, ward=0, stay=(1.0, 1.0), swing=0.0)      # one bed, always empty again within the hour
+DQN_AWAY = np.full(3240, 2)
+
+
+def test_dqn_bed_model():
+    m = DQN_UNIT
+    urgent = np.flatnonzero((m["request"] == 2) & (m["ward"] == 0) & (m["high"] == 0))[0]
+    assert len(m["request"]) == 3240 and m["R"][urgent] == approx([1, 5, -10])
+    assert m["p"].sum(1) == approx(1) and m["leave"][1].sum(1) == approx(1)
+    assert dqn.bed_model(high=2, ward=1, stay=(2.0, 2.0))["leave"][0][2] == approx([0.25, 0.5, 0.25])
+    with pytest.raises(ValueError):
+        dqn.bed_model(surge=2.0)
+
+
+def test_dqn_bed_rule():
+    m = DQN_UNIT
+    i = np.flatnonzero((m["request"] == 1) & (m["ward"] == 7))
+    assert (dqn.bed_rule(m)[i] == 0).all() and (dqn.bed_rule(m, keep=1)[i] == 2).all()
+    for keep in (0, 1, 3):
+        assert m["legal"][np.arange(3240), dqn.bed_rule(m, keep)].all()
+
+
+def test_dqn_plan_value():
+    v = dqn.plan_value(DQN_UNIT, DQN_AWAY)
+    assert v["W"] == approx(-60, abs=1e-5)
+    both = dqn.plan_value(DQN_UNIT, np.stack([DQN_AWAY, dqn.bed_rule(DQN_UNIT)]))
+    assert both["V"][0] == approx(v["V"]) and both["V"][1] == approx(dqn.plan_value(DQN_UNIT, dqn.bed_rule(DQN_UNIT))["V"])
+
+
+def test_dqn_greedy_plan():
+    m = DQN_UNIT
+    Q = np.tile([3.0, 5.0, 4.0], (3240, 1))
+    i = np.flatnonzero((m["high"] == 4) & (m["ward"] < 8) & (m["request"] > 0))
+    assert (dqn.greedy_plan(m, Q)[i] == 2).all()
+    j = np.flatnonzero((m["high"] < 4) & (m["request"] > 0))
+    assert (dqn.greedy_plan(m, Q)[j] == 1).all() and (dqn.greedy_plan(m, Q * 0)[i] == 0).all()
+
+
+def test_dqn_best_plan():
+    b = dqn.best_plan(DQN_ONE)
+    assert b["W"][:, 0, 0] == approx(50, abs=1e-5)                        # from an hour that opens with the bed free
+    full = dqn.best_plan(DQN_UNIT)
+    assert dqn.plan_value(DQN_UNIT, full["plan"])["V"] == approx(full["V"], abs=1e-6)
+    assert (full["V"] >= dqn.plan_value(DQN_UNIT, dqn.bed_rule(DQN_UNIT, 1))["V"] - 1e-6).all()
+
+
+def test_dqn_plan_rates():
+    r = dqn.plan_rates(DQN_ONE, dqn.best_plan(DQN_ONE)["plan"])
+    assert r["points_per_day"] == approx(24) and r["placed"] == approx(np.array([[0, 1, 0], [0, 1, 0]]))
+    assert r["per_day"][1] == approx([0, 2.88, 0]) and r["share"].sum() == approx(1)
+
+
+def test_dqn_bed_play():
+    m, rule = DQN_UNIT, dqn.bed_rule(DQN_UNIT)
+    away = dqn.bed_play(m, DQN_AWAY, 50)["states"]
+    assert (m["high"][away] == 0).all() and (m["ward"][away] == 0).all()
+    g = dqn.bed_play(m, rule, 24 * 200, runs=40)
+    assert 24 * g["points"][240:].mean() == approx(dqn.plan_rates(m, rule)["points_per_day"], abs=0.4)
+    assert (m["hour"][g["states"][:, 0]] == np.arange(4800) % 24).all()
+
+
+def test_dqn_q_target():
+    assert dqn.q_target(1.0, [2.0, 4.0], gamma=0.5) == approx(3)
+    assert dqn.q_target(1.0, [2.0, 4.0], [3.0, 1.0], gamma=0.5) == approx(2)
+    assert dqn.q_target(1.0, [2.0, 4.0], legal=np.array([True, False]), gamma=0.5) == approx(2)
+
+
+def test_dqn_dueling_q():
+    assert dqn.dueling_q(2.0, [3.0, 0, 0]) == approx([4, 1, 1])
+
+
+def test_dqn_categorical_projection():
+    assert dqn.categorical_projection([0.5], [[0, 0, 1.0]], np.arange(3.0), 0.5)[0] == approx([0, 0.5, 0.5])
+    p = np.random.default_rng(0).dirichlet(np.ones(5), 4)
+    q = dqn.categorical_projection(np.zeros(4), p, np.arange(5.0) - 2, 0.9)
+    assert q.sum(1) == approx(1) and q @ (np.arange(5.0) - 2) == approx(0.9 * (p @ (np.arange(5.0) - 2)))
+
+
+def test_dqn_replay_weights():
+    P, w = dqn.replay_weights([1.0, 3.0], alpha=1.0, beta=1.0)
+    assert P == approx([0.25, 0.75]) and w == approx([1, 1 / 3])
+    tree = dqn._Tree(1, 4)
+    tree.set(np.array([[0, 2]]), np.array([[1.0, 3.0]]))
+    i, chance = tree.draw((np.arange(1000)[None] + 0.5) / 1000)
+    assert (i == 2).mean() == approx(0.75) and set(i.ravel()) == {0, 2} and chance.max() == approx(0.75)
+
+
+def test_dqn_QNet():
+    net = dqn.QNet(2, 7, 8, 3, 1, True, False, np.random.default_rng(0))
+    for p in net.P[:5]:
+        p[...] = 0
+    net.P[5][...] = [2, 3, 0, 0]                                         # the bias of V, then of the three advantages
+    assert net.forward(np.ones((2, 1, 7), np.float32))[0][0, 0, :, 0] == approx([4, 1, 1])
+
+
+def test_dqn_dqn_loss_grad():
+    rng = np.random.default_rng(1)
+    net = dqn.QNet(1, 7, 8, 3, 1, False, False, rng)
+    x, a = rng.random((1, 2, 7)).astype(np.float32), np.array([[0, 2]])
+    q = np.take_along_axis(net.forward(x)[0][..., 0], a[..., None], -1)[..., 0]
+    assert dqn.dqn_loss_grad(net, x, a, q - [[0.5, 3.0]])["loss"] == approx((0.125 + 2.5) / 2)
+    for kw in ({}, {"dueling": True}, {"noisy": True}, {"atoms": 5}, {"atoms": 5, "dueling": True, "noisy": True}):
+        net = dqn.QNet(2, 7, 8, 3, kw.get("atoms", 1), kw.get("dueling", False), kw.get("noisy", False), rng)
+        net.P = [p.astype(float) for p in net.P]
+        x, a, w = rng.random((2, 6, 7)), rng.integers(0, 3, (2, 6)), rng.random((2, 6))
+        y = rng.dirichlet(np.ones(5), (2, 6)) if "atoms" in kw else rng.normal(0, 2, (2, 6))
+        eps = net.noise(rng)
+        g = dqn.dqn_loss_grad(net, x, a, y, w, eps)["grads"]
+        assert len(g) == len(net.P)
+        for p, q in zip(net.P, g):
+            i = tuple(rng.integers(n) for n in p.shape)
+            old, side = p[i], []
+            for step in (1e-6, -1e-6):
+                p[i] = old + step
+                side.append(dqn.dqn_loss_grad(net, x, a, y, w, eps)["loss"][i[0]])
+            p[i] = old
+            assert q[i] == approx((side[0] - side[1]) / 2e-6, abs=1e-6), kw
+
+
+def test_dqn_dqn_fit():
+    m, small = DQN_ONE, dict(seeds=[0, 1], hours=3000, sync=50, warm=200, every=1000)
+    best = dqn.best_plan(m)["plan"]
+    for kw in ({}, dict(double=True, dueling=True, priority=True, n_step=3, atoms=51, noisy=True)):
+        f = dqn.dqn_fit(m, **small, **kw)
+        assert f["Q"].shape == (4, 2, len(best), 3) and f["hours"].tolist() == [0, 1000, 2000, 3000]
+        s = f["states"][-1000:, 0]                                       # the hours it met last
+        assert (dqn.greedy_plan(m, f["Q"][-1])[:, s] == best[s]).mean() > 0.9, kw
+    f, g = dqn.dqn_fit(m, **small), dqn.dqn_fit(m, **small, double=True)
+    assert (f["Q"] == dqn.dqn_fit(m, **small)["Q"]).all() and (f["points"][:200] == g["points"][:200]).all()
+
+
+# ── policy-gradient methods (21.04.01) ────────────────────────────────────────────────────────────────────────────────
+from shared.methods import policygrad as pg  # noqa: E402
+
+PG = pg.titration_model()
+PG_FREE = np.full((1610, 3), 1 / 3)
+
+
+def _pg_state(visit, pressure, dose):
+    return int(np.flatnonzero((PG["visit"] == visit) & (PG["pressure"] == pressure) & (PG["dose"] == dose))[0])
+
+
+def test_policygrad_titration_model():
+    assert len(PG["visit"]) == 1610 and PG["K"].sum(-1) == approx(1) and PG["first"].sum() == approx(1)
+    i = int(np.flatnonzero(PG["x"] == 165)[0])
+    assert PG["K"][1, i] @ PG["x"] == approx(161.5, abs=0.01)                                # 165 + 0.5 x (158 - 165)
+    r = dict(zip(PG["x"], PG["r"]))
+    assert [r[v] for v in (100, 105, 115, 120, 135, 140, 155, 160)] == [-6, 0, 0, 1, 1, 0, 0, -1]
+
+
+def test_policygrad_titration_rule():
+    p = pg.titration_rule(PG)
+    assert [p[_pg_state(3, x, 2)].argmax() for x in (145, 140, 135, 120, 115)] == [2, 2, 1, 1, 0]
+
+
+def test_policygrad_softmax():
+    assert pg.softmax([0, np.log(2), 0]) == approx([0.25, 0.5, 0.25])
+
+
+def test_policygrad_entropy():
+    assert pg.entropy([0.5, 0.5, 0]) == approx(np.log(2)) and pg.entropy([1 / 3] * 3) == approx(np.log(3))
+
+
+def test_policygrad_greedy():
+    assert pg.greedy([0.2, 0.5, 0.3]).tolist() == [0, 1, 0]
+
+
+def test_policygrad_policy_value():
+    one = pg.titration_model(visits=1)
+    hold = pg.policy_value(one, np.tile([0.0, 1, 0], (161, 1)))
+    s = int(np.flatnonzero((one["pressure"] == 165) & (one["dose"] == 0))[0])
+    assert hold["Q"][s, 1] == approx(-0.9332, abs=1e-4)                                       # Phi(1.5)
+    v = pg.policy_value(PG, PG_FREE)
+    play = pg.titration_play(PG, PG_FREE[None], np.random.default_rng(0).random((1, 40_000, 21)))
+    total = play["r"].sum(-1)
+    assert abs(total.mean() - v["worth"]) < 4 * total.std() / 200                             # simulation agrees
+
+
+def test_policygrad_best_policy():
+    best = pg.best_policy(PG)
+    assert pg.policy_value(PG, best["pi"])["worth"] == approx(best["worth"])
+    assert best["worth"] > pg.policy_value(PG, pg.titration_rule(PG))["worth"]
+    soft = pg.best_policy(PG, 0.3)
+    assert pg.policy_value(PG, soft["pi"], 0.3)["worth"] == approx(soft["worth"])              # Bellman's equation holds
+    assert soft["worth"] > pg.policy_value(PG, best["pi"], 0.3)["worth"]
+    assert 1.0 * np.log(np.exp([0, np.log(2), 0]).sum()) == approx(np.log(4))
+
+
+def test_policygrad_occupancy():
+    mu = pg.occupancy(PG, PG_FREE).reshape(10, -1)
+    assert mu.sum(1) == approx(1) and np.sort(mu[0])[-5:] == approx(0.2)
+    now = pg._look_ahead(PG, np.zeros((23, 7))).mean(-1).ravel()                              # mean points of the next reading
+    assert (mu @ now).sum() == approx(pg.policy_value(PG, PG_FREE)["worth"])
+
+
+def test_policygrad_course_rates():
+    play = pg.titration_play(PG, PG_FREE[None], np.random.default_rng(1).random((1, 40_000, 21)))
+    c = pg.course_rates(PG, PG_FREE)
+    assert (play["r"] == 1).sum(-1).mean() == approx(c["in_range"], abs=0.05)
+    assert (play["r"] == -6).any(-1).mean() == approx(c["ever_low"], abs=0.01)
+    assert pg.course_rates({**PG, "low": 0}, PG_FREE)["ever_low"] == approx(0)
+    assert pg.course_rates({**PG, "low": 999}, PG_FREE)["ever_low"] == approx(1)
+
+
+def test_policygrad_titration_play():
+    run = pg.titration_play(PG, PG_FREE[None], np.zeros((1, 1, 21)))
+    assert (run["a"] == 0).all() and PG["pressure"][run["s"][0, 0, 0]] == 155
+
+
+def test_policygrad_credit():
+    r, v = [0, 1, 1], [1, 1.5, 0.5]
+    assert pg.credit(r, "whole").tolist() == [2, 2, 2] and pg.credit(r, "to go").tolist() == [2, 2, 1]
+    assert pg.credit(r, "baseline", v) == approx([1, 0.5, 0.5]) and pg.credit(r, "gae", v, 0) == approx([0.5, 0, 0.5])
+    assert pg.credit(r, "gae", v, 1) == approx([1, 0.5, 0.5])
+    with pytest.raises(ValueError):
+        pg.credit(r, "nonsense")
+
+
+def test_policygrad_clipped_objective():
+    f, slope = pg.clipped_objective([1.5, 1.5, 0.5, 1.0], [2, -2, -2, 2])
+    assert f == approx([2.4, -3, -1.6, 2]) and slope == approx([0, -2, 0, 2])
+    assert pg.clipped_objective(1.5, 2, None) == (3, 2)
+
+
+def test_policygrad_logit_grad():
+    assert pg.logit_grad([0.25, 0.5, 0.25], 2, 2) == approx([-0.5, -1, 1.5])
+    z, f = np.array([0.3, -0.2, 0.1]), lambda z: 2 * np.log(pg.softmax(z)[1]) + 0.7 * pg.entropy(pg.softmax(z))
+    num = [(f(z + e) - f(z - e)) / 2e-6 for e in np.eye(3) * 1e-6]
+    assert pg.logit_grad(pg.softmax(z), 1, 2, 0.7) == approx(num, abs=1e-6)
+
+
+def test_policygrad_PolicyNet():
+    net = pg.PolicyNet([0, 1], 3, 8)
+    net.P[2][:] = 0; net.P[3][:] = [0, np.log(2), 0]
+    assert pg.softmax(net.forward(PG["z"][:4]))[1, 2] == approx([0.25, 0.5, 0.25])
+
+
+def test_policygrad_true_gradient():
+    net = pg.PolicyNet([0, 1], 3, 8, small=1.0)
+    g, at = pg.true_gradient(PG, net), 0
+    worth = lambda: pg.policy_value(PG, pg.softmax(net.forward(PG["z"])))["worth"]
+    for p in net.P:                                                                           # one weight from each block
+        old = p[1].flat[0]
+        side = []
+        for h in (1e-5, -1e-5):
+            p[1].flat[0] = old + h; side.append(worth()[1])
+        p[1].flat[0] = old
+        assert g[1, at] == approx((side[0] - side[1]) / 2e-5, abs=1e-5)
+        at += p[1].size
+
+
+def test_policygrad_pg_fit():
+    assert np.abs(pg.pg_fit(PG, [0], rounds=0)["pi"] - 1 / 3).max() < 0.02
+    a = pg.pg_fit(PG, [0, 1], rounds=40, how="gae", epochs=10, clip=0.2, every=40)
+    assert (pg.policy_value(PG, a["pi"][-1])["worth"] > pg.policy_value(PG, PG_FREE)["worth"] + 8).all()
+    one, two = (pg.pg_fit(PG, [0], rounds=3, epochs=1, clip=c, every=3)["pi"] for c in (None, 0.2))
+    assert (one == two).all()                                                                 # one pass: the clip has nothing to do
+    alone = pg.pg_fit(PG, [1], rounds=40, how="gae", epochs=10, clip=0.2, every=40)["pi"][-1, 0]
+    assert alone == approx(a["pi"][-1, 1], abs=1e-6)                                          # seeds do not share luck
+    types = pg.pg_fit([PG, pg.titration_model(effect=12, flag=1)], [0], rounds=2, share=[0.8, 0.2], every=1)
+    assert types["tables"].shape == (2, 3, 1, 1610, 3)
+
+
+def test_policygrad_sac_fit():
+    assert np.abs(pg.sac_fit(PG, [0], rounds=0)["pi"] - 1 / 3).max() < 0.02
+    b = pg.sac_fit(PG, [0, 1], rounds=10, every=10)
+    assert (pg.policy_value(PG, b["pi"][-1])["worth"] > pg.policy_value(PG, PG_FREE)["worth"] + 8).all()
+
+
+# ───────────────────────── modelbased (21.05.01) ─────────────────────────
+from shared.methods import modelbased as mb  # noqa: E402
+
+MB_COST = {"step_cost": -0.04, "terrain_cost": -0.08, "threat_risk": 0.1, "role1_reward": 0.3, "goal_reward": 1.0, "role1": None, "clock_limit": 24}
+MB_23 = {**MB_COST, "terrain": np.array([[0, 0, 0], [0, 1, 0]]), "threat": np.array([[0, 1, 0], [0, 0, 0]]), "start": (0, 0), "goal": (1, 2)}
+MB_STRIP = {**MB_COST, "terrain": np.zeros((1, 3)), "threat": np.zeros((1, 3)), "start": (0, 0), "goal": (0, 2)}
+MB_33 = {**MB_COST, "size": 3, "terrain": np.zeros((3, 3)), "threat": np.zeros((3, 3)), "start": (0, 0), "goal": (0, 2)}   # its top row is the strip
+
+
+def test_modelbased_table_from_memory():
+    t = mb.table_from_memory([[[(-0.04, 1, False)] * 3 + [(-1.04, 1, True)], [], [], []]])
+    assert t[0][0] == [(0.75, -0.04, 1, False), (0.25, -1.04, 1, True)] and t[0][1] == []
+
+
+def test_modelbased_table_arrays():
+    a = mb.table_arrays([[[(0.75, -0.04, 1, False), (0.25, -1.04, 1, True)], [], [], []], [[], [], [], []]])
+    assert a["R"][0, 0] == approx(-0.29) and a["P"][0, 0, 1] == 0.75 and a["known"].sum() == 1
+
+
+def test_modelbased_table_from_rules():
+    rules = mb.table_from_rules(MB_23)
+    assert [o[2:] for o in rules[0][3]] == [(1, False), (1, True)]
+    assert [o[:2] for o in rules[0][3]] == [approx((0.9, -0.04)), approx((0.1, -1.04))]
+    spec = load_evac()                                                                        # the same model as mdp's
+    m, b = mdp.evac_model(spec), mb.table_arrays(mb.table_from_rules(spec))
+    assert b["P"] == approx(m["P"]) and b["R"] == approx(m["R"])
+
+
+def test_modelbased_solve_table():
+    t = mb.table_from_rules(MB_23)
+    s = mb.solve_table(t, 24)
+    assert s["V"][0] == approx(0.80) and s["plan"][0, 0] == 1
+    t[0][1] = []
+    assert mb.solve_table(t, 24)["V"][0] == approx(0.688)
+    spec = load_evac()
+    m42 = mdp.evac_model(spec)
+    assert mb.solve_table(mb.table_from_rules(spec), 24)["V"][m42["start"]] == approx(mdp.backward_induction(m42["P"], m42["R"], 24)["V"][-1, 0])
+
+
+def test_modelbased_tied_worth():
+    tied = mb.solve_table(mb.table_from_rules(MB_23), 24)["tied"].copy()
+    tied[:, 0] = [False, True, False, True]
+    assert mb.tied_worth(mdp.evac_model(MB_23), tied) == approx({"mean": 0.744, "worst": 0.688, "best": 0.80})
+
+
+def test_modelbased_dyna_q():
+    spec = load_evac()
+    a, b = td.q_learning(spec, 40, 0.1, 0.1, seed=3), mb.dyna_q(spec, 40, 0, 0.1, 0.1, seed=3)
+    assert (a["Q"] == b["Q"]).all() and (a["returns"] == b["returns"]).all()                  # no planning: Q-learning itself
+    o = mb.dyna_q(MB_33, 1, 1, 0.5, 0.0, script=[[3, 3]], log=True)
+    q = {}
+    for kind, s, act, r, s2, old, new in o["log"]:                                            # every update, real or replayed, recomputed
+        tail = 0.0 if s2 == 2 else max(q.get((s2, x), 0.0) for x in range(4))
+        assert old == q.get((s, act), 0.0) and new == approx(old + 0.5 * (r + tail - old))
+        q[s, act] = new
+    real = [x for x in o["log"] if x[0] == "real"]
+    assert len(o["log"]) == 4 and real[0][-1] == approx(-0.02) and real[1][-1] == approx(0.48)
+    hand = next(mb.dyna_q(MB_33, 1, 1, 0.5, 0.0, seed=s, script=[[3, 3]], log=True) for s in range(50)
+                if [x[1] for x in mb.dyna_q(MB_33, 1, 1, 0.5, 0.0, seed=s, script=[[3, 3]], log=True)["log"]] == [0, 0, 1, 0])
+    assert hand["Q"][0, 3] == approx(0.5 * -0.03 + 0.5 * (-0.04 + 0.48))                      # (P, right) replayed first and last
+    e = mb.dyna_q(MB_33, 1, 30, 0.5, 0.0, script=[[3, 3]], expected=True)
+    assert e["Q"][0, 3] == approx(0.92) and e["Q"][1, 3] == approx(0.96)
+    last = mb.dyna_q(MB_33, 3, 0, 0.5, 0.0, script=[[3, 3]] * 3, memory=1)
+    assert last["visits"][:2].tolist() == [1, 1] and last["moves"] == []
+    c = mb.dyna_q(MB_33, 4, 0, 0.5, 0.0, script=[[3, 3]] * 4, change=(2, {**MB_33, "step_cost": -0.5}))
+    assert c["returns"] == approx([0.92, 0.92, 0.0, 0.0])
+
+
+def test_modelbased_mcts():
+    t = [[[], [], [(1.0, 0.0, 1, True)], [(1.0, 1.0, 1, True)]], [[], [], [], []]]
+    o = mb.mcts(t, 0, 4, 5)
+    assert o["N"].tolist() == [0, 0, 1, 3] and o["move"] == 3 and o["mean"][2:].tolist() == [0, 1] and np.isnan(o["mean"][0])
+    rules = mb.table_from_rules(MB_23)
+    v = mb.solve_table(rules, 24)["V"]
+    assert mb.mcts(rules, 0, 4000, 24, leaf=v, c=0.1)["mean"][1] == approx(0.80, abs=0.01)
+
+
+def test_modelbased_search_route():
+    rules = mb.table_from_rules(MB_23)
+    assert mb.search_route(mdp.evac_model(MB_23), rules, 1000, 24, leaf=mb.solve_table(rules, 24)["V"]) == [0, 3, 4, 5]
+
+
+def test_modelbased_imagine():
+    t, w = mb.table_from_rules(MB_STRIP), [1, 1, 0, 0, 0, 0]
+    o = mb.imagine(t, w, 5, updates=500, checkpoints=[1, 500])
+    assert o["plan"][:2].tolist() == [3, 3] and o["v"][:2] == approx([0.92, 0.96], abs=0.05) and (o["plans"][-1] == o["plan"]).all()
+    z = mb.imagine(t, w, 5, updates=0)
+    assert (z["v"] == 0).all() and z["pi"][0] == approx([0.25] * 4)
+
+
+# ── advancedrl (21.06.01) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import advancedrl as arl  # noqa: E402
+
+AR_STRIP = {**MB_COST, "size": 3, "terrain": np.zeros((3, 3)), "threat": np.zeros((3, 3)), "start": (0, 0), "goal": (0, 2), "role1": (0, 1)}
+AR_TEAM = {**MB_COST, "terrain": np.zeros((1, 3)), "threat": np.zeros((1, 3))}
+
+
+def _ar_team(clock=24):
+    return arl.two_team_model({**AR_TEAM, "clock_limit": clock}, [(0, 1), (0, 1)], [(0, 0), (0, 2)])
+
+
+def test_advancedrl_options_q():
+    for chain in (True, False):
+        o = arl.options_q(AR_STRIP, [(0, 1), (0, 2)], 300, 1.0, 0.2, chain=chain, checkpoints=[300])
+        assert o["q"][0][0, 3] == approx(0.96) and o["q"][1][1, 3] == approx(0.96)
+        assert o["routes"] == [[0, 10, 11]]                                               # 3 × 3 grid: the stabilised layer starts at 9
+    short = {**AR_STRIP, "clock_limit": 3}                                               # three moves, up then down then up: Role 1 not reached
+    own, both = (arl.options_q(short, [(0, 1), (0, 2)], 1, 1.0, 0.0, share=x) for x in (False, True))
+    assert (own["q"][1] == 0).all() and (own["q"][0] != 0).any() and (both["q"][1] != 0).any()
+
+
+def test_advancedrl_exact_leg():
+    assert arl.exact_leg(MB_23, (1, 2), 1.0)[0] == 1
+
+
+def test_advancedrl_legs_route():
+    m = mdp.evac_model({**MB_STRIP, "role1": (0, 1)})
+    right = np.full(3, 3)
+    assert arl.legs_route(m, [right, right], [1, 2], 24) == [0, 4, 5]
+    assert arl.legs_route(m, [right, right], [1, 2], 1) == [0, 4]
+
+
+def test_advancedrl_evac_features():
+    m = arl.evac_features(MB_23)
+    assert m["phi"][0, 3].tolist() == [1, 0, 1, 0, 0] and m["phi"][2, 1].tolist() == [1, 0, 0, 0, 1]
+    m42 = arl.evac_features(load_evac())
+    assert m42["phi"] @ np.array([-0.04, -0.08, -0.1, 0.3, 1]) == approx(m42["R"])
+
+
+def test_advancedrl_soft_plan():
+    m = arl.evac_features(MB_23)
+    o = arl.soft_plan(m, np.zeros(5), 1, tau=0.5)
+    assert o["pi"][0, 0] == approx([0.25] * 4) and o["V"][0] == approx(0.5 * math.log(4))
+    assert arl.soft_plan(m, [0, 0, 0, 0, 1], 1, tau=1 / LN3)["pi"][0, 2] == approx([1 / 6, 0.5, 1 / 6, 1 / 6])
+    sure = arl.soft_plan(m, [-0.04, -0.08, -0.1, 0.3, 1], 24, tau=1e-4)                     # hardly any wobble: the best plan
+    assert sure["V"][0] == approx(0.80, abs=1e-3) and sure["pi"][0, 0, 1] == approx(1)
+
+
+def test_advancedrl_demonstrate():
+    m = arl.evac_features(MB_STRIP)
+    pi = np.zeros((4, 6, 4))
+    pi[..., 3] = 1
+    d = arl.demonstrate(m, pi, 2)
+    assert d["moves"][0, 0, 3] == 2 and d["moves"][1, 1, 3] == 2 and d["moves"].sum() == 4 and d["routes"] == [[0, 1, 2]] * 2
+
+
+def test_advancedrl_feature_totals():
+    m = arl.evac_features(MB_23)
+    plan = mdp.value_iteration(m["P"], m["R"])["plan"]
+    assert arl.feature_totals(m, np.broadcast_to(np.eye(4)[plan], (24, 12, 4))) == approx([3, 1, 0, 0, 1])
+
+
+def test_advancedrl_maxent_irl():
+    m = {**arl.evac_features(MB_23), "start": 2}
+    moves = np.zeros((1, 12, 4))
+    moves[0, 2] = [1, 3, 1, 1]
+    o = arl.maxent_irl([(m, moves)], 1, ridge=0, signs=False, w0=np.zeros(5))
+    q = m["phi"][2] @ o["w"]
+    assert q[1] - q[0] == approx(LN3, abs=1e-4)
+    big = arl.evac_features(load_evac())
+    his = np.array([-0.04, -0.08, -0.1, 0.05, 1])
+    d = arl.demonstrate(big, arl.soft_plan(big, his, 24, 0.03)["pi"], 300, seed=1)["moves"]
+    f = arl.maxent_irl([(big, d)], 24)
+    x = lambda w: np.einsum("tsa,saf->f", d, big["phi"]) / 300 @ w - arl.soft_plan(big, w, 24)["V"][0]
+    assert f["converged"] and x(f["w"]) >= x(his / 0.03) - 0.01                              # at least as likely as the truth, up to the ridge
+    assert f["w"][1] / f["w"][0] == approx(2, abs=0.3) and np.abs(f["gap"][:2]).max() < 0.01
+
+
+def test_advancedrl_points_lost():
+    m, his = arl.evac_features(MB_23), [-0.04, -0.08, -0.1, 0.3, 1]
+    assert arl.points_lost(m, his, his, 24) == approx(0)
+    assert arl.points_lost(m, [-0.04, -0.5, -0.1, 0.3, 1], his, 24) == approx(0.112)
+
+
+def test_advancedrl_clone_moves():
+    moves = np.zeros((2, 4, 4))                                                           # two cells, two layers
+    moves[0, 0, 3] = moves[1, 2, 3] = moves[1, 0, 1] = 1
+    c = arl.clone_moves(moves)
+    assert c.shape == (2, 4, 4) and c[0, 0].tolist() == c[1, 2].tolist() == [0, 0, 0, 1] and c[0, 1].tolist() == [0.25] * 4
+
+
+def test_advancedrl_two_team_model():
+    m = _ar_team()
+    assert m["cost"][1, 3] == approx(-0.04) and m["to"][1, 3] == 2 and m["collect"][2] == 2 and m["start"] == (1, 1, 3)
+
+
+def test_advancedrl_team_step():
+    m = _ar_team()
+    assert arl.team_step(m, (1, 1, 3), (2, 3)) == [(1.0, approx(1.92), (0, 2, 0), True)]
+    assert arl.team_step(m, (1, 1, 3), (3, 3)) == [(1.0, approx(0.92), (2, 2, 1), False)]
+    hot = arl.two_team_model({**AR_TEAM, "threat": np.array([[1, 0, 0]]), "clock_limit": 24}, [(0, 1), (0, 1)], [(0, 0), (0, 2)])
+    out = arl.team_step(hot, (1, 1, 3), (2, 3))
+    assert [x[0] for x in out] == approx([0.9, 0.1]) and out[1][1] == approx(-0.08 - 1 + 1) and out[1][2] == (3, 2, 1)
+
+
+def test_advancedrl_team_best():
+    m = _ar_team()
+    assert arl.team_best(m)["value"] == approx(1.92) and arl.team_best(m, teams=1)["value"] == approx(1.88)
+    assert divmod(int(arl.team_best(m)["plan"][0, 1, 1, 3]), 4) in ((2, 3), (3, 2))
+
+
+def test_advancedrl_team_learn():
+    m = _ar_team(clock=1)
+    assert arl.team_learn(m, "own", 1, 1.0, 0.0)["tables"][0][1 * 4 + 3, 0] == approx(-0.08)
+    assert arl.team_learn(m, "sum", 1, 0.5, 0.0)["tables"][1][1 * 4 + 3, 0] == approx(-0.04)
+    assert arl.team_learn(m, "joint", 1, 1.0, 0.0)["tables"][1, 1, 3][0] == approx(-0.08)
+    for how, roles in (("own", None), ("sum", None), ("joint", None), ("own", (1, 0))):
+        o = arl.team_learn(_ar_team(), how, 2000, 0.1, 0.2, seed=1, roles=roles, checkpoints=[2000])
+        assert arl.team_value(_ar_team(), o["plans"][0])["value"] == approx(1.92)
+    assert o["plans"][0][0][7] == 3 and o["plans"][0][1][7] == 2                            # roles (1, 0): crew 1 goes right, crew 2 left
+    with pytest.raises(ValueError):
+        arl.team_learn(m, "none", 1, 0.1, 0.1)
+
+
+def test_advancedrl_team_value():
+    m, left, right = _ar_team(), np.full(16, 2), np.full(16, 3)
+    v = arl.team_value(m, (left, right))
+    assert v["value"] == approx(1.92) and v["both"] == approx(1) and v["time"] == approx(1)
+    w = arl.team_value(m, (right, right))
+    assert w["value"] == approx(0.92 - 23 * 0.08) and w["reached"] == approx(1) and w["both"] == 0
+
+
+# ── offlinerl (21.06.02) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import offlinerl as orl  # noqa: E402
+
+
+def _orl_people(n=4000, seed=1):
+    from datasets import load_admissions
+    return load_admissions(n, seed=seed)
+
+
+ORL_N = np.array([[0, 0, 6, 3, 1.0]])
+ORL_Y = np.array([[np.nan, np.nan, 500 / 6, 200 / 3, 100]])
+ORL_M = orl.support_model(_orl_people(), sign=1.0, share=0.5)
+ORL_LOG = orl.registry_play(ORL_M, _orl_people(), 3)
+ORL_D = orl.tally(ORL_LOG)
+
+
+def _orl_day(scores_from):
+    """A tally in which ten patients at severity 8 fill every day; the last day has the by-hand outcomes."""
+    n, go, alive = np.zeros((5, 16, 5)), np.zeros((5, 16, 5, 16)), np.zeros((16, 5))
+    n[:, 8] = ORL_N
+    go[:, 8, :, 8] = ORL_N
+    alive[8] = [0, 0, 5, 2, 1]
+    return scores_from({"n": n, "go": go, "alive": alive, "first": np.eye(16)[8], "average": 80.0})
+
+
+def test_offlinerl_death_chance():
+    assert orl.death_chance(62, 0, 10) == approx(0.0759, abs=1e-4)
+
+
+def test_offlinerl_support_model():
+    m = ORL_M
+    assert m["K"].shape == (2, 5, 16, 16) and m["K"].sum(-1) == approx(1) and m["treat"].sum(-1) == approx(1)
+    assert m["mean"][0, 2, 6] == approx(5) and m["mean"][0, 0, 6] == approx(7) and m["mean"][1, 2, 6] == approx(6)
+
+
+def test_offlinerl_registry_play():
+    people = _orl_people()
+    assert (ORL_LOG["s"][:, 0] == np.floor(people["severity"].values + 0.5)).all()
+    truth = orl.plan_worth(ORL_M, ORL_M["treat"])["survival"]
+    assert abs(100 * ORL_LOG["alive"].mean() - truth) < 4 * 100 * ORL_LOG["alive"].std() / np.sqrt(4000)
+
+
+def test_offlinerl_tally():
+    assert ORL_D["n"].sum() == 4000 * 5 and ORL_D["go"].sum(-1) == approx(ORL_D["n"]) and ORL_D["alive"].sum() == ORL_LOG["alive"].sum()
+    assert orl.tally(ORL_LOG, recorded=True)["n"].reshape(5, 2, 16, 5).sum(1) == approx(ORL_D["n"])
+
+
+def test_offlinerl_offline_q():
+    out = _orl_day(orl.offline_q)
+    assert out["Q"][4, 8, 2:] == approx([83.3333, 66.6667, 100], abs=1e-3) and out["plan"][4, 8] == 4 and out["believes"] == approx(100)
+    assert _orl_day(lambda d: orl.offline_q(d, least=3))["plan"][4, 8] == 2
+    assert _orl_day(lambda d: orl.offline_q(d, untried=101.0))["plan"][4, 8] == 0
+
+
+def test_offlinerl_cql_scores():
+    assert orl.cql_scores([[70.0, 70.0]], [[5, 5]], 3.0) == approx(np.array([[70.0, 70.0]]))
+    p = ORL_N[0, 2:] / 10
+    for alpha in (0.1, 2.0, 5.0):
+        q = orl.cql_scores(ORL_Y, ORL_N, alpha)[0, 2:]
+        mu = np.exp(q - q.max()) / np.exp(q - q.max()).sum()
+        assert q == approx(ORL_Y[0, 2:] - alpha * (mu / p - 1), abs=1e-5) and (p * (q - ORL_Y[0, 2:])).sum() == approx(0, abs=1e-6)
+
+
+def test_offlinerl_cql():
+    a, b = orl.cql(ORL_D, 0.0), orl.offline_q(ORL_D)
+    assert (a["plan"] == b["plan"]).all() and a["believes"] == approx(b["believes"])
+    many = ORL_D["n"].sum(-1) > 200
+    assert (orl.cql(ORL_D, 1e4)["plan"] == orl.commonest(ORL_D))[many].all()
+
+
+def test_offlinerl_expectile():
+    assert orl.expectile(ORL_Y, ORL_N, 0.7) == approx([480 / 5.8]) and orl.expectile(ORL_Y, ORL_N, 0.5) == approx([80.0])
+
+
+def test_offlinerl_iql():
+    out = _orl_day(lambda d: orl.iql(d, 0.7, 0.1))
+    assert out["plan"][4, 8] == 2 and _orl_day(lambda d: orl.iql(d, 0.7, 0.2))["plan"][4, 8] == 4
+    assert out["believes"] == approx(500 / 6) and out["bar"] == approx(480 / 5.8)
+    assert (orl.iql(ORL_D, 0.7, 0.0)["plan"] == orl.commonest(ORL_D)).all()
+
+
+def test_offlinerl_commonest():
+    assert _orl_day(orl.commonest)[4, 8] == 2
+
+
+def test_offlinerl_on_record():
+    assert _orl_day(lambda d: orl.on_record(d, np.full((5, 16), 2))) == approx(500 / 6)
+    out = orl.offline_q(ORL_D)
+    assert orl.on_record(ORL_D, out["plan"]) == approx(out["believes"])
+    with pytest.raises(ValueError):
+        _orl_day(lambda d: orl.on_record(d, np.zeros((5, 16), int)))
+
+
+def test_offlinerl_plan_worth():
+    for plan in (ORL_M["treat"], orl.commonest(ORL_D), orl.best_support(ORL_M)):
+        w = orl.plan_worth(ORL_M, plan)
+        assert w["survival"] == approx(100 * (w["end"] @ (1 - ORL_M["death"])).sum()) and w["visits"].sum((1, 2)) == approx(1)
+
+
+def test_offlinerl_best_support():
+    best = orl.best_support(ORL_M)
+    assert best[4, 6] == 2
+    top = orl.plan_worth(ORL_M, best)["survival"]
+    r = np.random.default_rng(0)
+    assert all(orl.plan_worth(ORL_M, np.where(r.random(best.shape) < 0.05, r.integers(0, 5, best.shape), best))["survival"] <= top + 1e-9 for _ in range(50))
+
+
+def test_offlinerl_wis():
+    # one state throughout; four patients, levels chosen so that the matched weights are equal
+    log = {"s": np.full((4, 6), 6), "a": np.array([[1] * 5, [1] * 5, [2] * 5, [2] * 5]), "u": np.zeros(4, int), "alive": np.array([1, 0, 1, 1])}
+    w = orl.wis(log, np.ones((5, 16), int))
+    assert w["estimate"] == approx(50) and w["matched"] == 2 and w["effective"] == approx(2)
+    assert orl.wis(log, np.full((5, 16), 3))["matched"] == 0
+    # weights 1, 1, 2: half the patients at severity 7 on day one were given level 1, all of those at severity 6
+    log = {"s": np.array([[6] * 6, [6] * 6, [7] + [6] * 5, [7] + [6] * 5]), "a": np.array([[1] * 5, [1] * 5, [1] * 5, [2] + [1] * 4]),
+           "u": np.zeros(4, int), "alive": np.array([1, 1, 0, 1])}
+    w = orl.wis(log, np.ones((5, 16), int))
+    assert w["estimate"] == approx(50) and w["matched"] == 3 and w["effective"] == approx(16 / 6)
+
+
+# ── preference (21.06.03) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import preference as prf  # noqa: E402
+
+PRF_PHI, PRF_START = np.array([[1.0], [0.0]]), np.array([0])
+PRF_WIN, PRF_LOSE = np.array([0] * 6 + [1] * 2), np.array([1] * 6 + [0] * 2)
+
+
+def _prf_random():
+    r = np.random.default_rng(0)
+    start = np.array([0, 5, 12, 20])
+    Phi, u = r.normal(size=(30, 3)), r.normal(size=30)
+    win, lose = prf.ranking_pairs(prf.rank_candidates(u, start, 4, 1))
+    return Phi, u, start, win, lose
+
+
+def test_preference_summary_table():
+    t = prf.summary_table(["80yo presents with cough, fever for a week. obs stable."], tags=None)
+    assert len(t["note"]) == 64 and t["label"].sum() == 32 and (t["kept"].sum(0) == 32).all()
+    assert all(t[k].sum() == 32 for k in ("age", "duration", "closing")) and t["length"][-1] == 5 and t["old"][0] == 1
+    assert (t["length"] == t["kept"].sum(1) + t["age"] + t["duration"] + t["closing"]).all() and t["names"] == ["cough", "fever"]
+    two = prf.summary_table(["80yo presents with cough, fever for a week. obs stable.", "30yo presents with cough since this morning. x."],
+                            tags=[1, 0], names=["cough", "fever", "tired"])
+    assert two["start"].tolist() == [0, 128] and len(two["note"]) == 128 + 64 and two["tag"].sum() == 64 + 32
+    assert two["has"].tolist() == [[1, 1, 0], [1, 0, 0]] and two["old"].tolist() == [1, 0]
+
+
+def test_preference_rank_candidates():
+    assert prf.rank_candidates(np.array([0, 50, 100.0]), [0], 3).tolist() == [[2, 1, 0]]
+    u, start = np.tile([np.log(3), 0.0], 20000), np.arange(0, 40000, 2)
+    first = prf.rank_candidates(u, start, 2, 5)[:, 0] == start
+    assert first.mean() == approx(0.75, abs=0.015)
+
+
+def test_preference_ranking_pairs():
+    win, lose = prf.ranking_pairs([[7, 3, 5]])
+    assert win.tolist() == [7, 7, 3] and lose.tolist() == [3, 5, 5]
+
+
+def test_preference_bradley_terry():
+    D = PRF_PHI[PRF_WIN] - PRF_PHI[PRF_LOSE]
+    assert prf.bradley_terry(D) == approx([np.log(3)])
+    w = prf.bradley_terry(D, ridge=1.0)
+    assert 0 < w[0] < np.log(3) and w[0] == approx((D[:, 0] / (1 + np.exp(D[:, 0] * w[0]))).sum())
+
+
+def test_preference_writer():
+    assert prf.writer([np.log(3), 0], [0]) == approx([0.75, 0.25]) and prf.writer([np.log(3), 0], [0], 0.5) == approx([0.9, 0.1])
+    assert prf.writer([np.log(3), 0, 1, 1], [0, 2]) == approx([0.75, 0.25, 0.5, 0.5])
+
+
+def test_preference_dpo():
+    th = prf.dpo(PRF_PHI, PRF_START, PRF_WIN, PRF_LOSE, 0.5)
+    assert 0.5 * th == approx([np.log(3)], abs=1e-5) and prf.writer(PRF_PHI @ th, PRF_START) == approx([0.9, 0.1], abs=1e-5)
+    Phi, _, start, win, lose = _prf_random()
+    for beta in (1.0, 0.25):
+        assert beta * prf.dpo(Phi, start, win, lose, beta, 1.0) == approx(prf.bradley_terry(Phi[win] - Phi[lose], 1.0), abs=1e-5)
+
+
+def test_preference_rlhf():
+    r = np.array([np.log(3), 0])
+    assert prf.rlhf(PRF_PHI, PRF_START, r, 0.5) == approx([2 * np.log(3)], abs=1e-4)
+    th = prf.rlhf(PRF_PHI, PRF_START, r, 0.5, steps=1500, notes=16, lr=0.02)
+    assert prf.writer(PRF_PHI @ th, PRF_START)[0] == approx(0.9, abs=0.03)
+    # a writer that cannot express the reward still does at least as well on the leashed objective as its neighbours
+    Phi, u, start, _, _ = _prf_random()
+
+    def J(t):
+        pi = prf.writer(Phi @ t, start)
+        return (pi @ u) / 4 - 0.5 * prf.kl_from_untrained(pi, start)
+    best, g = prf.rlhf(Phi, start, u, 0.5), np.random.default_rng(1)
+    assert all(J(best + g.normal(0, 0.1, 3)) <= J(best) + 1e-9 for _ in range(50))
+
+
+def test_preference_win_rate():
+    u = np.array([np.log(3), 0])
+    assert prf.win_rate(np.array([1.0, 0]), u, [0]) == approx(0.625) and prf.win_rate(np.array([0.5, 0.5]), u, [0]) == approx(0.5)
+
+
+def test_preference_kl_from_untrained():
+    assert prf.kl_from_untrained([1.0, 0], [0]) == approx(np.log(2)) and prf.kl_from_untrained([0.5, 0.5], [0]) == approx(0)

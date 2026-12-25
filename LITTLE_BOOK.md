@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 147 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 155 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1415,6 +1415,29 @@ The familiar alternative is a stack of layers, one per hour, each adding its own
 
 <sub>P2 · decide · `17_sequences/03_convolutional_sequences/02_neural_odes.ipynb`</sub>
 
+## 20 — Graph Neural Networks
+
+### Message-Passing GNNs — GCN, GraphSAGE, GAT & GIN
+
+Picture a shift handover repeated round a hospital network. A *unit* is a clinic, ward or team; two units are *partners* if either has referred to the other, and that connection is a *link*. Each unit holds a short list of numbers, its notes. In one round every unit reads its partners' notes, blends them with its own, and rewrites its page. After one round a unit has heard from its partners; after two, from its partners' partners. Each round is a *layer*. After the last layer the page holds one score per possible answer, here one per hospital site, and the highest score is the guess.
+
+A *graph neural network* (GNN) learns the blending. Some units' sites are known. The network guesses, is corrected on those, and turns its dials (its *weights*) a little, a few hundred times. The four versions here differ in how a unit listens to its partners:
+
+- **GCN** adds the partners' notes to its own, turning each voice down according to how many links both ends have, so that a busy unit does not drown out the rest.
+- **GraphSAGE** takes the plain average of its partners' notes and keeps its own notes separate.
+- **GAT** learns whom to listen to: each partner gets a share of the unit's *attention*, and the shares add up to 1.
+- **GIN** takes the total, not the average, so four partners saying the same thing sound louder than two.
+
+*Over-smoothing* is what too many rounds of blending do: every page drifts towards the same text, until the notes say only how many links a unit has. Our *spread* gauge measures it: close to 1, units still differ in other ways; 0, that is all that is left. A *residual* link lets a unit staple its old page to the new one, so earlier notes are not lost.
+
+*Weisfeiler–Leman (WL) colouring* asks what listening can ever reveal. Everyone starts with the same badge; each round, a unit swaps it for one that records its own badge and all its partners' badges. Units that still share a badge cannot be told apart by any of these networks, if all units start with the same notes.
+
+*Accuracy* is the share of units whose site is named rightly; with five sites, guessing gets about 0.2.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `20_gnns/01_message_passing/01_message_passing_gnns_gcn_graphsage_gat_gin.ipynb`</sub>
+
 ## 23 — Bayesian Methods
 
 ### Bayesian Inference — Conjugacy, MCMC, HMC & Variational Inference
@@ -1552,6 +1575,62 @@ _(plain paragraph not yet written — teach-back pending)_
 
 <sub>P5 · decide · `21_reinforcement_learning/02_tabular/01_mdps_dynamic_programming.ipynb`</sub>
 
+### Deep Q-Networks — DQN, Double, Dueling, PER & Rainbow
+
+Picture a new bed manager who learns only by doing. Every hour earns points: a few for a patient well placed, a loss for an urgent patient sent away. Beside each choice the manager keeps a **score**: the points it should bring from now on, with later hours counting a little less. After each hour the score is corrected towards *what I just got, plus the best score I give the next hour*. A **network** is an adjustable formula that works out these scores from the state of the unit (beds in use, time of day, who is asking), so that hours never met before still get a score. That is a **deep Q-network (DQN)**.
+
+Two habits steady the learning. **Replay**: write every hour in a logbook and revise from old pages picked at random, not just from the last shift. **Target copy**: mark your work against an older copy of yourself, refreshed now and then, so the answer sheet does not move with every correction. And sometimes try a choice at random, or you never learn what else would have worked.
+
+The rest are refinements. The highest of several shaky scores tends to be one that is too high; **double DQN** has the current network pick the choice and the older copy score it. **Dueling** learns "how good is this hour?" apart from "how much better is this choice?". **Prioritised replay** (PER) rereads surprising pages more often. **Rainbow** joins these three to three more: counting several hours of points before leaning on a score, predicting the whole spread of future points rather than the average, and exploring by shaking the network's own settings instead of tossing a coin.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `21_reinforcement_learning/03_value_based/01_deep_q_networks_dqn_double_dueling_per_rainbow.ipynb`</sub>
+
+### Policy-Gradient Methods — REINFORCE to SAC
+
+Picture a new nurse adjusting tablets. In each situation (which visit, what pressure, what dose) the nurse has a leaning: so much chance of stepping down, holding, or stepping up. That set of leanings is a **policy**. The nurse treats some patients, looks back, and makes the changes that were followed by good results a little likelier. That is the **policy gradient**: nudge the chances towards what worked. The simplest version is called **REINFORCE**.
+
+Three habits improve it. **A baseline**: do not praise a dose change just because the patient did well; praise it if the patient did *better than expected*. The part that learns what to expect is the **critic**. **A clip**: patients are costly, so study each batch several times, but once a choice's chance has moved by about a fifth in the direction the batch suggested, that visit stops pushing. This is **PPO** (proximal policy optimisation). **Entropy**: this is a measure of indecision, zero when the next choice is certain. Paying a little for it keeps the nurse trying alternatives. **SAC** (soft actor-critic) builds that payment into everything it learns, and rereads old notes too.
+
+A policy learns only from the situations its own choices lead to. If it becomes sure too early, it stops seeing what else might have worked.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `21_reinforcement_learning/04_policy_based/01_policy_gradient_methods_reinforce_to_sac.ipynb`</sub>
+
+### Model-Based RL — Dyna-Q, World Models, MuZero & Dreamer
+
+A crew that has run a route ten times can do more than remember which way felt best: it can keep notes. "From this square, going right: nine times we got through, once we were hit." The notes are the *model*, a home-made account of what each move does. *Model-based* learning means practising in the notes as well as on the ground. There are three ways to use them. **Dyna-Q** goes back over the notes between real moves: it picks an old move, looks up what happened, and corrects its score for that move again (the *score* is the points it expects from there to the end). **Tree search** (Monte Carlo tree search, MCTS) stops before each move and talks through many "what if we went right, then down" runs, spending most of them on the ways that keep going well. MuZero is built round this. **Imagination** makes no real moves at all: a plan is trained wholly on runs made up from the notes. World models and Dreamer work this way. All three share one weakness. The notes know only what has been tried, and a dangerous square that has not yet hit anyone looks safe in them.
+
+> 📈 *After 30 real runs, notes with 20 replays gave a plan worth {D[:, 2].mean():.2f} against {Q[:, 2].mean():.2f} without notes;\nafter 300, {D[:, -1].mean():.2f} against {Q[:, -1].mean():.2f}*
+
+<sub>P5 · decide · `21_reinforcement_learning/05_model_based/01_model_based_rl_dyna_q_world_models_muzero_dreamer.ipynb`</sub>
+
+### Hierarchical, Inverse & Multi-Agent RL
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *By order, one corner each: worth {SP[*
+
+<sub>P5 · decide · `21_reinforcement_learning/06_advanced_rl/01_hierarchical_inverse_multi_agent_rl.ipynb`</sub>
+
+### Offline RL
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `21_reinforcement_learning/06_advanced_rl/02_offline_rl.ipynb`</sub>
+
+### RLHF & DPO
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `21_reinforcement_learning/06_advanced_rl/03_rlhf_dpo.ipynb`</sub>
+
 ## 26 — AutoML & NAS
 
 ### Hyperparameter Optimisation — Grid, Random, Bayesian & Hyperband
@@ -1651,3 +1730,11 @@ All three repeat what was prescribed before. None knows whether it did any good.
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `28_specialised/04_recommenders/01_recommender_systems_collaborative_filtering_to_two_tower.ipynb`</sub>
+
+### Genetic Algorithms, CMA-ES & NEAT
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `28_specialised/07_evolutionary/01_genetic_algorithms_cma_es_neat.ipynb`</sub>

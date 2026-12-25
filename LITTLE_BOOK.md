@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 157 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 158 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1650,6 +1650,16 @@ The four differ in how a card is compared. A *Siamese* network sees two patches 
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `25_meta_learning/01_metric/01_siamese_prototypical_matching_relation_networks.ipynb`</sub>
+
+### MAML & Reptile
+
+A locum radiographer moves from hospital to hospital. Each hospital's scanner draws the same tissue a little differently: lighter or darker overall (*brightness*), with light and dark pulled further apart or squeezed together (*contrast*), speckled with random dots (*grain*) or softened (*blur*). Someone who has only learnt what a lesion looks like on average across past hospitals is thrown by each new scanner; a better habit is to look at five confirmed images on arrival and make a few quick corrections. MAML (*model-agnostic meta-learning*: *meta-learning* is learning how to learn from a few examples, and *model-agnostic* means the recipe suits any model that learns by repeated small corrections, not only the one used here) trains a computer model for that habit. The model here reads five numbers from each *patch* (a 16 × 16 square of pixels cut from a scan): its mean brightness; its *SD*, how far its pixels typically sit from that mean; its *skewness*, whether its unusual pixels lean bright or dark; its *kurtosis*, how much of its spread comes from a few extreme pixels; and how far its brightest pixel sits above its middle value (*peak above median*). It multiplies each number by a *weight*, adds them up and turns the total into a *chance* between 0 and 1 that the patch holds a lesion (a *logistic model*); a patch is *called* lesion when its chance is 0.5 or more. The usual approach, the *pooled model*, fits one set of weights to every patch from every training site at once. MAML instead learns a *starting point*: weights meant to be corrected, not used as they stand. The correction, the *inner loop*, takes a few small *steps*, each nudging the weights towards what the new site's five *labelled* patches (patches whose answer is known) say. In training, the *outer loop*, MAML repeatedly takes a training site, corrects the start on five of its patches, checks the corrected model on ten others, and moves the start so that the check would go better. *First-order MAML* does the same but leaves out one costly part of the calculation: how moving the start changes the corrections themselves. *Reptile* has no check: it lets the model correct itself on a site's patches and moves the start part of the way towards where the corrections ended.
+
+Four measures are taken on 200 other patches of each new site. *Log loss* is how badly the chances fit the truth: a confident wrong answer costs most, saying 0.5 to every patch scores 0.693, and lower is better. *AUC* is the chance that a randomly chosen patch with a lesion gets a higher chance than a randomly chosen clear one: 0.5 is a coin toss, 1 a perfect ranking. *Sensitivity* is the share of patches with a lesion that are called lesion; *specificity*, the share of clear patches called clear. Each experiment is repeated on five *draws*, each with its own 30 training sites and 100 new ones; results give the mean over draws and its *standard error* (SE), a guide to how far that mean would move on fresh draws.
+
+> 📈 *MAML 10\*
+
+<sub>P1 · predict · `25_meta_learning/02_optimisation/01_maml_reptile.ipynb`</sub>
 
 ## 26 — AutoML & NAS
 

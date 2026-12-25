@@ -3,7 +3,7 @@
 The mistakes reviewers have found most often, one line each, distilled from `learn/digest.md`. The builder reads
 this before it designs anything; /build-next step 8 adds a lesson when a new one is general. At most 25 bullets.
 
-- Describe the test you ran, not the test you meant: if the code fits all terms at once and drops one, the prose must say so, and pseudocode must match the code that produced the numbers, weight for weight. Reviewers re-run the described version.
+- Describe the test you ran, not the test you meant: if the code fits all terms at once and drops one, the prose must say so, and pseudocode and by-hand steps must match the code that produced the numbers, weight for weight (moving a distance 0.5 along a unit direction is not θ − 0.5 × gradient, and read the second way the by-hand ranking flipped). Reviewers re-run the described version.
 - When the best-fitting model draws a different picture from the others, a claim drawn from the others is a claim about them: say which model, and check which model fits best within each draw (paired), not on averages. Likewise a behaviour seen in one arm is a fact about that arm (MixMatch's cut collapsed at λ_U 100, not at 10 or without alteration): name its setting wherever the claim appears, and test a proposed cause against every draw, not a median that hides the one draw that broke it.
 - A false-alarm level set by design is not a measured rate: when the yardstick is estimated from the same data, give the measured rate and the world it was measured in.
 - Count what came between: an order among the causes is not a ranking if no-effect items sit between them.

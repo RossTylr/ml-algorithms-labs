@@ -12424,3 +12424,50 @@ def test_fewshot_episode_accuracy():
     X = np.array([[0.0], [1], [10], [11]])
     ep = [(np.array([0, 2]), np.array([0, 1]), np.array([1, 3]), np.array([0, 1]), np.array([0, 1]))]
     assert fs.episode_accuracy(None, X, ep, "prototype", "euclidean")["acc"] == approx([1.0])
+
+
+# ── metalearn ───────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import metalearn as ml  # noqa: E402
+
+
+def test_metalearn_query_loss():
+    assert ml.query_loss([0, 0], [[1.0], [3.0]], [1, 0]) == approx(math.log(2))
+    assert ml.query_loss([0, math.log(3)], [[1.0]], [1]) == approx(-math.log(0.75))
+
+
+def test_metalearn_inner_loop():
+    r = ml.inner_loop([0, 0], [[1.0]], [1], 1.0, 1, jacobian=True)
+    assert r["theta"] == approx([0.5, 0.5])
+    assert r["path"] == approx(np.array([[0, 0], [0.5, 0.5]]))
+    assert r["jac"] == approx(np.array([[0.75, -0.25], [-0.25, 0.75]]))
+    assert ml.inner_loop([0, 0], [[1.0]], [1], 1.0, 0)["theta"] == approx([0, 0])
+
+
+def test_metalearn_maml_grad():
+    r = ml.maml_grad([0, 0], [[1.0]], [1], [[2.0]], [0], 1.0, 1)
+    assert r["theta_adapted"] == approx([0.5, 0.5])
+    assert r["grad_query"] == approx([0.817574, 1.635149], abs=1e-6)
+    assert r["grad"] == approx([0.204394, 1.021968], abs=1e-6)
+    assert ml.maml_grad([0, 0], [[1.0]], [1], [[2.0]], [0], 1.0, 1, order=1)["grad"] == approx([0.817574, 1.635149], abs=1e-6)
+    rng = np.random.default_rng(0)                                   # several steps: exact against central differences
+    Fs, ys, Fq, yq, th = rng.normal(size=(5, 3)), np.array([1, 0, 1, 0, 0]), rng.normal(size=(7, 3)), rng.integers(0, 2, 7), rng.normal(size=4)
+    f = lambda t: ml.query_loss(ml.inner_loop(t, Fs, ys, 0.7, 4)["theta"], Fq, yq)
+    num = np.array([(f(th + 1e-6 * e) - f(th - 1e-6 * e)) / 2e-6 for e in np.eye(4)])
+    assert ml.maml_grad(th, Fs, ys, Fq, yq, 0.7, 4)["grad"] == approx(num, abs=1e-6)
+
+
+def test_metalearn_reptile_delta():
+    r = ml.reptile_delta([0, 0], [([[1.0]], [1])], 1.0)
+    assert r["phi"] == approx([0.5, 0.5]) and r["delta"] == approx([-0.5, -0.5])
+    r2 = ml.reptile_delta([0, 0], [([[1.0]], [1]), ([[2.0]], [0])], 1.0)
+    assert r2["phi"] == approx([-0.317574, -1.135149], abs=1e-6) and r2["delta"] == approx([0.317574, 1.135149], abs=1e-6)
+
+
+def test_metalearn_meta_fit():
+    task = lambda rng: (np.array([[1.0], [2.0]]), np.array([1, 0]))
+    r = ml.meta_fit(task, 1, "maml", iters=1, meta_batch=1, alpha=1.0, steps=1, n_support=1, lr=0.1)
+    assert r["theta"] == approx([-0.1, -0.1], abs=1e-6)
+    assert r["history"][0] == approx(math.log(1 + math.exp(1.5)), abs=1e-6)   # −ln(1 − σ(1.5)) = 1.701413
+    for m in ("fomaml", "reptile"):
+        assert ml.meta_fit(task, 1, m, iters=1, meta_batch=1, alpha=1.0, steps=1, n_support=1, lr=0.1)["theta"] == approx(
+            [-0.1, -0.1] if m == "fomaml" else [0.1, 0.1], abs=1e-6)

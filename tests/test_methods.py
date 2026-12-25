@@ -11364,3 +11364,88 @@ def test_vision_clip_fit():
     f = vi.clip_fit(*nets, X, R, X, R, steps=100, batch=16, lr=0.01)
     S = vi.clip_embed(f["image"], X) @ vi.clip_embed(f["report"], [[1, 3], [2, 3]]).T
     assert (S.argmax(1) == kind).mean() > 0.95
+
+
+# ── mixture of experts (18.03.02) ──────────────────────────────────────────────────────────────────────────────────
+from shared.methods import experts as moe  # noqa: E402
+
+
+def _three_experts():
+    """The desk of moe_layer's docstring: scores (ln 6, ln 3, 0) for any x; experts x, 10x and −x on x > 0."""
+    return dict(G=np.zeros((1, 3)), r=np.log([6.0, 3, 1]), F=np.ones((3, 1, 1)), f=np.zeros((3, 1)), D=np.array([1.0, 10, -1]).reshape(3, 1, 1), g=np.zeros((3, 1)))
+
+
+def test_experts_gate_shares():
+    z = np.log([[6.0, 3, 1]])
+    assert moe.gate_shares(z)["share"][0] == approx([.6, .3, .1])
+    assert moe.gate_shares(z)["chosen"].tolist() == [[True, False, False]] and moe.gate_shares(z, 2)["chosen"].tolist() == [[True, True, False]]
+
+
+def test_experts_balance_loss():
+    top = np.array([[True, False], [True, False]])
+    loss, slope = moe.balance_loss(np.array([[.8, .2], [.6, .4]]), top)
+    assert loss == approx(1.4) and slope.tolist() == [[1, 0], [1, 0]]
+    assert moe.balance_loss(np.array([[.8, .2], [.2, .8]]), np.eye(2, dtype=bool))[0] == approx(1)
+
+
+def test_experts_moe_layer():
+    p, x = _three_experts(), np.array([[2.0]])
+    assert [moe.moe_layer(p, x, k)["out"][0, 0] for k in (1, 2, 3)] == approx([1.2, 7.2, 7.0])
+    assert moe.moe_layer(p, x, given=np.array([1]))["out"][0, 0] == approx(20)
+    q = dict(p, G=np.array([[1.0, -1, 0]]), r=np.zeros(3))                                              # one parcel of two rows is routed by its mean
+    out = moe.moe_layer(q, np.array([[3.0], [-1.0]]), 1, parcel=np.array([0, 0]))
+    assert out["chosen"].tolist() == [[True, False, False]] and out["out"][:, 0] == approx([3 * np.e / (np.e + 1 / np.e + 1), 0])
+
+
+def test_experts_moe_init():
+    net = moe.moe_init(5, 2, hidden=2, width=3, heads=1)
+    assert sum(v.size for v in net["p"].values()) == 83
+    for bad in (dict(k=3), dict(unit="page"), dict(hidden=3)):
+        with pytest.raises(ValueError):
+            moe.moe_init(5, 2, **bad)
+
+
+def test_experts_moe_forward():
+    X = np.array([[1, 2, 3], [4, 5, 0]])
+    for unit in ("word", "note"):
+        net = moe.moe_init(5, 3, unit=unit, hidden=4, width=3, dtype=float)
+        a, b = moe.moe_forward(net, X), moe.moe_forward(net, np.c_[X, [[0], [0]]])
+        assert a["z"] == approx(b["z"]) and a["chosen"].sum() == (5 if unit == "word" else 2)
+        net["p"]["D"][:] = 0
+        assert moe.moe_forward(net, X)["z"] == approx(moe.moe_forward(net, X, given=np.array([2, 0]))["z"])
+
+
+def test_experts_moe_chance():
+    net = moe.moe_init(5, 3, hidden=4, width=3, dtype=float)
+    net["p"]["O"][:], net["p"]["o"][:] = 0, np.log(3)
+    assert moe.moe_chance(net, np.array([[1, 2], [3, 0], [4, 5]]), batch=2) == approx([.75] * 3)
+
+
+@pytest.mark.parametrize("k,unit,fixed", [(1, "word", False), (2, "word", False), (1, "note", False), (3, "note", False), (1, "note", True)])
+def test_experts_moe_loss_grad(k, unit, fixed):
+    rng = np.random.default_rng(0)
+    X, y, given = rng.integers(1, 6, (7, 5)), rng.integers(0, 2, 7), rng.integers(0, 3, 7) if fixed else None
+    X[2, 3:] = X[5, 2:] = 0
+    net = moe.moe_init(5, 3, k, unit, 4, 3, 2, dtype=float)
+    run = lambda: moe.moe_loss_grad(net, X, y, .3, given)
+    total, grads = (lambda g: g["loss"] + .3 * g["balance"]), run()["grads"]
+    for name, a in net["p"].items():
+        for i in list(np.ndindex(a.shape))[::3]:
+            old = a[i]
+            a[i] = old + 1e-6; up = total(run())
+            a[i] = old - 1e-6; down = total(run())
+            a[i] = old
+            assert grads[name][i] == approx((up - down) / 2e-6, abs=1e-7), (name, i)
+    net["p"]["O"][:] = net["p"]["o"][:] = 0
+    g = run()
+    assert g["loss"] == approx(np.log(2)) and g["grads"]["o"][0] == approx(.5 - y.mean())
+
+
+def test_experts_moe_fit():
+    X = np.random.default_rng(0).integers(1, 9, (600, 5))
+    y = (X == 1).any(1).astype(int)
+    net = moe.moe_init(8, 3, hidden=8, width=8)
+    same = moe.moe_fit(net, X[:500], y[:500], X[500:], y[500:], steps=0)["net"]
+    assert all(np.array_equal(same["p"][k], v) for k, v in net["p"].items())
+    f = moe.moe_fit(net, X[:500], y[:500], X[500:], y[500:], balance=.01, steps=400, lr=.01)
+    assert f["val"].min() < .05 and f["load"].shape == (400, 3) and f["load"].sum(1) == approx(1)

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 147 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 148 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1418,6 +1418,18 @@ Its "chance" for a report is a share among the reports on that list. If the righ
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `18_transformers/03_variants/01_swin_deit_clip.ipynb`</sub>
+
+### Mixture of Experts
+
+Picture a clinic with six specialists and a triage desk. The desk reads each arrival, gives every specialist a *share* (a number between 0 and 1, all six adding to 1) and calls only the one with the largest. That one's advice is then scaled by the share, so a hesitant desk passes on quieter advice. The clinic has the knowledge of six on its books, and each patient takes the time of one.
+
+A *mixture of experts* is this clinic inside a *neural network*: a program that turns words into numbers, passes them through layers of simple arithmetic, and adjusts that arithmetic, example by example, until its answers fit past patients. The specialists are small sets of learnt numbers called *experts*. The desk is the *gate*, also learnt. Nobody tells the desk who is the heart specialist: desk and experts start at random and learn together, from nothing but whether each patient turned out to be urgent. "Expert" is a name for a part. It is not a promise about what that part knows.
+
+Two choices matter. The desk may send a **whole note** to one expert, or send **each word** separately. And because a favoured expert gets more practice and may then be favoured more, some clinics add a small fine for crowding, called *balancing*.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `18_transformers/03_variants/02_mixture_of_experts.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

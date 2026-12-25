@@ -2,6 +2,26 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 18.03.02
+
+BUILT; 2 standing (F1 and F2, from round 2); maps which expert each synthetic note is sent to under whole-note and word routing, shows routes following urgent rates when those are moved between specialties, finds no accuracy gain detected from learnt routes, then breaks the routing by swapping facts that carry no urgency here
+
+Lesson: When one arm is given information the others lack, its gain cannot be credited to how it uses that information without an arm that has the information alone; and a rate of patients who change in at least one of N versions must say so wherever it is quoted.
+
+Round 2:
+VERDICT: REVISE
+F1: DOMINGOS — cell 16, "If specialty is already recorded, ask whether routing by it predicts better. Here it did" (and cell 13, "Routes by true specialty did better") — the gain is credited to routing, but that arm was also told the true specialty, which no other network was. The revision deleted the sentence that said so ("Being told the specialty is information the learnt gates had to work out"). — Re-run on the same six draws and training settings: one small layer with no routing, given the specialty as one extra word in the note, falls from excess 21.9 to 18.6 (-3.3, SE 0.9), most of the 4.2 the notebook reports for true-specialty routes (17.5). Cell 12 has no arm that knows the specialty without routing by it, except the table of counted rates, which uses no routes and reaches 0.8.
+F2: LEVEL — cell 16, "How sure? Less than the flag suggests: 0.134 of patients crossed 0.5 on facts irrelevant here", and Results, "Changing duration and closing remark ... took 0.134 across 0.5" — the clinical cell does not say that 0.134 counts patients whose flag differs in at least one of 25 versions, so it reads as how often a change of these facts flips the flag. — Cell 14 computes `(q >= .5).any(0) & (q < .5).any(0)` over all 25 versions; only cell 15 mentions the 25. Retraining the whole-note arm on the six draws reproduces 0.134, but one other version picked at random flips the original note's flag in 0.040 of cases (0.022 to 0.059 over draws). The 0.580 rerouted is likewise an any-of-25 figure.
+ATTEMPTS: 0 (no 18.03.02 row in the ledger yet)
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cell 7 (from cell 6) — "Balancing cut the busiest to 0.214, but specialty then told less, 0.344" reads a change in the denominator as a loss of specialty information. The measure is I(specialty; expert) / H(expert), and balancing raises H(expert) by design. — Re-running cells 1 and 6 reproduces the ratios 0.434 and 0.344, but the information itself is flat: mean I = 0.619 nats unbalanced, 0.606 balanced, higher with balancing in 3 of 6 draws (42, 43, 47). Mean H(expert) rose from about 1.45 to 1.76. The printed ranges also overlap (0.229 to 0.542; 0.240 to 0.433), and the prose does not say so.
+F2: LEVEL — cell 16, "What a clinician would do differently" — "Reword the note without changing its clinical content and read the chance again. If it crosses the cut-off, the wording decided the flag, not the patient" rests on a test that was not run. Cell 14 did not paraphrase: it swapped the stated facts, which are irrelevant only because this generator says so. — SINCE runs from 'since this morning' to 'on and off for months'; CLOSE includes 'looks unwell.' and 'no red flags.'. The same cell warns against concluding "that duration and closing remarks do not matter". No output measures a content-preserving rewording, so the 0.580, 0.134 and 0.137 under "Rewording" do not support the advice.
+F3: ASA — cell 13, bold claim "Learnt routes bought no accuracy here" — differences that are small against their SE are read as no effect. — Cell 12: single words, balanced minus one small layer is +0.2 with SE over draws 1.7; single words +0.4 with SE 1.0. Two SEs either side of +0.2 is about -3.2 to +3.6, which leaves room for a gain most of the size of the 4.2 the notebook calls "better" for true-specialty routes. Only the whole-notes gate (+0.1, SE 0.4) is measured tightly. Six draws detected no gain; they do not show there is none for word routing.
+F4: 🗣️ — cell 2, Plain paragraph — "A *mixture of experts* is this clinic inside a neural network" uses "neural network" without defining it, there or in the hook ("if a network sends each note"). — The paragraph defines share, experts, gate and balancing, but not the thing they all sit inside.
+ATTEMPTS: 0 (no 18.03.02 row in the ledger yet)
+
 ## 18.03.01
 
 BUILT; 1 standing (F1, from round 2); shows that fixed windows cannot compare the two sides of a scan while shifted windows can, distils a CNN teacher into a small transformer, matches scans to report sentences without labels, then breaks the matcher with patients ill on both sides and with dark spots no report describes

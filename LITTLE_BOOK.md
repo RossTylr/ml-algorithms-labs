@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 145 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 146 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1178,6 +1178,14 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *AP50 against the NMS line*
 
 <sub>P1 · predict · `16_cnns/03_tasks/02_object_detection_yolo_r_cnn_family_fpn.ipynb`</sub>
+
+### ConvNeXt
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Lesions missed at specificity 0.99, each fit at the Adam step its held-back loss chose: {T1.loc[(400, RN[0]), *
+
+<sub>P1 · predict · `16_cnns/03_tasks/03_convnext.ipynb`</sub>
 
 ## 22 — Time Series & Forecasting
 

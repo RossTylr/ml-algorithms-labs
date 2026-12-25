@@ -11066,3 +11066,112 @@ def test_continuous_ode_fit():
     fit = co.ode_fit(net, (y0[:40], u[:40], ts[:40], Y[:40], w[:40]), (y0[40:], u[40:], ts[40:], Y[40:], w[40:]),
                      epochs=60, batch=20, lr=0.05, steps=2)
     assert fit["val"][-1] < 0.01 * fit["val"][0] and 0 < fit["best"] <= 60
+
+
+# ── convnext (16.03.03) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import convnext as cx  # noqa: E402
+
+
+def _cx_hand_net():
+    """The docstrings' net: width 1, stem ('conv', 1) K = 1, c = 0; block dw3 (centre 1, c = −0.5) · relu; w = 1, b = −1."""
+    net = cx.cnx_init(("conv", 1), (("dw", 3), ("relu",)), blocks=1, width=1)
+    net["S"]["K"][:] = 1.0
+    net["P"][0][0]["K"][:] = 0.0
+    net["P"][0][0]["K"][0, 1, 1] = 1.0
+    net["P"][0][0]["c"][:] = -0.5
+    net["w"][:], net["b"][:] = 1.0, -1.0
+    return net
+
+
+def test_convnext_gelu():
+    assert cx.gelu([0, 1, -1, 3]) == approx([0, 0.841345, -0.158655, 2.995950], abs=1e-6)
+    x = np.linspace(-3, 3, 13)
+    assert cx._gelu_slope(x) == approx((cx.gelu(x + 1e-6) - cx.gelu(x - 1e-6)) / 2e-6, abs=1e-6)
+
+
+def test_convnext_layer_norm():
+    assert cx.layer_norm([1.0, 2, 3]) == approx([-1.224744, 0, 1.224744], abs=1e-5)
+    assert cx.layer_norm([1.0, 2, 3], g=2, b=1) == approx([-1.449489, 1, 3.449489], abs=1e-5)
+    assert cx.layer_norm([10.0, 20, 30]) == approx(cx.layer_norm([1.0, 2, 3]), abs=1e-6)
+
+
+def test_convnext_depthwise_same():
+    out = cx.depthwise_same(np.ones((1, 3, 3)), np.full((1, 3, 3), 1 / 9))[0, 0]
+    assert out == approx(np.array([[4, 6, 4], [6, 9, 6], [4, 6, 4]]) / 9)
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(2, 2, 5, 6))
+    K = np.zeros((2, 3, 3)); K[0, 1, 1], K[1, 1, 1] = 1, 2
+    out = cx.depthwise_same(X, K)
+    assert out[:, 0] == approx(X[:, 0]) and out[:, 1] == approx(2 * X[:, 1])
+    K, c = rng.normal(size=(2, 5, 5)), np.array([0.5, -1.0])
+    full = np.zeros((2, 2, 5, 5)); full[0, 0], full[1, 1] = K[0], K[1]                      # a full bank, zero off the diagonal
+    assert cx.depthwise_same(X, K, c) == approx(ar.conv_same(X, full, c))
+    with pytest.raises(ValueError):
+        cx.depthwise_same(X, K[:, :4, :4])
+
+
+def test_convnext_patchify():
+    out = cx.patchify(np.arange(16.0).reshape(1, 4, 4), np.ones((1, 2, 2)))[0, 0]
+    assert out == approx(np.array([[10, 18], [42, 50]]))
+    with pytest.raises(ValueError):
+        cx.patchify(np.zeros((1, 5, 4)), np.ones((1, 2, 2)))
+
+
+def test_convnext_cnx_init():
+    net = cx.cnx_init(("patch", 2), cx.CONVNEXT_BLOCK, blocks=1, width=8)
+    assert sum(a.size for a in cx._flat(net)) == 1017
+    res = cx.cnx_init(("conv", 3), cx.RESNET_BLOCK, blocks=1, width=4)
+    assert sum(a.size for a in cx._flat(res)) == 341
+    with pytest.raises(ValueError):
+        cx.cnx_init(("conv", 3), (("pw", 2),), blocks=1, width=4)
+
+
+def test_convnext_cnx_forward():
+    f = cx.cnx_forward(_cx_hand_net(), [[[0, 1], [1, 1]]])
+    assert f["h"][0, :, :, 0] == approx(np.array([[0, 1.5], [1.5, 1.5]])) and f["g"][0, 0] == approx(1.125)
+    assert f["z"][0] == approx(0.125) and f["p"][0] == approx(0.531209, abs=1e-6)
+
+
+def test_convnext_cnx_predict_proba():
+    p = cx.cnx_predict_proba(_cx_hand_net(), [[[0, 1], [1, 1]]] * 3, batch=2)
+    assert p == approx([0.531209] * 3, abs=1e-6) and cx.cnx_predict_proba(_cx_hand_net(), [[[0, 1], [1, 1]]], logit=True) == approx([0.125])
+
+
+def test_convnext_cnx_loss_grad():
+    out = cx.cnx_loss_grad(_cx_hand_net(), [[[0, 1], [1, 1]]], [1])
+    assert out["loss"] == approx(0.632599, abs=1e-6) and out["grads"]["w"][0] == approx(-0.527389, abs=1e-6)
+    assert out["grads"]["b"][0] == approx(-0.468791, abs=1e-6)
+    rng = np.random.default_rng(1)                                                        # every layer kind, against numerical slopes
+    X, y = rng.uniform(size=(3, 4, 4)), np.array([1, 0, 1])
+    for stem, block in ((("conv", 3), cx.RESNET_BLOCK), (("patch", 2), cx.CONVNEXT_BLOCK), (("patch", 2), (("dw", 3), ("pw", 2), ("relu",), ("pw", 1))),
+                        (("conv", 3), (("ln",), ("conv", 3), ("gelu",)))):
+        net = cx.cnx_init(stem, block, blocks=2, width=3, seed=3)
+        for d in [net["S"]] + [L for layers in net["P"] for L in layers]:
+            for key in d:
+                d[key] += rng.normal(0, 0.05, d[key].shape)
+        num = _numeric_grad(lambda: cx.cnx_loss_grad(net, X, y)["loss"], cx._flat(net))
+        got = cx._flat(cx.cnx_loss_grad(net, X, y)["grads"])
+        assert all(np.allclose(a, b, atol=1e-6) for a, b in zip(got, num)), (stem, block)
+
+
+def test_convnext_cnx_fit():
+    rng = np.random.default_rng(0)
+    y = np.tile([0, 1], 20)
+    X = rng.uniform(0, 0.2, (40, 6, 6))
+    X[y == 1, 2, 2] += 1                                                                  # a lesion is a bright pixel
+    zero = cx.cnx_fit(X, y, epochs=0)
+    assert len(zero["loss"]) == 1 and zero["best"] == 0
+    fit = cx.cnx_fit(X, y, stem=("patch", 2), block=cx.CONVNEXT_BLOCK, blocks=1, width=4, epochs=40, lr=0.02)
+    assert ((cx.cnx_predict_proba(fit["net"], X) > 0.5) == y).all() and fit["loss"][-1] < fit["loss"][0]
+    held = cx.cnx_fit(X, y, epochs=3, X_val=X[:10], y_val=y[:10])
+    assert held["val"].shape == (4,) and 0 <= held["best"] <= 3
+    quiet = cx.cnx_fit(X, y, epochs=3, X_val=X[:10], y_val=y[:10], train_loss=False)
+    assert np.isnan(quiet["loss"][1:3]).all() and quiet["loss"][[0, 3]] == approx(held["loss"][[0, 3]]) and quiet["best"] == held["best"]
+    assert all(np.array_equal(a, b) for a, b in zip(cx._flat(quiet["net"]), cx._flat(held["net"])))
+
+
+def test_convnext_cnx_cost():
+    c = cx.cnx_cost(cx.cnx_init(("patch", 2), cx.CONVNEXT_BLOCK, blocks=1, width=8), 16)
+    assert c["weights"] == 1017 and c["madds"] == 59912 and [m for _, m in c["layers"]] == [2048, 25088, 16384, 16384, 8]
+    c = cx.cnx_cost(cx.cnx_init(("conv", 3), cx.RESNET_BLOCK, blocks=1, width=4), 16)
+    assert c["weights"] == 341 and c["madds"] == 82948

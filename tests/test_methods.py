@@ -5162,6 +5162,99 @@ def test_autoencoders_rebuild_gaps():
     assert far[0] < far[1] < far[2] and far[2] / 1000 ** 2 == approx(1, abs=0.05)
 
 
+def _copy_first(book=None):
+    m = {"kind": "ae", "k": 1, "hidden": 0, "mean": np.zeros(2), "scale": 1.0,
+         "enc": [[np.array([[1.0], [0.0]]), np.zeros(1)]], "dec": [[np.array([[1.0, 0.0]]), np.zeros(2)]]}
+    if book is not None:
+        m.update(kind="vq", slots=1, dim=1, book=np.array(book, float))
+    return m
+
+
+def test_autoencoders_dae_loss_grad():
+    m = _copy_first()
+    o = aen.dae_loss_grad(m, [[2.0, 2.0]], [[1.0, 2.0]])
+    assert o["loss"] == pytest.approx(2.5)
+    for g, want in zip(o["grads"], ([[2], [2]], [1], [[2, -4]], [1, -2])):
+        np.testing.assert_allclose(g, want)
+    X = np.random.default_rng(0).normal(size=(6, 5))
+    f = aen.ae_init(X, 2, 4)
+    a, b = aen.dae_loss_grad(f, X, X), aen.ae_loss_grad(f, X)
+    assert a["loss"] == pytest.approx(b["loss"])
+    np.testing.assert_allclose(a["grads"][0], b["grads"][0])
+
+
+def test_autoencoders_dae_fit():
+    r = np.random.default_rng(0)
+    x = r.normal(size=(4000, 1))
+    m = aen.dae_fit(x, 1.0, 1, n_epochs=40, lr=0.01, X_val=r.normal(size=(500, 1)), keep_best=True)
+    slope = (aen.ae_decode(m, aen.ae_encode(m, [[1.0]])) - aen.ae_decode(m, aen.ae_encode(m, [[-1.0]])))[0, 0] / 2
+    assert slope == pytest.approx(0.5, abs=0.05)
+    t, g = r.normal(size=(20000, 1)), r.normal(size=(20000, 1))
+    assert np.mean((aen.ae_decode(m, aen.ae_encode(m, t + g)) - t) ** 2) == pytest.approx(0.5, abs=0.03)
+
+
+def test_autoencoders_vae_bounds():
+    m = {"kind": "vae", "k": 1, "hidden": 0, "mean": np.zeros(1), "scale": 1.0,
+         "enc": [[np.array([[0.5, 0.0]]), np.array([0.0, np.log(0.5)])]], "dec": [[np.array([[1.0]]), np.zeros(1)]]}
+    o = aen.vae_bounds(m, [[1.0]], 1.0, n_draws=20000)
+    assert o["kl"][0] == pytest.approx(0.221574, abs=1e-6)
+    assert o["fit"][0] == pytest.approx(-1.293939, abs=0.02)
+    assert o["iw"][0] == pytest.approx(-1.515512, abs=1e-6)          # exact posterior: every weight equals p(x)
+    m["enc"][0][1][1] = 0.0                                          # too wide a cloud: the ELBO drops, 'iw' does not
+    o = aen.vae_bounds(m, [[1.0]], 1.0, n_draws=20000)
+    assert o["elbo"][0] < -1.6 and o["iw"][0] == pytest.approx(-1.515512, abs=0.02)
+
+
+def test_autoencoders_vq_nearest():
+    book = [[0, 0], [2, 0]]
+    assert aen.vq_nearest([[0.9, 0], [1.2, 5], [1, 0]], book).tolist() == [0, 1, 0]
+    r = np.random.default_rng(0)
+    Z, B = r.normal(size=(7, 3, 2)), r.normal(size=(5, 2))
+    assert (aen.vq_nearest(Z, B) == np.argmin(((Z[:, :, None] - B) ** 2).sum(-1), -1)).all()
+
+
+def test_autoencoders_vq_init():
+    X = np.random.default_rng(0).normal(size=(30, 5))
+    m = aen.vq_init(X, 3, 16, dim=2)
+    assert m["enc"][-1][0].shape == (5, 6) and m["book"].shape == (16, 2)
+    Z = aen.ae_encode(m, X).reshape(-1, 2)
+    assert all(np.any(np.all(np.isclose(Z, b), 1)) for b in m["book"])
+
+
+def test_autoencoders_vq_loss_grad():
+    m = _copy_first([[0], [2]])
+    o = aen.vq_loss_grad(m, [[1.5, 0.0]])
+    assert o["idx"].tolist() == [[1]] and o["loss"] == pytest.approx(0.28125) and o["mse"] == pytest.approx(0.125)
+    np.testing.assert_allclose(o["grads"][0], [[0.5625], [0]])
+    np.testing.assert_allclose(o["grads"][2], [[1, 0]])
+    np.testing.assert_allclose(o["book_grad"], [[0], [0.5]])
+    # decoder and codebook gradients against finite differences (the encoder's is a surrogate, so not checked this way)
+    X = np.random.default_rng(1).normal(size=(8, 5))
+    m = aen.vq_init(X, 2, 4, dim=2, hidden=3)
+    o = aen.vq_loss_grad(m, X)
+    W, h = m["dec"][0][0], 1e-6
+    base = lambda: aen.vq_loss_grad(m, X)["mse"] / m["scale"] ** 2
+    W[1, 2] += h; up = base(); W[1, 2] -= 2 * h; dn = base(); W[1, 2] += h
+    assert o["grads"][4][1, 2] == pytest.approx((up - dn) / (2 * h), rel=1e-4)
+
+
+def test_autoencoders_vq_encode():
+    assert aen.vq_encode(_copy_first([[0], [2]]), [[1.5, 0], [0.4, 7]]).tolist() == [[1], [0]]
+
+
+def test_autoencoders_vq_decode():
+    m = _copy_first([[0], [2]])
+    np.testing.assert_allclose(aen.vq_decode(m, [[0], [1]]), [[0, 0], [2, 0]])
+
+
+def test_autoencoders_vq_fit():
+    X = np.array([[0.0, 0], [2, 2], [0, 0], [2, 2]])
+    m = aen.vq_fit(X, 1, 2, dim=1, n_epochs=800, lr=0.02, batch_size=4)
+    idx = aen.vq_encode(m, X).ravel()
+    assert idx[0] == idx[2] != idx[1] == idx[3]
+    assert np.mean((aen.vq_decode(m, idx) - X) ** 2) < 1e-3 and m["history"]["used"][-1] == 2
+
+
 def test_autoencoders_kl_normal():
     assert aen.kl_normal([0, 1, 0], [0, 0, math.log(4)]) == approx([0, 0.5, 0.806853], abs=1e-6)
     rng = np.random.default_rng(0)                                 # Monte Carlo: E_q[log q − log p]

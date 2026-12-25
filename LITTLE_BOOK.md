@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 155 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 156 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1414,6 +1414,16 @@ The familiar alternative is a stack of layers, one per hour, each adding its own
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `17_sequences/03_convolutional_sequences/02_neural_odes.ipynb`</sub>
+
+## 19 — Generative Models
+
+### Autoencoders — AE, VAE, β-VAE & VQ-VAE
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Width 8: error {m1.error[*
+
+<sub>P1 · predict · `19_generative/01_autoencoders/01_autoencoders_ae_vae_β_vae_vq_vae.ipynb`</sub>
 
 ## 20 — Graph Neural Networks
 

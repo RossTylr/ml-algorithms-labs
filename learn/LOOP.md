@@ -823,3 +823,12 @@
 - Fri 25 Dec 15:56 — 14.03.02 skeptic round 2 PASS; 0 standing, no review cell. Battery 100%; charged. Resume at: step 8 digest
 - Fri 25 Dec 16:00 — 14.03.02 pytest 1418 passed; step 8: digest entry added; LESSONS crediting bullet extended (score every arm on the same test copies), still 25. Battery 100%; charged. Resume at: step 9 ledger
 - Fri 25 Dec 16:00 — 14.03.02 ledger row written (BUILT, attempts 2, 13/13, skeptic PASS, 0 standing; 10347 s, including the lane B merge pause); status built. Battery 100%; charged. Resume at: step 11 commit
+- Fri 25 Dec 16:00 — 25.01.01 started; builder attempt 1 launched; battery 100%; charged. Resume at: step 2, builder
+- Fri 25 Dec 16:48 — 25.01.01 builder attempt 1 returned (its own validate PASS; lesion types defined from the true outline, an assumption it states). Step 3 gates: validate --execute (gates1.txt). Battery 100%; charged. Resume at: step 3 gates
+- Fri 25 Dec 16:55 — 25.01.01 step 3 ✓ 13/13 (gates1.txt, md5 unchanged fb1d6148…); no W2; pytest running; skeptic round 1 launched. Battery 100%; charged. Resume at: step 4, skeptic round 1 (round1.txt)
+- Fri 25 Dec 17:00 — 25.01.01 skeptic round 1: REVISE, F1–F4 + U1 (by file: round1.txt); pytest 1432 passed; pre-revision copy saved; revising builder (attempt 2) launched. Battery 100%; charged. Resume at: step 5, revising builder
+- Fri 25 Dec 17:35 — 25.01.01 revising builder returned: F1–F4 fixed (paired network-minus-reader line; five-clear arm); quiz Q5 aligned; its own validate PASS. Gates after revision: validate --execute (gates2.txt). Battery 97%; discharging. Resume at: step 5 gates after revision
+- Fri 25 Dec 17:44 — 25.01.01 gates after revision ✓ 13/13 (gates2.txt, md5 767dd199… unchanged); no W2; pytest running; skeptic round 2 launched. Battery 92%; discharging. Resume at: step 6, skeptic round 2 (round2.txt)
+- Fri 25 Dec 17:48 — 25.01.01 skeptic round 2 PASS; 0 standing, no review cell. Battery 89%; discharging. Resume at: step 8 digest
+- Fri 25 Dec 17:55 — 25.01.01 pytest 1432 passed; step 8: digest entry added; LESSONS rule-for-practice bullet extended (a rule's condition must be one a cell varied), still 25. Battery 85%; discharging. Resume at: step 9 ledger
+- Fri 25 Dec 17:55 — 25.01.01 ledger row written (BUILT, attempts 2, 13/13, skeptic PASS, 0 standing; 6471 s); status built. Battery 85%; discharging. Resume at: step 11 commit

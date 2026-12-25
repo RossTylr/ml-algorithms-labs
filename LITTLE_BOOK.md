@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 156 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 157 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1638,6 +1638,18 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `21_reinforcement_learning/06_advanced_rl/03_rlhf_dpo.ipynb`</sub>
+
+## 25 — Meta-Learning
+
+### Siamese, Prototypical, Matching & Relation Networks
+
+A dermatology nurse who has seen thousands of common lesions has not memorised each one; she has learnt what to look at: how big, what shape, where it lies in the picture. Shown one photograph each of five rare kinds she has never met, she can place a new lesion beside the photograph it most resembles. These four methods teach a computer model (a *network*) the same habit. Its first part, the *encoder*, turns every image patch (a small square cut from a scan) into a short list of numbers, its *embedding*, like a description card. Here a lesion's *type* is not a diagnosis but a label built from what the patch shows: its size (small, medium or large), its shape (tall, round or wide) and which quarter of the patch its centre falls in (upper or lower, left or right), so there are 3 × 3 × 2 × 2 = 36 types; *position* means place in the patch, not on the body. The network practises on thousands of small quizzes (*episodes*) built from *common* types, the ones it may train on: one example of each of five types (the *support*), then fifteen more patches of each (the *queries*), and it is marked on how many queries it names correctly. A test is *5-way 1-shot* when it offers five types with one example each; guessing gets 1 in 5 right. *Accuracy* is the share of queries named correctly. Each experiment is repeated on five *draws*, each with its own random choice of which 10 of the 36 types count as *rare* (never trained on, only tested; the other 26 are common); results give the mean over draws and its *standard error* (SE), a guide to how far that mean would move on fresh draws.
+
+The four differ in how a card is compared. A *Siamese* network sees two patches at a time and is told only "same type" or "different": same-type cards are pulled together, different ones pushed apart until they reach a set gap (the *margin*). Then a new patch goes to the example whose card is nearest, *nearest* meaning the smallest *distance*: the straight-line gap between two cards (*Euclidean*; *squared Euclidean* is that gap times itself, which keeps the same order), the sum of the gaps in each number (*Manhattan*), or how far the two lists point in different directions, whatever their size (*cosine*). A *prototypical* network averages each type's examples into one typical card (the *prototype*) and sends a new patch to the nearest prototype; with one example, the prototype is that example. A *matching* network compares a new patch with every example and gives each a share of its vote that grows with their likeness (*attention*); a setting called the *temperature* τ fixes how sharply the vote favours the closest example (smaller τ, sharper vote). A *relation* network replaces the fixed ruler with a second small network that learns to judge likeness itself (a *learned distance*). In every case the rare types are never trained on: the network's only knowledge of them is the one example (or five). As a yardstick, the *reader's measures* are the area, elongation and position of the bright spot that a simple rule marks on the image, compared by the same distances.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `25_meta_learning/01_metric/01_siamese_prototypical_matching_relation_networks.ipynb`</sub>
 
 ## 26 — AutoML & NAS
 

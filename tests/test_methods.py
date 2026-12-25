@@ -12278,3 +12278,149 @@ def test_contrastive_finetune_predict():
     beta = ssl.ridge_logistic(ctr.contrastive_encode(m, X), y, 1.0)
     z = beta[0] + ctr.contrastive_encode(m, X) @ beta[1:]
     assert ctr.finetune_predict(ctr.finetune_fit(m, X, y, steps=0), X) == approx(1 / (1 + np.exp(-z)))
+
+
+# ── fewshot ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import fewshot as fs  # noqa: E402
+
+
+def _fs_numgrad(f, X, eps=1e-6):
+    G = np.zeros_like(X)
+    for idx in np.ndindex(X.shape):
+        Xp, Xm = X.copy(), X.copy()
+        Xp[idx] += eps
+        Xm[idx] -= eps
+        G[idx] = (f(Xp) - f(Xm)) / (2 * eps)
+    return G
+
+
+def test_fewshot_shape_measures():
+    B = np.zeros((2, 5, 5))
+    B[0, 2, 1:4] = 1
+    r = fs.shape_measures(B)
+    assert r[0] == approx([3, 0.5 * math.log(9), 2, 2])
+    assert r[1, 0] == 0 and np.isnan(r[1, 1:]).all()
+
+
+def test_fewshot_sample_episode():
+    s, ys, q, yq, t = fs.sample_episode([0, 0, 1, 1, 2, 2], [0, 1, 2], 3, 1, 1, np.random.default_rng(0))
+    lab = np.array([0, 0, 1, 1, 2, 2])
+    assert sorted(np.r_[s, q]) == list(range(6)) and list(ys) == [0, 1, 2] and list(yq) == [0, 1, 2]
+    assert np.array_equal(lab[s], lab[q]) and np.array_equal(lab[s], t)
+    sup = np.array([1, 0, 1, 0, 1, 0], bool)
+    s, ys, q, yq, t = fs.sample_episode(lab, [0, 1, 2], 3, 1, 1, np.random.default_rng(0), sup, ~sup)
+    assert list(s) == [2 * int(x) for x in t] and list(q) == [2 * int(x) + 1 for x in t]
+
+
+def test_fewshot_make_episodes():
+    lab = np.repeat(np.arange(6), 5)
+    a, b = fs.make_episodes(lab, range(6), 3, 1, 2, 4, seed=3), fs.make_episodes(lab, range(6), 3, 1, 2, 4, seed=3)
+    assert len(a) == 4 and all(np.array_equal(x[0], y[0]) and np.array_equal(x[2], y[2]) for x, y in zip(a, b))
+
+
+def test_fewshot_distance_matrix():
+    assert fs.distance_matrix([[0, 0]], [[3, 4], [1, 0]], "euclidean") == approx(np.array([[5, 1]]))
+    assert fs.distance_matrix([[0, 0]], [[3, 4], [1, 0]], "sqeuclidean") == approx(np.array([[25, 1]]))
+    assert fs.distance_matrix([[0, 0]], [[3, 4], [1, 0]], "manhattan") == approx(np.array([[7, 1]]))
+    assert fs.distance_matrix([[1, 0]], [[3, 4], [0, 2]], "cosine") == approx(np.array([[0.4, 1]]))
+
+
+def test_fewshot_class_prototypes():
+    Z, y = [[0, 0], [2, 2], [5, 1]], [0, 0, 1]
+    assert fs.class_prototypes(Z, y, 2) == approx(np.array([[1, 1], [5, 1]]))
+    assert fs.class_prototypes(Z, y, 2, "sum") == approx(np.array([[2, 2], [5, 1]]))
+
+
+def test_fewshot_prototype_loss():
+    r = fs.prototype_loss([[0, 0]], [0], [[0, 0], [1, 0]], [0, 1], 2)
+    assert r["loss"] == approx(0.313262, abs=1e-6) and r["P"][0] == approx([0.731059, 0.268941], abs=1e-6)
+    g = np.random.default_rng(4)
+    Zq, Zs, yq, ys = g.normal(size=(5, 3)), g.normal(size=(4, 3)), np.array([0, 1, 1, 0, 1]), np.array([0, 1, 0, 1])
+    r = fs.prototype_loss(Zq, yq, Zs, ys, 2)
+    assert r["dZq"] == approx(_fs_numgrad(lambda a: fs.prototype_loss(a, yq, Zs, ys, 2)["loss"], Zq), abs=1e-7)
+    assert r["dZs"] == approx(_fs_numgrad(lambda a: fs.prototype_loss(Zq, yq, a, ys, 2)["loss"], Zs), abs=1e-7)
+
+
+def test_fewshot_matching_loss():
+    r = fs.matching_loss([[1, 0]], [0], [[1, 0], [0, 1]], [0, 1], 2)
+    assert r["loss"] == approx(0.313262, abs=1e-6)
+    g = np.random.default_rng(5)
+    Zq, Zs, yq, ys = g.normal(size=(5, 3)), g.normal(size=(4, 3)), np.array([0, 1, 1, 0, 1]), np.array([0, 1, 0, 1])
+    r = fs.matching_loss(Zq, yq, Zs, ys, 2, 0.5)
+    assert r["dZq"] == approx(_fs_numgrad(lambda a: fs.matching_loss(a, yq, Zs, ys, 2, 0.5)["loss"], Zq), abs=1e-7)
+    assert r["dZs"] == approx(_fs_numgrad(lambda a: fs.matching_loss(Zq, yq, a, ys, 2, 0.5)["loss"], Zs), abs=1e-7)
+
+
+def test_fewshot_contrastive_pair_loss():
+    r = fs.contrastive_pair_loss([[0, 0], [0, 0]], [[3, 4], [0, 0.5]], [1, 0], 1.0)
+    assert r["loss"] == approx(6.3125) and r["d"] == approx([5, 0.5])
+    g = np.random.default_rng(6)
+    A, B, same = g.normal(size=(6, 3)) * 0.3, g.normal(size=(6, 3)) * 0.3, np.array([1, 0, 1, 0, 0, 1])
+    r = fs.contrastive_pair_loss(A, B, same, 1.0)
+    assert r["dZa"] == approx(_fs_numgrad(lambda a: fs.contrastive_pair_loss(a, B, same)["loss"], A), abs=1e-7)
+    assert r["dZb"] == approx(_fs_numgrad(lambda b: fs.contrastive_pair_loss(A, b, same)["loss"], B), abs=1e-7)
+
+
+def test_fewshot_relation_loss():
+    zero = [[np.zeros((4, 3)), np.zeros(3)], [np.zeros((3, 1)), np.zeros(1)]]
+    r = fs.relation_loss(zero, [[1.0, 2]], [0], [[0.5, 0], [1, 1]], [0, 1], 2)
+    assert r["loss"] == approx(0.25) and np.allclose(r["dZq"], 0) and np.allclose(r["dZs"], 0)
+    g = np.random.default_rng(7)
+    rel = [[g.normal(size=(6, 4)), g.normal(size=4)], [g.normal(size=(4, 1)), g.normal(size=1)]]
+    Zq, Zs, yq, ys = g.normal(size=(3, 3)), g.normal(size=(4, 3)), np.array([0, 1, 1]), np.array([0, 1, 0, 1])
+    r = fs.relation_loss(rel, Zq, yq, Zs, ys, 2)
+    assert r["dZq"] == approx(_fs_numgrad(lambda a: fs.relation_loss(rel, a, yq, Zs, ys, 2)["loss"], Zq), abs=1e-7)
+    assert r["dZs"] == approx(_fs_numgrad(lambda a: fs.relation_loss(rel, Zq, yq, a, ys, 2)["loss"], Zs), abs=1e-7)
+    W0 = rel[0][0]
+    num = _fs_numgrad(lambda w: fs.relation_loss([[w, rel[0][1]], rel[1]], Zq, yq, Zs, ys, 2)["loss"], W0)
+    assert r["grads"][0] == approx(num, abs=1e-7)
+
+
+def _fs_data():
+    g = np.random.default_rng(0)
+    X = g.uniform(0, 0.2, (60, 4, 4))
+    lab = np.repeat(np.arange(6), 10)
+    for c in range(6):
+        X[lab == c, c // 2, c % 4] += 0.8
+    return X, lab
+
+
+def test_fewshot_fewshot_fit():
+    X, lab = _fs_data()
+    a, b = (fs.fewshot_fit(X, lab, [0, 1, 2, 3], episodes=0, hidden=3, dim=2, seed=1) for _ in range(2))
+    assert np.array_equal(a["enc"][0][0], b["enc"][0][0]) and len(a["hist"]["loss"]) == 0
+    assert a["mean"] == approx(X[lab < 4].reshape(40, -1).mean(0)) and a["scale"] == approx(X[lab < 4].std())
+    for method in ("siamese", "proto", "matching", "relation"):
+        m = fs.fewshot_fit(X, lab, [0, 1, 2, 3], method, episodes=5, n_way=3, n_query=2, pairs=8, hidden=3, dim=2,
+                           seed=1)
+        assert len(m["hist"]["loss"]) == 5 and not np.array_equal(m["enc"][0][0], a["enc"][0][0])
+    fr = fs.fewshot_fit(X, lab, [0, 1, 2, 3], "relation", episodes=5, n_way=3, n_query=2, encoder=a, freeze=True)
+    assert np.array_equal(fr["enc"][0][0], a["enc"][0][0]) and "rel" in fr
+
+
+def test_fewshot_fewshot_encode():
+    X, lab = _fs_data()
+    m = fs.fewshot_fit(X, lab, [0, 1, 2, 3], episodes=0, hidden=3, dim=2, seed=0)
+    (W1, b1), (W2, b2) = m["enc"]
+    Xs = (X.reshape(60, -1) - m["mean"]) / m["scale"]
+    assert fs.fewshot_encode(m, X) == approx(np.tanh(Xs @ W1 + b1) @ W2 + b2)
+
+
+def test_fewshot_fewshot_scores():
+    Xq, Xs, ys = [[0.0, 0]], [[1.0, 0], [3, 0], [2, 0]], [0, 0, 1]
+    assert fs.fewshot_scores(None, Xq, Xs, ys, 2, "prototype", "euclidean") == approx(np.array([[-2, -2]]))
+    assert fs.fewshot_scores(None, Xq, Xs, ys, 2, "nearest", "euclidean") == approx(np.array([[-1, -2]]))
+    assert fs.fewshot_scores(None, [[1.0, 0]], [[1.0, 0], [0, 1]], [0, 1], 2, "matching")[0] == approx(
+        [0.731059, 0.268941], abs=1e-6)
+    m = {"enc": [[np.eye(1), np.zeros(1)]], "mean": np.zeros(1), "scale": 1.0,
+         "rel": [[np.array([[1.0], [0.0]]), np.zeros(1)], [np.array([[1.0]]), np.zeros(1)]]}   # r = σ(tanh(C))
+    s4 = 1 / (1 + math.exp(-math.tanh(4)))
+    s2 = 1 / (1 + math.exp(-math.tanh(2)))
+    assert fs.fewshot_scores(m, [[0.0]], [[1.0], [3.0]], [0, 0], 1, "relation")[0, 0] == approx(s4)
+    assert fs.fewshot_scores(m, [[0.0]], [[1.0], [3.0]], [0, 0], 1, "relation", reduce="mean")[0, 0] == approx(s2)
+
+
+def test_fewshot_episode_accuracy():
+    X = np.array([[0.0], [1], [10], [11]])
+    ep = [(np.array([0, 2]), np.array([0, 1]), np.array([1, 3]), np.array([0, 1]), np.array([0, 1]))]
+    assert fs.episode_accuracy(None, X, ep, "prototype", "euclidean")["acc"] == approx([1.0])

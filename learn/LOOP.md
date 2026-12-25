@@ -750,3 +750,5 @@
 - Fri 25 Dec 13:03 — 14.03.01 skeptic round 2 REVISE (F1 🗣️: MixMatch collapse claimed for every arm; F2 DOMINGOS: the λ_U 10 draw that drifted late). pytest 1295 passed. Step 7: review cell written. Battery 67%; charging. Resume at: step 8 digest
 - Fri 25 Dec 13:04 — 14.03.01 step 8: digest entry added; LESSONS bullet 3 extended (a behaviour seen in one arm), still 25. Battery 67%; charging. Resume at: step 9 ledger
 - Fri 25 Dec 13:04 — 14.03.01 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 2 standing; 10416 s); status built. Battery 67%; charging. Resume at: step 11 commit
+- Fri 25 Dec 13:04 — 14.03.02 started (teach-back); builder attempt 1 launched; battery 67%; charging. Resume at: step 2, builder
+- Fri 25 Dec 13:21 — Ross approved renaming lane B's advancedrl test alias to arl and retrying the lane B merge. 14.03.02's builder stopped at its start (13:04–13:21, probes only; its contrastive.py held in scratch/14.03.02) so main is clean for the merge; it resumes after. Battery 72%; charging. Resume at: lane B merge step 1

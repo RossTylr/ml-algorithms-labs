@@ -13932,3 +13932,71 @@ def test_attribution_top_pixels():
     T = atb.top_pixels(np.zeros((50, 2, 2)), 1)                                           # ties: one pixel each, chosen at random
     assert (T.reshape(50, -1).sum(1) == 1).all() and len({tuple(t.ravel()) for t in T}) > 1
     assert atb.top_pixels([[[1, 1], [0, 0]], [[0, 0], [5, 4]]], [1, 2]).reshape(2, -1).sum(1).tolist() == [1, 2]
+
+
+# ── mechanistic (27.03.02) ──────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import mechanistic as mi  # noqa: E402
+
+
+def test_mechanistic_neuron_lines():
+    W = np.array([[[6.0, 0.0], [6.0, -4.0]]])                                              # (starts, in, out): w = (6, 6) and (0, -4)
+    r = mi.neuron_lines([[W, np.array([[[-3.0, 2.0]]])]])
+    assert r["angle"] == approx([45, -90]) and r["offset"] == approx([3 / (6 * math.sqrt(2)), -0.5])
+    assert r["slope"] == approx([math.sqrt(72), 4]) and r["from_diagonal"] == approx([0, 45]) and r["from_axis"] == approx([45, 0])
+    with pytest.raises(ValueError):
+        mi.neuron_lines([[np.ones((1, 3, 2)), np.zeros((1, 1, 2))]])
+
+
+def test_mechanistic_activation_max():
+    net = [[np.array([[[6.0], [6.0]]]), np.array([[[-3.0]]])], [np.array([[[1.0]]]), np.array([[[0.0]]])]]
+    r = mi.activation_max(net, 1, 0, -1, 1)
+    assert r["x"] == approx([1, 1]) and r["h"] == approx(1 / (1 + math.exp(-9))) and r["path"][0] == approx([0, 0])
+    xor = [[np.array([[[6.0, -6.0], [-6.0, 6.0]]]), np.full((1, 1, 2), -3.0)], [np.array([[[8.0], [8.0]]]), np.array([[[-4.0]]])]]
+    out = mi.activation_max(xor, 2, 0, 0, 1, x0=[0.6, 0.4])                                   # the output neuron: towards (1, 0)
+    assert out["x"] == approx([1, 0]) and out["h"] == approx(nn.mlp_predict_proba(xor, [[1, 0]])[0, 0])
+
+
+def test_mechanistic_top_patients():
+    assert mi.top_patients([[0.1, 0.9], [0.8, 0.2], [0.5, 0.5]], 2).tolist() == [[1, 2], [0, 2]]
+    assert mi.top_patients([[1, 0], [1, 0]], 1).tolist() == [[0], [0]]                       # ties by patient order
+
+
+def test_mechanistic_linear_probe():
+    H, c = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], float), np.array([0, 1, 0, 1])
+    r = mi.linear_probe(H, c, H, c)
+    assert r["direction"] == approx([0, 1], abs=1e-9) and r["auc"] == approx(1.0)
+    assert mi.linear_probe(H, 1 - c, H, 1 - c)["direction"] == approx([0, -1], abs=1e-9)
+    rng = np.random.default_rng(3)                                                          # a concept the layer does not hold: AUC near 0.5
+    Z = rng.normal(size=(400, 2))
+    assert abs(mi.linear_probe(Z[:200], rng.integers(0, 2, 200), Z[200:], rng.integers(0, 2, 200))["auc"] - 0.5) < 0.1
+
+
+def test_mechanistic_remove_direction():
+    assert mi.remove_direction([[1, 2], [3, 4]], [1, 0], [2, 3]).tolist() == [[2, 2], [2, 4]]
+    H, u, v = np.random.default_rng(4).normal(size=(5, 3)), np.array([1.0, -1, 0]), np.array([1.0, 1, 2])   # v ⊥ u: readout unchanged
+    assert mi.remove_direction(H, u) @ v == approx(H @ v)
+    assert mi.remove_direction(H, 3 * u) @ u == approx(np.full(5, (H.mean(0) @ u)))            # flat along u; u's length does not matter
+
+
+def test_mechanistic_switch_forward():
+    xor = [[np.array([[[6.0, -6.0], [-6.0, 6.0]]]), np.full((1, 1, 2), -3.0)], [np.array([[[8.0], [8.0]]]), np.array([[[-4.0]]])]]
+    p = mi.switch_forward(xor, [[1, 0], [0, 0]])
+    assert p[0] == approx([1 / (1 + math.exp(-4)), 1 / (1 + math.exp(4))])
+    sharp = [[xor[0][0] * 100, xor[0][1] * 100], xor[1]]                                     # very sharp neurons: switches = network
+    assert mi.switch_forward(sharp, [[1, 0], [0, 1], [0.2, 0.9]]) == approx(nn.mlp_predict_proba(sharp, [[1, 0], [0, 1], [0.2, 0.9]]))
+
+
+def test_mechanistic_switch_gap():
+    xor = [[np.array([[[6.0, -6.0], [-6.0, 6.0]]]), np.full((1, 1, 2), -3.0)], [np.array([[[8.0], [8.0]]]), np.array([[[-4.0]]])]]
+    g = mi.switch_gap(xor, [[1, 0], [0, 0]])
+    assert g["switch_logit"][0] == approx([4, -4]) and g["net_logit"][0] == approx([3.621580, -3.241186], abs=1e-6)
+    assert g["bound"][0] == approx([0.380394, 0.758814], abs=1e-6)
+    sig = lambda z: 1 / (1 + np.exp(-z))                                                   # agrees with switch_forward and the network
+    assert sig(g["switch_logit"]) == approx(mi.switch_forward(xor, [[1, 0], [0, 0]])) and sig(g["net_logit"]) == approx(nn.mlp_predict_proba(xor, [[1, 0], [0, 0]]))
+    net, X = nn.mlp_init([2, 4, 1], 3, spread=8.0, seed=5), np.random.default_rng(6).uniform(-1, 1, (200, 2))   # the bound always holds
+    r = mi.switch_gap(net, X)
+    assert (np.abs(r["net_logit"] - r["switch_logit"]) <= r["bound"] + 1e-12).all()
+    safe = r["bound"] < np.abs(r["switch_logit"])
+    assert ((r["net_logit"] > 0) == (r["switch_logit"] > 0))[safe].all()
+    with pytest.raises(ValueError):
+        mi.switch_gap(nn.mlp_init([2, 3, 3, 1], 1, seed=1), X)

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 172 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 173 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1864,6 +1864,14 @@ A radiographer who calls a film abnormal can be asked to point at what they saw.
 > 📈 *Seed 42, {L.sum()} lesions: the hottest pixel lay in the lesion for {P[*
 
 <sub>P1 · explain · `27_explainability/03_deep/01_grad_cam_integrated_gradients_attention_viz.ipynb`</sub>
+
+### Mechanistic Interpretability
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Start {BEST}: its four neurons face within {FD[BEST].max():.1f} deg of a diagonal (two sums, two differences), none nearer than {45 - FD[BEST].max():.1f} deg to an axis*
+
+<sub>P1 · explain · `27_explainability/03_deep/02_mechanistic_interpretability.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

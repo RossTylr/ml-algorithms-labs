@@ -1007,3 +1007,6 @@
 - Sat 26 Dec 19:39 — 27.03.02 skeptic round 2 REVISE (1 standing, 1 unknown); review cell written; G16 checked; battery 97%; charging. Resume at: step 8, digest
 - Sat 26 Dec 19:39 — 27.03.02 digest added; lesson merged (25 bullets); battery 97%; charging. Resume at: step 9, ledger
 - Sat 26 Dec 19:39 — 27.03.02 ledger added; status built; battery 97%; charging. Resume at: step 11, commit
+- Sat 26 Dec 19:39 — 27.03.02 committed (f5bfbaa), BUILT attempts=2 skeptic=REVISE standing=1; lane A list (19.05 27) finished; waiting for lane C (28.06.01 started 19:38) to finish, then merge lane C, wall-clock re-run, 29.06.01; battery 97%; charging. Resume at: wait for lane C run.sh, then merge
+- Sat 26 Dec 19:40 — wall-clock re-run list drafted (main, since 2fd3a4b): 17.03.01 18.03.01 18.03.02 18.03.03 18.03.04 20.01.01 20.02.01 21.03.01 25.02.01 26.02.01; lane C batch 3 (22.04.01 28.05.01 28.05.02 28.06.01) to scan after its merge; battery 97%; charging. Resume at: wait for lane C run.sh, then merge
+- Sat 26 Dec 20:14 — lane C run.sh done (4 notebooks: 22.04.01 28.05.01 28.05.02 28.06.01); merging lane C; battery 100%; charged. Resume at: merge lane C, steps 1–5

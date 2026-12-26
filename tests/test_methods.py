@@ -13660,3 +13660,125 @@ def test_statespace_seq_stored():
     assert ssm.seq_stored(ssm.seq_init(1, 1, "attention", hidden=2, blocks=1, heads=1), 10) == 40
     _, state = ssm.seq_stream(one, np.ones((1, 1), np.float32))
     assert state["h"][0].size == 12
+
+
+# ── automl ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import automl as aml  # noqa: E402
+
+
+def _am_hand_net():
+    """The docstrings' network: width 1, one edge, identity stem and K3, c3 = −0.25, K5 zero, w = 2, b = −1."""
+    net = aml.cell_init(1, 1, seed=0)
+    eye = np.zeros((1, 1, 3, 3)); eye[0, 0, 1, 1] = 1
+    net["K0"], net["c0"], net["K3"], net["c3"] = eye.copy(), np.zeros(1), [eye.copy()], [np.array([-0.25])]
+    net["K5"], net["c5"], net["w"], net["b"] = [np.zeros((1, 1, 5, 5))], [np.zeros(1)], np.array([2.0]), np.array([-1.0])
+    return net
+
+
+def test_automl_arch_space():
+    assert aml.arch_space(2, 2) == [(0, 0), (0, 1), (1, 0), (1, 1)]
+    S = aml.arch_space(3, 4)
+    assert len(S) == 64 and S[27] == (1, 2, 3)
+    J = aml.arch_space(n_ops=(4, 4, 4, 2))
+    assert len(J) == 128 and J[55] == (1, 2, 3, 1)
+
+
+def test_automl_softmax_rows():
+    assert aml.softmax_rows([0, 0, 0, 0]) == approx(np.full((1, 4), 0.25))
+    assert aml.softmax_rows([[LN3, 0]]) == approx(np.array([[0.75, 0.25]]))
+
+
+def test_automl_cell_init():
+    net = aml.cell_init(3, 4)
+    sizes = [net["K0"].size, net["c0"].size, net["w"].size, net["b"].size] + [a.size for k in ("K3", "c3", "K5", "c5") for a in net[k]]
+    assert sum(sizes) == 1701
+    used = aml._params(net, (0, 3, 3))
+    assert sum(a.size for a in aml._get(net, used)) == 193
+
+
+def test_automl_cell_forward():
+    f = aml.cell_forward(_am_hand_net(), np.array([[[0.0, 1.0], [1.0, 1.0]]]), np.full((1, 4), 0.25))
+    assert f["h"][0, :, :, 0] == approx(np.array([[0.1875, 0.6875], [0.6875, 0.6875]]))
+    assert f["g"][0, 0] == approx(0.5625) and f["z"][0] == approx(0.125) and f["p"][0] == approx(0.531209, abs=1e-6)
+
+
+def test_automl_cell_predict_proba():
+    assert aml.cell_predict_proba(_am_hand_net(), np.array([[[0.0, 1.0], [1.0, 1.0]]]), np.full((1, 4), 0.25)) == approx([0.531209], abs=1e-6)
+
+
+def test_automl_cell_loss_grad():
+    r = aml.cell_loss_grad(_am_hand_net(), np.array([[[0.0, 1.0], [1.0, 1.0]]]), [1], np.full((1, 4), 0.25), need_mix=True)
+    assert r["loss"] == approx(0.632599, abs=1e-6) and r["grads"]["w"] == approx([-0.263695], abs=1e-6)
+    assert r["dmix"][0] == approx([-0.468791, 0, -0.937582, -0.703186], abs=1e-6)
+    rng = np.random.default_rng(0)                                   # against central differences, every operation in use
+    X, y, net, m = rng.random((5, 6, 6)), np.array([1, 0, 1, 0, 1]), aml.cell_init(2, 3, seed=1), aml.softmax_rows(rng.normal(size=(2, 4)))
+    g = aml.cell_loss_grad(net, X, y, m, need_mix=True)
+    A = net["K5"][0]; num = np.zeros_like(A)
+    for i in itertools.product(*map(range, A.shape)):
+        old = A[i]; A[i] = old + 1e-6; a = aml.cell_loss_grad(net, X, y, m)["loss"]; A[i] = old - 1e-6; b = aml.cell_loss_grad(net, X, y, m)["loss"]; A[i] = old
+        num[i] = (a - b) / 2e-6
+    assert g["grads"]["K5"][0] == approx(num, abs=1e-7)
+    dm = np.zeros_like(m)
+    for i in itertools.product(range(2), range(4)):
+        mm = m.copy(); mm[i] += 1e-6; a = aml.cell_loss_grad(net, X, y, mm)["loss"]; mm[i] -= 2e-6; dm[i] = (a - aml.cell_loss_grad(net, X, y, mm)["loss"]) / 2e-6
+    assert g["dmix"] == approx(dm, abs=1e-7)
+
+
+def test_automl_arch_fit():
+    rng = np.random.default_rng(0)
+    y = np.tile([0, 1], 20)
+    X = rng.uniform(0, 0.2, (40, 5, 5))
+    X[y == 1, 2, 2] += 1                                                                  # a lesion is a bright centre pixel
+    zero = aml.arch_fit(X, y, (2, 3, 3), epochs=0)
+    assert len(zero["loss"]) == 1 and zero["best"] == 0
+    fit = aml.arch_fit(X, y, (2, 3, 3), epochs=40)
+    assert ((aml.cell_predict_proba(fit["net"], X, fit["mix"]) > 0.5) == y).all()
+    start = aml.cell_init(3, 4)
+    assert all(np.array_equal(a, b) for a, b in zip(fit["net"]["K3"], start["K3"]))        # unchosen filters never move
+    held = aml.arch_fit(X, y, (0, 3, 3), epochs=3, X_val=X[:10], y_val=y[:10])
+    assert held["val"].shape == (4,) and 0 <= held["best"] <= 3
+
+
+def test_automl_darts_step():
+    net = _am_hand_net()
+    alpha, X = np.zeros((1, 4)), np.array([[[0.0, 1.0], [1.0, 1.0]]])
+    sw = {}
+    r = aml.darts_step(net, alpha, X, [1], X, [1], sw, {}, lr_w=0.0, lr_a=0.003)                 # lr_w 0: the weights stay
+    assert r["dalpha"][0] == approx([0.014650, 0.131847, -0.102548, -0.043949], abs=1e-6)
+    assert alpha[0] == approx([-0.003, -0.003, 0.003, 0.003], abs=1e-8)
+
+
+def test_automl_darts_fit():
+    rng = np.random.default_rng(0)
+    X, y = rng.random((8, 5, 5)), np.tile([0, 1], 4)
+    r = aml.darts_fit(X, y, X, y, epochs=0)
+    assert r["mix"] == approx(np.full((3, 4), 0.25)) and r["arch"] == (0, 0, 0) and r["history"].shape == (1, 3, 4)
+    r2 = aml.darts_fit(X, y, X, y, epochs=2, batch=4)
+    assert r2["history"].shape == (3, 3, 4) and r2["mix"].sum(1) == approx(np.ones(3))
+
+
+def test_automl_mutate():
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        c = aml.mutate((0, 0, 0), 4, rng)
+        assert sum(a != 0 for a in c) == 1
+        d = aml.mutate((3, 3, 3, 1), (4, 4, 4, 2), rng)
+        assert sum(a != b for a, b in zip(d, (3, 3, 3, 1))) == 1 and d[3] in (0, 1) and (d[3] == 0 or d[:3] != (3, 3, 3))
+
+
+def test_automl_evolution_search():
+    score = lambda a, rng: sum(o != 3 for o in a)
+    r = aml.evolution_search(score, (3, 3, 3), 4, 1)
+    assert r["archs"] == [(3, 3, 3)] and r["scores"][0] == 0 and r["pick"] == 0
+    f = aml.evolution_search(score, (3, 3, 3), 4, 30, mode="fixed")
+    assert all(sum(o != 3 for o in a) <= 1 for a in f["archs"])
+    e = aml.evolution_search(score, (3, 3, 3), 4, 30, mode="evolution")
+    assert e["scores"][e["pick"]] == 3 and (np.diff(e["scores"][e["best_so_far"]]) >= 0).all()
+    rs = aml.evolution_search(score, (3, 3, 3), 4, 5, mode="random", space=aml.arch_space())
+    assert len(rs["archs"]) == 5
+
+
+def test_automl_ensemble_selection():
+    r = aml.ensemble_selection(np.array([[0.9, 0.6], [0.2, 0.4]]), [1, 0], size=2)
+    assert r["order"] == [0, 0] and r["loss"] == approx([0.164252, 0.164252], abs=1e-6) and r["weights"] == approx([1.0, 0.0])
+    assert aml._logloss(np.array([1, 0]), np.array([0.75, 0.30])) == approx(0.322179, abs=1e-6)

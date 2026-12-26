@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 169 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 170 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1798,6 +1798,18 @@ The model here predicts readmission by adding up many small decision trees — f
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `26_automl/01_hpo/01_hyperparameter_optimisation_grid_random_bayesian_hyperband.ipynb`</sub>
+
+### NAS, DARTS & AutoML Frameworks
+
+The lesion classifier here is a small *neural network*: layers that each pass a scan patch through a simple operation and hand the result on, the last giving the chance that the patch holds a lesion. Someone must choose the layers before any learning: the network's *architecture*, or *design*. *Neural architecture search* (NAS) lets a computer choose. Think of a ward kitchen planning a three-course meal with four dishes on offer for each course. Each course is an *edge* of the network; the four dishes are its candidate *operations*: a small square of weights slid over the patch (a 3 × 3 *convolution*, conv3), a wider one (5 × 5, conv5), keeping the brightest value in each small neighbourhood (pool3), or passing the patch on untouched (skip). *Training* nudges the weights, a little at a time, to shrink the network's mistakes on *training patches*. A weight's *slope* is how much the mistakes change when that weight is turned up a touch; its sign says which way to nudge. The *learning rate* sets the size of each nudge (*Adam*, the rule used here, also scales each weight's nudge by how steady its slope has been), and the *start* is the random weights it begins from. One trained network is a *copy*; the copy kept is the one that did best on *validation patches* it never learnt from.
+
+Three ways to search, each allowed the same number of tries. *Evolution* keeps a record of every meal tried and its score, takes a good recent one, changes one dish and tries that. *No evolution* changes one dish of the starting meal every time, so nothing learnt is built on. *Random search* draws meals at random. *DARTS* (differentiable architecture search) cooks all four dishes on every course at once and serves a blend, with a *share* for each dish; the shares come from a score per dish, α, turned into shares that add to one. The shares are learnt alongside the weights, judged on the validation patches, and at the end each course keeps its dish with the largest share. One network holding every design, the *supernet*, costs several training runs rather than one per design (Experiment 2 times both), but every design then uses the same *shared weights*; a design scored with them, never trained on its own, gets a *one-shot* score. An *AutoML framework* does the same for ordinary prediction models: it tries model families (logistic regression, forests of decision trees, boosting, nearest neighbours) and their settings, then seats the best on a panel, an *ensemble*, whose averaged answer it gives.
+
+Every model is scored by the *AUC*: the chance that a patient with the condition is ranked above one without it, where a coin toss scores one half and a perfect ranking scores one. A *cut-off* on the chance turns it into a yes or no: *sensitivity* is the share of patients with the condition who are flagged, *specificity* the share without it who are cleared. The *standard deviation* (SD) is a typical distance of values from their average; the *standard error* (SE) of an estimate is how far it would typically move if the study were rerun. A search picks its winner on validation patients, so the winner's validation score can flatter it, like the best of several readings; the honest score, the *fresh* AUC, comes from new patients the search never saw.
+
+> 📈 *Design ranks agreed little: ρ = {rho:.2f} between the rates; 2 starts against 3,\nmedian ρ {np.median(HALF[0]):.2f} within {RATES[0]}, {np.median(HALF[1]):.2f} within {RATES[1]}, {np.median(HALF[2]):.2f} across. SD over a\ndesign*
+
+<sub>P1 · predict · `26_automl/02_nas/01_nas_darts_automl_frameworks.ipynb`</sub>
 
 ## 27 — Explainability
 

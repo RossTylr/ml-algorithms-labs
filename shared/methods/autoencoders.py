@@ -13,13 +13,17 @@ squared error per feature, averaged over patients, so it is comparable with PCA'
 hidden = 0 both halves are single linear maps: a linear autoencoder (or a linear VAE).
 
 Cost: one epoch is O(n·(p·h + h·k)) multiply-adds forwards and about twice that backwards; memory O(B·h + p·h) for a
-mini-batch of B. Everything is float64."""
+mini-batch of B. Everything is float64.
+
+Added for module 19 (Generative Models, 19.01.01), at the end of the file: the denoising autoencoder, the ELBO and the
+importance-weighted bound on a VAE's log-likelihood, and the VQ-VAE (a code made of codebook numbers)."""
 from __future__ import annotations
 
 import numpy as np
 
 __all__ = ["adam_step", "ae_init", "ae_loss_grad", "ae_fit", "ae_encode", "ae_decode", "rebuild_gaps", "kl_normal", "vae_loss_grad",
-           "vae_fit", "vae_posterior", "traverse", "signal_kept"]
+           "vae_fit", "vae_posterior", "traverse", "signal_kept", "dae_loss_grad", "dae_fit", "vae_bounds", "vq_nearest",
+           "vq_init", "vq_loss_grad", "vq_fit", "vq_encode", "vq_decode"]
 
 SEED = 42
 
@@ -413,3 +417,238 @@ def signal_kept(X, X0, R, R0) -> np.ndarray:
     dd = np.sum(d * d, 1)
     with np.errstate(invalid="ignore", divide="ignore"):
         return np.where(dd > 0, np.sum(r * d, 1) / dd, np.nan)
+
+
+# ── denoising, likelihood bounds and vector quantisation (19.01.01) ─────────────────────────────────────────────────
+def dae_loss_grad(model: dict, X_in, X_target) -> dict:
+    """The denoising loss: rebuild one version of a record (the target) from another (the input), and its gradient.
+
+    🗣️ Plain: show the network a grainy copy of a picture, but mark its redrawing against the picture before the grain was
+    added. Copying the grain now costs marks, so it has to learn what pictures look like underneath.
+    💻 Developer: H = (X_in − mean)/scale; T = (X_target − mean)/scale; Ĥ = dec(enc(H)); loss = mean((Ĥ − T)²);
+    dĤ = 2(Ĥ − T)/(n·p), back through dec then enc. Returns {'loss', 'mse' (original units), 'z', 'rebuild', 'grads'}.
+    With X_target = X_in it is ae_loss_grad. O(n·(p·h + h·k)).
+    🔬 Technical: L(θ) = (1/np) Σ ‖t − g_θ(f_θ(x̃))‖², x̃ ~ C(x̃ | t) (Vincent et al. 2008). Over all functions the minimiser
+    is E[t | x̃], the posterior mean, which averages over every picture that could lie under the grain.
+
+    Hand-derived: the ae_loss_grad example's network (code = first entry, rebuild [z, 0]) with input [2, 2] and target
+    [1, 2]: rebuild [2, 0], loss (1 + 4)/2 = 2.5; dĤ = [1, −2]; decoder dW = 2·[1, −2] = [[2, −4]], db = [1, −2];
+    dz = 1, so encoder dW = [[2], [2]], db = [1].
+    """
+    H, T = ((_X(A) - model["mean"]) / model["scale"] for A in (X_in, X_target))
+    ea = _forward(model["enc"], H)
+    da = _forward(model["dec"], ea[-1])
+    n, p = H.shape
+    loss = float(np.mean((da[-1] - T) ** 2))
+    gd, dz = _backward(model["dec"], da, 2 * (da[-1] - T) / (n * p))
+    ge, _ = _backward(model["enc"], ea, dz)
+    return {"loss": loss, "mse": loss * model["scale"] ** 2, "z": ea[-1],
+            "rebuild": model["mean"] + model["scale"] * da[-1], "grads": _flat(ge, gd)}
+
+
+def dae_fit(X, noise: float, k: int, hidden: int = 0, n_epochs: int = 200, lr: float = 1e-3, batch_size: int = 64,
+            seed: int = SEED, X_val=None, keep_best: bool = False) -> dict:
+    """Train a denoising autoencoder: fresh Gaussian grain on the input in every batch, the ungrained record as target.
+
+    🗣️ Plain: as ae_fit, but every time a picture comes round it carries a new layer of grain, and the network is marked
+    on how close it gets to the picture without it.
+    💻 Developer: as ae_fit with dae_loss_grad(model, batch + noise·N(0, 1), batch), cosine-annealed Adam. 'history' as in
+    ae_fit, both errors being from one fixed grainy copy to the ungrained record. noise is in the units of X; noise = 0
+    is ae_fit. No clipping. O(n_epochs·n·(p·h + h·k)).
+    🔬 Technical: stochastic gradient descent on E_x E_x̃ ‖x − g(f(x̃))‖². For Gaussian grain of variance τ² the ideal
+    denoiser r obeys r(x̃) = x̃ + τ²∇log p(x̃) (Alain and Bengio 2014), the identity score-based diffusion builds on.
+
+    Hand-derived: one number, x ~ N(0, 1), grain SD 1: the best straight-line denoiser is x̃·1/(1 + 1) = 0.5·x̃, with
+    error 0.5 (against 1 for leaving the grain in).
+    """
+    X = _X(X)
+    model = ae_init(X, k, hidden, "ae", seed)
+    rng, fixed = np.random.default_rng(seed), np.random.default_rng(seed + 1)
+    Xn = X + noise * fixed.standard_normal(X.shape)
+    V = None if X_val is None else _X(X_val)
+    Vn = None if V is None else V + noise * fixed.standard_normal(V.shape)
+    state, hist, best = {}, {"train": [], "val": [], "best_epoch": n_epochs - 1}, None
+    for e in range(n_epochs):
+        rate = _rate(lr, e, n_epochs, True)
+        order = rng.permutation(len(X))
+        for s in range(0, len(X), batch_size):
+            b = X[order[s:s + batch_size]]
+            out = dae_loss_grad(model, b + noise * rng.standard_normal(b.shape), b)
+            adam_step(_params(model), out["grads"], state, rate)
+        hist["train"].append(float(np.mean((ae_decode(model, ae_encode(model, Xn)) - X) ** 2)))
+        if V is not None:
+            hist["val"].append(float(np.mean((ae_decode(model, ae_encode(model, Vn)) - V) ** 2)))
+            best = _keep(model, hist, e, best, keep_best)
+    return _finish(model, hist, best)
+
+
+def vae_bounds(model: dict, X, sigma: float, n_draws: int = 100, seed: int = SEED) -> dict:
+    """The ELBO of each record, its two halves, and a tighter bound on the same log-likelihood, all in nats.
+
+    🗣️ Plain: how likely does the model find this patient? The exact answer would add up over every possible code. The
+    ELBO is a figure guaranteed, on average, not to exceed it, and it splits in two: how well the rebuild fits, less the
+    price of the cloud. Averaging many draws inside the logarithm gives a second figure that sits closer to the answer.
+    💻 Developer: for each of n_draws: z = μ + e^(logvar/2)·ε; log p(x|z) with noise SD sigma, original units;
+    log w = log p(x|z) + log N(z; 0, I) − log q(z|x). Returns per record 'fit' (mean log p(x|z)), 'kl' (closed form),
+    'elbo' = fit − kl, 'iw' = logsumexp(log w) − log(n_draws). O(n_draws·n·(k·h + h·p)); memory O(n·(n_draws + p)).
+    🔬 Technical: ELBO = E_q log p(x | z) − KL(q ‖ p) = log p(x) − KL(q(z | x) ‖ p(z | x)) (Kingma and Welling 2014); the
+    importance-weighted bound (Burda, Grosse and Salakhutdinov 2016) has expectation between the ELBO and log p(x),
+    non-decreasing in n_draws. Both are Monte Carlo estimates (the KL is exact).
+
+    Hand-derived: p = k = 1, decoder x̂ = z, sigma = 1, prior N(0, 1): x ~ N(0, 2). For x = 1 the exact answer is
+    −½log(4π) − ¼ = −1.515512, and with the exact posterior q = N(½, ½) the ELBO equals it: fit −½log 2π − ½(¼ + ½) =
+    −1.293939, kl ½(¼ + ½ + log 2 − 1) = 0.221574; every draw's log w is −1.515512, so 'iw' is the same.
+    """
+    X = _X(X)
+    mu, logvar = vae_posterior(model, X)
+    rng, p = np.random.default_rng(seed), X.shape[1]
+    lp, lw = np.empty((n_draws, len(X))), np.empty((n_draws, len(X)))
+    for i in range(n_draws):
+        eps = rng.standard_normal(mu.shape)
+        z = mu + np.exp(0.5 * logvar) * eps
+        lp[i] = -0.5 * np.sum((ae_decode(model, z) - X) ** 2, 1) / sigma ** 2 - 0.5 * p * np.log(2 * np.pi * sigma ** 2)
+        lw[i] = lp[i] + 0.5 * np.sum(eps ** 2 + logvar - z ** 2, 1)
+    kl, top = kl_normal(mu, logvar).sum(1), lw.max(0)
+    return {"fit": lp.mean(0), "kl": kl, "elbo": lp.mean(0) - kl, "iw": top + np.log(np.mean(np.exp(lw - top), 0))}
+
+
+def vq_nearest(Z, book) -> np.ndarray:
+    """For each vector, the number of the nearest entry in a codebook.
+
+    🗣️ Plain: a paint chart: whatever shade you bring, you leave with the number of the closest one on the chart.
+    💻 Developer: argmin over entries of ‖z − e‖², ties to the lowest number. Z (…, d), book (K, d) → integers (…).
+    O(N·K·d) for N vectors.
+    🔬 Technical: q(z) = argmin_j ‖z − e_j‖₂, the Voronoi partition of ℝᵈ by the codebook, as in k-means' assignment step.
+
+    Hand-derived: book [0, 0], [2, 0]: (0.9, 0) → 0 (0.81 against 1.21), (1.2, 5) → 1, (1, 0) → 0 (a tie).
+    """
+    Z, book = np.asarray(Z, float), np.asarray(book, float)
+    return np.argmin(-2 * Z @ book.T + np.sum(book ** 2, 1), axis=-1)
+
+
+def vq_init(X, slots: int, book_size: int, dim: int = 4, hidden: int = 0, seed: int = SEED) -> dict:
+    """A fresh VQ-VAE: an encoder to `slots` short vectors, one shared codebook, and a decoder from the entries chosen.
+
+    🗣️ Plain: as ae_init, but the message is a few catalogue numbers rather than measurements, so it needs a catalogue
+    too. Its first entries are what the untrained encoder says about some patients picked at random.
+    💻 Developer: ae_init(X, slots·dim, hidden) plus 'slots', 'dim' and 'book' (book_size, dim), rows drawn from the
+    untrained encoder's vectors on X (without replacement when there are enough). kind = 'vq'.
+    🔬 Technical: the message takes one of book_sizeˢˡᵒᵗˢ values, so at most slots·log₂(book_size) bits. One codebook serves
+    every slot, as in van den Oord et al. (2017), where a slot is a position in the image.
+
+    Hand-derived: slots = 3, book_size = 16, dim = 2: encoder output 6, codebook 16 × 2, at most 3·4 = 12 bits.
+    """
+    model = ae_init(X, slots * dim, hidden, "ae", seed)
+    model.update(kind="vq", slots=slots, dim=dim)
+    Z = ae_encode(model, X).reshape(-1, dim)
+    rng = np.random.default_rng(seed + 1)
+    model["book"] = Z[rng.choice(len(Z), book_size, replace=len(Z) < book_size)].copy()
+    return model
+
+
+def vq_loss_grad(model: dict, X, commit: float = 0.25) -> dict:
+    """The VQ-VAE's three-part loss on a batch, and the gradient for every weight and every codebook entry.
+
+    🗣️ Plain: each vector the encoder says is swapped for the nearest catalogue entry, and the decoder redraws from the
+    entries. Three marks are lost: for the redrawing; for catalogue entries far from what is being said; and, at a
+    lighter rate, for saying things far from any entry. Swapping has no slope to follow, so the encoder is corrected as
+    if the swap had not happened: the decoder's complaint is passed straight through.
+    💻 Developer: Z = enc(H) as (n, slots, dim); idx = vq_nearest(Z, book); E = book[idx]; Ĥ = dec(E); loss =
+    [‖Ĥ − H‖² + ‖sg(Z) − E‖² + commit·‖Z − sg(E)‖²]/(n·p). Returns {'loss', 'mse' (original units), 'idx', 'rebuild',
+    'grads' (enc then dec), 'book_grad'}. O(n·(p·h + h·slots·dim + slots·K·dim)).
+    🔬 Technical: van den Oord, Vinyals and Kavukcuoglu (2017). sg is stop-gradient; the straight-through estimator sets
+    ∂L/∂Z := ∂L/∂E for the rebuild term, which is biased: it is the gradient of a surrogate, not of the loss. The codebook
+    learns only from the second term, the encoder from the first and third, the decoder from the first.
+
+    Hand-derived: encoder [[1], [0]], decoder [[1, 0]], mean 0, scale 1, one slot of dim 1, book [0], [2]; x = [1.5, 0]:
+    Z = 1.5 → entry 1 (value 2), rebuild [2, 0]; the three squared gaps are 0.25, 0.25, 0.25·0.25; loss 0.5625/2 = 0.28125;
+    dĤ = [0.5, 0], decoder dW = [[1, 0]]; dZ = 0.5 (passed through) + 0.25·2·(−0.5)/2 = 0.375, encoder dW = [[0.5625], [0]];
+    codebook gradient [0], [0.5].
+    """
+    H = (_X(X) - model["mean"]) / model["scale"]
+    n, p = H.shape
+    ea = _forward(model["enc"], H)
+    Z = ea[-1].reshape(n, model["slots"], model["dim"])
+    idx = vq_nearest(Z, model["book"])
+    E = model["book"][idx]
+    da = _forward(model["dec"], E.reshape(n, -1))
+    r2, gap = float(np.sum((da[-1] - H) ** 2)), Z - E
+    gd, dz = _backward(model["dec"], da, 2 * (da[-1] - H) / (n * p))
+    ge, _ = _backward(model["enc"], ea, dz + commit * 2 * gap.reshape(n, -1) / (n * p))
+    bg = np.zeros_like(model["book"])
+    np.add.at(bg, idx.ravel(), -2 * gap.reshape(-1, model["dim"]) / (n * p))
+    return {"loss": (r2 + (1 + commit) * float(np.sum(gap ** 2))) / (n * p), "mse": r2 / (n * p) * model["scale"] ** 2,
+            "idx": idx, "rebuild": model["mean"] + model["scale"] * da[-1], "grads": _flat(ge, gd), "book_grad": bg}
+
+
+def vq_encode(model: dict, X) -> np.ndarray:
+    """Each record's message: one codebook number per slot, shape (n, slots).
+
+    🗣️ Plain: the list of catalogue numbers the encoder reads out for each patient.
+    💻 Developer: vq_nearest(enc((X − mean)/scale) reshaped to (n, slots, dim), book). O(n·(p·h + slots·K·dim)).
+    🔬 Technical: the deterministic posterior q(z = j | x) = 1 at the nearest entry.
+
+    Hand-derived: the vq_loss_grad example sends [1.5, 0] → [1] and [0.4, 7] → [0].
+    """
+    return vq_nearest(ae_encode(model, X).reshape(-1, model["slots"], model["dim"]), model["book"])
+
+
+def vq_decode(model: dict, idx) -> np.ndarray:
+    """Records redrawn from messages of codebook numbers, in the original units.
+
+    🗣️ Plain: look the numbers up in the catalogue and draw the patient from the entries.
+    💻 Developer: ae_decode(model, book[idx] flattened per record); idx (n, slots). O(n·(slots·dim·h + h·p)).
+    🔬 Technical: x̂ = x̄ + s·g_θ(e_{idx₁}, …, e_{idx_m}).
+
+    Hand-derived: the vq_loss_grad example: [0] → [0, 0]; [1] → [2, 0].
+    """
+    idx = np.asarray(idx, int).reshape(-1, model["slots"])
+    return ae_decode(model, model["book"][idx].reshape(len(idx), -1))
+
+
+def vq_fit(X, slots: int, book_size: int, dim: int = 4, hidden: int = 0, n_epochs: int = 200, lr: float = 1e-3,
+           batch_size: int = 64, commit: float = 0.25, restart: bool = True, seed: int = SEED, X_val=None,
+           keep_best: bool = False) -> dict:
+    """Train a VQ-VAE by mini-batch Adam, optionally moving codebook entries nobody used back to where the data are.
+
+    🗣️ Plain: as ae_fit, with the catalogue learning alongside. An entry that is never the nearest is never corrected, so
+    it can lie unused for good; with restart on, after each pass such an entry is replaced by something a randomly chosen
+    patient's encoder actually said.
+    💻 Developer: vq_init; per batch vq_loss_grad → adam_step on weights and codebook, cosine-annealed. restart: during the
+    first half of the epochs, entries with no use over the epoch are reset to random encoder vectors from X. 'history':
+    'train', 'val' (rebuild MSE, original units), 'used' (entries in use on X after each epoch), 'best_epoch' (index).
+    keep_best=True (needs X_val held out of X) returns weights and codebook of the epoch with the lowest 'val'.
+    🔬 Technical: descends the surrogate of vq_loss_grad; no convergence guarantee. Restarting dead entries is a later
+    remedy (e.g. Dhariwal et al. 2020), not part of the 2017 paper, which offers moving averages as its alternative
+    codebook update.
+
+    Hand-derived: four patients on two points, [0, 0] and [2, 2], one slot, two entries: two messages suffice, so the
+    rebuild error goes to 0 and the message separates the two points.
+    """
+    X = _X(X)
+    model = vq_init(X, slots, book_size, dim, hidden, seed)
+    rng, state = np.random.default_rng(seed), {}
+    hist, best = {"train": [], "val": [], "used": [], "best_epoch": n_epochs - 1}, None
+    for e in range(n_epochs):
+        rate = _rate(lr, e, n_epochs, True)
+        order = rng.permutation(len(X))
+        for s in range(0, len(X), batch_size):
+            out = vq_loss_grad(model, X[order[s:s + batch_size]], commit)
+            adam_step(_params(model) + [model["book"]], out["grads"] + [out["book_grad"]], state, rate)
+        idx = vq_encode(model, X)
+        dead = np.flatnonzero(np.bincount(idx.ravel(), minlength=book_size) == 0)
+        if restart and len(dead) and e < n_epochs // 2:
+            Z = ae_encode(model, X).reshape(-1, dim)
+            model["book"][dead] = Z[rng.integers(len(Z), size=len(dead))]
+            idx = vq_encode(model, X)
+        hist["used"].append(int(len(np.unique(idx))))
+        hist["train"].append(float(np.mean((vq_decode(model, idx) - X) ** 2)))
+        if X_val is not None:
+            hist["val"].append(float(np.mean((vq_decode(model, vq_encode(model, X_val)) - _X(X_val)) ** 2)))
+            if keep_best and hist["val"][-1] <= min(hist["val"]):
+                hist["best_epoch"] = e
+                best = [[[W.copy(), b.copy()] for W, b in model[h]] for h in ("enc", "dec")] + [model["book"].copy()]
+    if best is not None:
+        model["enc"], model["dec"], model["book"] = best
+    model["history"] = hist
+    return model

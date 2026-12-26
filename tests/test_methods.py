@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import shared.methods as M  # noqa: E402
+from shared.methods import boltzmann as bz  # noqa: E402
 from shared.methods import calculus as ca  # noqa: E402
 from shared.methods import classification as cl  # noqa: E402
 from shared.methods import continuous as co  # noqa: E402
@@ -5160,6 +5161,99 @@ def test_autoencoders_rebuild_gaps():
     net = aen.ae_fit(X, 2, hidden=4, n_epochs=5)
     far = [aen.rebuild_gaps(net, t * np.ones((1, 3))).mean() for t in (10, 100, 1000)]
     assert far[0] < far[1] < far[2] and far[2] / 1000 ** 2 == approx(1, abs=0.05)
+
+
+def _copy_first(book=None):
+    m = {"kind": "ae", "k": 1, "hidden": 0, "mean": np.zeros(2), "scale": 1.0,
+         "enc": [[np.array([[1.0], [0.0]]), np.zeros(1)]], "dec": [[np.array([[1.0, 0.0]]), np.zeros(2)]]}
+    if book is not None:
+        m.update(kind="vq", slots=1, dim=1, book=np.array(book, float))
+    return m
+
+
+def test_autoencoders_dae_loss_grad():
+    m = _copy_first()
+    o = aen.dae_loss_grad(m, [[2.0, 2.0]], [[1.0, 2.0]])
+    assert o["loss"] == pytest.approx(2.5)
+    for g, want in zip(o["grads"], ([[2], [2]], [1], [[2, -4]], [1, -2])):
+        np.testing.assert_allclose(g, want)
+    X = np.random.default_rng(0).normal(size=(6, 5))
+    f = aen.ae_init(X, 2, 4)
+    a, b = aen.dae_loss_grad(f, X, X), aen.ae_loss_grad(f, X)
+    assert a["loss"] == pytest.approx(b["loss"])
+    np.testing.assert_allclose(a["grads"][0], b["grads"][0])
+
+
+def test_autoencoders_dae_fit():
+    r = np.random.default_rng(0)
+    x = r.normal(size=(4000, 1))
+    m = aen.dae_fit(x, 1.0, 1, n_epochs=40, lr=0.01, X_val=r.normal(size=(500, 1)), keep_best=True)
+    slope = (aen.ae_decode(m, aen.ae_encode(m, [[1.0]])) - aen.ae_decode(m, aen.ae_encode(m, [[-1.0]])))[0, 0] / 2
+    assert slope == pytest.approx(0.5, abs=0.05)
+    t, g = r.normal(size=(20000, 1)), r.normal(size=(20000, 1))
+    assert np.mean((aen.ae_decode(m, aen.ae_encode(m, t + g)) - t) ** 2) == pytest.approx(0.5, abs=0.03)
+
+
+def test_autoencoders_vae_bounds():
+    m = {"kind": "vae", "k": 1, "hidden": 0, "mean": np.zeros(1), "scale": 1.0,
+         "enc": [[np.array([[0.5, 0.0]]), np.array([0.0, np.log(0.5)])]], "dec": [[np.array([[1.0]]), np.zeros(1)]]}
+    o = aen.vae_bounds(m, [[1.0]], 1.0, n_draws=20000)
+    assert o["kl"][0] == pytest.approx(0.221574, abs=1e-6)
+    assert o["fit"][0] == pytest.approx(-1.293939, abs=0.02)
+    assert o["iw"][0] == pytest.approx(-1.515512, abs=1e-6)          # exact posterior: every weight equals p(x)
+    m["enc"][0][1][1] = 0.0                                          # too wide a cloud: the ELBO drops, 'iw' does not
+    o = aen.vae_bounds(m, [[1.0]], 1.0, n_draws=20000)
+    assert o["elbo"][0] < -1.6 and o["iw"][0] == pytest.approx(-1.515512, abs=0.02)
+
+
+def test_autoencoders_vq_nearest():
+    book = [[0, 0], [2, 0]]
+    assert aen.vq_nearest([[0.9, 0], [1.2, 5], [1, 0]], book).tolist() == [0, 1, 0]
+    r = np.random.default_rng(0)
+    Z, B = r.normal(size=(7, 3, 2)), r.normal(size=(5, 2))
+    assert (aen.vq_nearest(Z, B) == np.argmin(((Z[:, :, None] - B) ** 2).sum(-1), -1)).all()
+
+
+def test_autoencoders_vq_init():
+    X = np.random.default_rng(0).normal(size=(30, 5))
+    m = aen.vq_init(X, 3, 16, dim=2)
+    assert m["enc"][-1][0].shape == (5, 6) and m["book"].shape == (16, 2)
+    Z = aen.ae_encode(m, X).reshape(-1, 2)
+    assert all(np.any(np.all(np.isclose(Z, b), 1)) for b in m["book"])
+
+
+def test_autoencoders_vq_loss_grad():
+    m = _copy_first([[0], [2]])
+    o = aen.vq_loss_grad(m, [[1.5, 0.0]])
+    assert o["idx"].tolist() == [[1]] and o["loss"] == pytest.approx(0.28125) and o["mse"] == pytest.approx(0.125)
+    np.testing.assert_allclose(o["grads"][0], [[0.5625], [0]])
+    np.testing.assert_allclose(o["grads"][2], [[1, 0]])
+    np.testing.assert_allclose(o["book_grad"], [[0], [0.5]])
+    # decoder and codebook gradients against finite differences (the encoder's is a surrogate, so not checked this way)
+    X = np.random.default_rng(1).normal(size=(8, 5))
+    m = aen.vq_init(X, 2, 4, dim=2, hidden=3)
+    o = aen.vq_loss_grad(m, X)
+    W, h = m["dec"][0][0], 1e-6
+    base = lambda: aen.vq_loss_grad(m, X)["mse"] / m["scale"] ** 2
+    W[1, 2] += h; up = base(); W[1, 2] -= 2 * h; dn = base(); W[1, 2] += h
+    assert o["grads"][4][1, 2] == pytest.approx((up - dn) / (2 * h), rel=1e-4)
+
+
+def test_autoencoders_vq_encode():
+    assert aen.vq_encode(_copy_first([[0], [2]]), [[1.5, 0], [0.4, 7]]).tolist() == [[1], [0]]
+
+
+def test_autoencoders_vq_decode():
+    m = _copy_first([[0], [2]])
+    np.testing.assert_allclose(aen.vq_decode(m, [[0], [1]]), [[0, 0], [2, 0]])
+
+
+def test_autoencoders_vq_fit():
+    X = np.array([[0.0, 0], [2, 2], [0, 0], [2, 2]])
+    m = aen.vq_fit(X, 1, 2, dim=1, n_epochs=800, lr=0.02, batch_size=4)
+    idx = aen.vq_encode(m, X).ravel()
+    assert idx[0] == idx[2] != idx[1] == idx[3]
+    assert np.mean((aen.vq_decode(m, idx) - X) ** 2) < 1e-3 and m["history"]["used"][-1] == 2
 
 
 def test_autoencoders_kl_normal():
@@ -12471,3 +12565,530 @@ def test_metalearn_meta_fit():
     for m in ("fomaml", "reptile"):
         assert ml.meta_fit(task, 1, m, iters=1, meta_batch=1, alpha=1.0, steps=1, n_support=1, lr=0.1)["theta"] == approx(
             [-0.1, -0.1] if m == "fomaml" else [0.1, 0.1], abs=1e-6)
+
+
+# ── adversarial (19.02.01) ──────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import adversarial as adv  # noqa: E402
+
+
+def _dense(sizes, seed):
+    """A float64 net with non-zero biases, for finite differences."""
+    r = np.random.default_rng(seed)
+    return [[r.normal(size=(a, b)), r.normal(size=b)] for a, b in zip(sizes[:-1], sizes[1:])]
+
+
+def _one(*w):
+    return [[np.array([[float(v)]]), np.zeros(1)] for v in w]
+
+
+def test_adversarial_optimal_judge():
+    assert adv.optimal_judge([0.6, 0.4, 0], [0.2, 0.4, 0.4]) == approx([0.75, 0.5, 0])
+    assert np.isnan(adv.optimal_judge([0.0], [0.0])[0])
+
+
+def test_adversarial_js_divergence():
+    assert adv.js_divergence([1, 0], [0, 1]) == approx(np.log(2)) and adv.js_divergence([3, 1], [3, 1]) == approx(0)
+    assert adv.js_divergence([1, 0], [0.5, 0.5]) == approx(0.2158, abs=1e-4)
+    p, q = np.array([0.6, 0.4, 0]), np.array([0.2, 0.4, 0.4])      # Goodfellow et al. (2014), eq. 6
+    D = adv.optimal_judge(p, q)
+    V = np.sum(p[:2] * np.log(D[:2])) + np.sum(q * np.log(1 - D))
+    assert V == approx(-np.log(4) + 2 * adv.js_divergence(p, q))
+
+
+def test_adversarial_wasserstein_1d():
+    assert adv.wasserstein_1d([0, 1], [2, 3]) == approx(2) and adv.wasserstein_1d([0, 1], [3, 0]) == approx(1)
+    assert adv.wasserstein_1d([0], [0, 1]) == approx(0.5)
+    from scipy.stats import wasserstein_distance
+    r = np.random.default_rng(0)
+    a, b = r.normal(size=50), r.normal(1, 2, size=70)
+    assert adv.wasserstein_1d(a, b) == approx(wasserstein_distance(a, b))
+
+
+def test_adversarial_two_number_game():
+    g = adv.two_number_game(1, 0, 0.5, 3)
+    assert g.tolist() == [[1, 0], [1, -0.5], [0.75, -1], [0.25, -1.375]]
+    assert (adv.two_number_game(1, 0, 0.3, 20) ** 2).sum(1) == approx(1.09 ** np.arange(21))
+    alt = adv.two_number_game(1, 0, 0.5, 2000, alternate=True)
+    assert alt[1:3].tolist() == [[0.75, -0.5], [0.3125, -0.875]] and np.abs(alt).max() < 1.5
+    assert np.abs(adv.two_number_game(1, 0, 0.5, 200, penalty=1.0)[-1]).max() < 1e-6
+
+
+def test_adversarial_judge_loss_grad():
+    w = adv.judge_loss_grad(_one(2), [[1.0]], [[0.0]], "wasserstein", 10)
+    assert w["loss"] == approx(-2) and w["penalty"] == approx(10) and w["grads"][0][0][0, 0] == approx(-1 + 20)
+    lg = adv.judge_loss_grad(_one(2), [[1.0]], [[0.0]])
+    assert lg["loss"] == approx(0.8201, abs=1e-4) and lg["grads"][0][0][0, 0] == approx(-0.1192, abs=1e-4)
+    r = np.random.default_rng(0)
+    R, F, mix, net = r.normal(size=(6, 4)), r.normal(size=(6, 4)), r.random((6, 1)), _dense([4, 5, 3, 1], 1)
+    for loss in ("log", "wasserstein"):
+        def f():
+            o = adv.judge_loss_grad(net, R, F, loss, 3.0, mix)
+            return o["loss"] + o["penalty"]
+        num = _numeric_grad(f, [a for layer in net for a in layer])
+        for g, n in zip([a for layer in adv.judge_loss_grad(net, R, F, loss, 3.0, mix)["grads"] for a in layer], num):
+            assert g == approx(n, abs=1e-6)
+    with pytest.raises(ValueError):
+        adv.judge_loss_grad(net, R, F, "hinge")
+
+
+def test_adversarial_maker_loss_grad():
+    o = adv.maker_loss_grad(_one(1), _one(1), np.array([[1.0]]))
+    assert o["loss"] == approx(0.3133, abs=1e-4) and o["grads"][0][0][0, 0] == approx(-0.2689, abs=1e-4)
+    o = adv.maker_loss_grad(_one(1), _one(1), np.array([[1.0]]), "wasserstein")
+    assert o["loss"] == approx(-1) and o["grads"][0][0][0, 0] == approx(-1)
+    r = np.random.default_rng(2)
+    Z, E, s, mk, jd = r.normal(size=(6, 2)), r.normal(size=(6, 4)), r.normal(size=4), _dense([2, 5, 4], 3), _dense([4, 5, 1], 4)
+    for loss in ("log", "wasserstein"):
+        num = _numeric_grad(lambda: adv.maker_loss_grad(mk, jd, Z, loss, E, s)["loss"], [a for layer in mk for a in layer] + [s])
+        o = adv.maker_loss_grad(mk, jd, Z, loss, E, s)
+        for g, n in zip([a for layer in o["grads"] for a in layer] + [o["d_log_sd"]], num):
+            assert g == approx(n, abs=1e-6)
+
+
+def test_adversarial_gan_fit():
+    x = np.random.default_rng(0).normal(3, 2, size=2000)
+    still = adv.gan_fit(x, k=2, hidden=8, steps=5, judge_steps=0, maker_steps=0, every=5)
+    zero = adv.gan_fit(x, k=2, hidden=8, steps=0)
+    assert np.array_equal(adv.gan_sample(still, 50), adv.gan_sample(zero, 50)) and still["history"]["round"] == [0, 5]
+    m = adv.gan_fit(x, k=2, hidden=32, steps=4000, lr=1e-3, anneal=True, every=1000, watch=lambda t, made, _: made.mean())
+    assert adv.wasserstein_1d(adv.gan_sample(m, 2000), x) < 0.35 < adv.wasserstein_1d(adv.gan_sample(zero, 2000), x)
+    assert m["history"]["value"][-1] == approx(-np.log(4), abs=0.05) and len(m["history"]["watch"]) == 5
+    on = adv.gan_fit(x, start=m, steps=20, maker_steps=0)          # only the judge moves, and the first fit is untouched
+    assert np.array_equal(on["maker"][0][0], m["maker"][0][0]) and not np.array_equal(on["judge"][0][0], m["judge"][0][0])
+    c = adv.gan_fit(x, k=2, hidden=8, steps=5, loss="wasserstein", clip=0.01)
+    assert max(np.abs(a).max() for layer in c["judge"] for a in layer) <= 0.01 + 1e-9
+
+
+def test_adversarial_gan_sample():
+    m = adv.gan_fit(np.array([[1.0, 5.0], [3.0, 7.0]]), k=2, hidden=4, steps=0)
+    for layer in m["maker"]:
+        layer[0][:] = 0
+    assert adv.gan_sample(m, 3) == approx(np.tile([2, 6], (3, 1)))
+    assert adv.gan_sample(m, Z=np.ones((4, 2))) == approx(np.tile([2, 6], (4, 1)))
+    g = adv.gan_fit(np.array([[1.0, 5.0], [3.0, 7.0]]), k=2, hidden=4, steps=0, grain=True)
+    for layer in g["maker"]:
+        layer[0][:] = 0
+    assert adv.gan_sample(g, 20000).std(0) == approx(np.full(2, np.exp(-1.5)), abs=0.01)
+
+
+def test_adversarial_judge_score():
+    m = adv.gan_fit(np.arange(5.0), k=1, hidden=4, steps=0)
+    for layer in m["judge"]:
+        layer[0][:] = 0
+    assert adv.judge_score(m, [1, 2]).tolist() == [0.5, 0.5]
+    m["loss"] = "wasserstein"
+    assert adv.judge_score(m, [1, 2]).tolist() == [0, 0]
+
+
+def test_adversarial_cycle_loss_grad():
+    o = adv.cycle_loss_grad(_one(0.5), _one(0), _one(1), np.array([[2.0]]), 1.0)
+    assert o["fool"] == approx(-3) and o["cycle"] == approx(1)
+    assert o["grads_there"][0][0][0, 0] == approx(2) and o["grads_back"][0][0][0, 0] == approx(6)
+    X, a, b, j = np.random.default_rng(0).normal(size=(5, 3)), _dense([3, 4, 3], 1), _dense([3, 4, 3], 2), _dense([3, 4, 1], 3)
+    for loss in ("log", "wasserstein"):
+        def f():
+            o = adv.cycle_loss_grad(a, b, j, X, 2.0, loss)
+            return o["fool"] + 2 * o["cycle"]
+        o = adv.cycle_loss_grad(a, b, j, X, 2.0, loss)
+        for net, key in ((a, "grads_there"), (b, "grads_back")):
+            for g, n in zip([v for layer in o[key] for v in layer], _numeric_grad(f, [v for layer in net for v in layer])):
+                assert g == approx(n, rel=1e-4, abs=1e-5)
+
+
+def test_adversarial_cycle_fit():
+    r = np.random.default_rng(0)                                   # two unpaired piles, the second twice as wide and shifted
+    A, B = r.normal(size=(400, 3)), 10 + 2 * r.normal(size=(400, 3))
+    m = adv.cycle_fit(A, B, hidden=8, judge_hidden=8, steps=300, judge_steps=1)
+    there = adv.cycle_translate(m, A)
+    assert there.mean() == approx(10, abs=0.6) and there.std() == approx(2, abs=0.5)
+    assert np.mean((adv.cycle_translate(m, there, "A") - A) ** 2) < 0.1
+
+
+def test_adversarial_cycle_translate():
+    m = {"mean": [0.0, 10.0], "sd": [1.0, 2.0], "move": [_one(0), _one(0)]}
+    assert adv.cycle_translate(m, [[3.0]]) == approx(np.array([[16.0]]))
+    assert adv.cycle_translate(m, [[16.0]], "A") == approx(np.array([[3.0]]))
+
+
+# ── diffusion (19.03.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import diffusion as dfn  # noqa: E402
+
+A34, A43 = np.arctan(0.75), np.arctan(4 / 3)                       # cos, sin = 0.8, 0.6 and 0.6, 0.8
+
+
+def _plain_model(p, seed=None, linear=False, spread=None):
+    """A float64 model for finite differences; seed None gives a net of zeros."""
+    net = [[np.zeros((p + 8, p)), np.zeros(p)]] if seed is None else _dense([p + 8, 6, p], seed)
+    return {"mean": np.zeros(p), "scale": 1.0, "schedule": "cosine", "target": "noise", "linear": linear, "axes": np.eye(p),
+            "spread": np.ones(p) if spread is None else np.asarray(spread, float), "net": net, "history": []}
+
+
+def test_diffusion_noise_angle():
+    for s in ("cosine", "line"):
+        assert dfn.noise_angle([0, 0.5, 1], s) == approx(np.array([0, np.pi / 4, np.pi / 2]))
+    assert dfn.noise_angle(0.5, "linear") == approx(1.2858, abs=1e-4)
+    assert np.cos(dfn.noise_angle(1, "linear")) == approx(0.0066, abs=1e-4)
+    with pytest.raises(ValueError):
+        dfn.noise_angle(0.5, "square")
+
+
+def test_diffusion_add_noise():
+    assert dfn.add_noise(np.array([[2.0]]), A34, 1.0) == approx(np.array([[2.2]]))
+    assert dfn.add_noise(np.array([[2.0], [5.0]]), np.array([A34, 0]), 1.0).ravel() == approx([2.2, 5])
+
+
+def test_diffusion_exact_denoiser():
+    assert dfn.exact_denoiser([[0.36]], A34, [[-1.0], [1.0]])[0, 0] == approx(np.tanh(0.8))
+    assert dfn.exact_denoiser([[0.3, 9.0]], np.pi / 2, [[1.0, 2], [3, 6]]) == approx(np.array([[2.0, 4.0]]))
+
+
+def test_diffusion_score_from_clean():
+    x, D = 0.36, np.array([[-1.0], [1.0]])
+    assert dfn.score_from_clean([[x]], [[0.6640]], A34)[0, 0] == approx(0.4756, abs=1e-4)
+    logp = lambda v: np.log(np.exp(-(v - 0.8 * D) ** 2 / 0.72).sum())  # the score is the slope of the log density
+    assert dfn.score_from_clean([[x]], dfn.exact_denoiser([[x]], A34, D), A34)[0, 0] == approx((logp(x + 1e-5) - logp(x - 1e-5)) / 2e-5)
+
+
+def test_diffusion_reverse_step():
+    x, c = np.array([[1.0]]), np.array([[0.5]])
+    assert dfn.reverse_step(x, c, A43, A34)[0, 0] == approx(0.925)
+    assert dfn.reverse_step(x, c, A43, A34, 1.0, np.array([[2.0]]))[0, 0] == approx(0.4 + 0.2953 + 2 * 0.4961, abs=1e-3)
+    t, s = 0.7, 0.4                                                 # an Euler step of flow matching, on the unscaled line
+    a, b, r = np.arctan2(t, 1 - t), np.arctan2(s, 1 - s), lambda q: np.hypot(1 - q, q)
+    y = x * r(t); e = (y - (1 - t) * c) / t
+    assert dfn.reverse_step(x, c, a, b) * r(s) == approx(y + (s - t) * (e - c))
+    ab, ab2 = np.cos(A43) ** 2, np.cos(A34) ** 2                    # DDPM's posterior mean and variance (Ho et al. 2020, eq. 7)
+    al = ab / ab2
+    mean = np.sqrt(ab2) * (1 - al) / (1 - ab) * 0.5 + np.sqrt(al) * (1 - ab2) / (1 - ab) * 1.0
+    at0, at1 = (dfn.reverse_step(x, c, A43, A34, 1.0, np.array([[z]]))[0, 0] for z in (0.0, 1.0))
+    assert at0 == approx(mean) and (at1 - at0) ** 2 == approx((1 - ab2) / (1 - ab) * (1 - al))
+
+
+def test_diffusion_reverse_walk():
+    z = np.random.default_rng(0).normal(size=(4000, 1))
+    for s in ("linear", "cosine", "line"):
+        for fresh in (0, 1):
+            assert dfn.reverse_walk(lambda x, a: np.full_like(x, 3.0), z, 4, s, fresh) == approx(np.full_like(z, 3.0))
+    gauss = lambda x, a: 0.25 * np.cos(a) * x / (0.25 * np.cos(a) ** 2 + np.sin(a) ** 2)   # data N(0, 0.5²): exact answer
+    for fresh in (0, 1):
+        assert dfn.reverse_walk(gauss, z, 400, "cosine", fresh).std() == approx(0.5, abs=0.02)
+    assert len(dfn.reverse_walk(gauss, z, 5, path=True)) == 6
+
+
+def test_diffusion_diffusion_loss_grad():
+    m, X, e = _plain_model(1), np.array([[2.0]]), np.array([[1.0]])
+    assert dfn.diffusion_loss_grad(m, X, [A34], e)["loss"] == approx(0.1024)
+    assert dfn.diffusion_loss_grad(m, X, [A34], e, "velocity")["loss"] == approx(0.3136)
+    r = np.random.default_rng(1)
+    X, e, a = r.normal(size=(7, 3)), r.normal(size=(7, 3)), r.uniform(0, np.pi / 2, 7)
+    for target in ("noise", "velocity"):
+        for m in (_plain_model(3, 2), _plain_model(3, 2, True, [0.2, 1.0, 1.8])):
+            num = _numeric_grad(lambda: dfn.diffusion_loss_grad(m, X, a, e, target)["loss"], [v for layer in m["net"] for v in layer])
+            for g, n in zip([v for layer in dfn.diffusion_loss_grad(m, X, a, e, target)["grads"] for v in layer], num):
+                assert g == approx(n, abs=1e-6)
+    with pytest.raises(ValueError):
+        dfn.diffusion_loss_grad(m, X, a, e, "score")
+
+
+def test_diffusion_diffusion_fit():
+    m = dfn.diffusion_fit([[0.0], [2.0]], steps=0)
+    assert m["mean"][0] == 1 and m["scale"] == 1 and m["spread"][0] == approx(1)
+    r = np.random.default_rng(0)
+    X = np.where(r.random((4000, 1)) < 0.5, -1.0, 1.0) + 0.1 * r.normal(size=(4000, 1))    # two groups
+    m = dfn.diffusion_fit(X, hidden=64, depth=2, steps=3000, every=1500, watch=lambda i, _: i)
+    x = np.array([[0.36]])
+    assert dfn.diffusion_clean(m, (x - m["mean"]) / m["scale"], A34)[0, 0] * m["scale"] > 0.4 and m["history"] == [0, 1500, 3000]
+    F = dfn.diffusion_sample(m, 2000, 50)
+    assert np.mean(np.abs(np.abs(F) - 1) < 0.4) > 0.9 and np.mean(F > 0) == approx(0.5, abs=0.06)
+
+
+def test_diffusion_diffusion_clean():
+    assert dfn.diffusion_clean(_plain_model(2), [[1.0, 2.0]], A34) == approx(np.array([[0.8, 1.6]]))
+    m = _plain_model(1, None, True, [0.25])                        # the straight-line part alone is the exact Gaussian answer
+    assert dfn.diffusion_clean(m, [[1.0]], A34)[0, 0] == approx(0.25 * 0.8 / (0.25 * 0.64 + 0.36), abs=1e-5)
+
+
+def test_diffusion_diffusion_loss():
+    m = _plain_model(2)
+    e2 = np.mean(np.random.default_rng(42).standard_normal((50, 2), dtype=np.float32) ** 2)
+    assert dfn.diffusion_loss(m, np.zeros((50, 2)), [A34, 0]) == approx([0.64 * e2, e2], rel=1e-5)
+
+
+def test_diffusion_diffusion_sample():
+    m = {**_plain_model(2), "mean": np.array([5.0, 7.0]), "scale": 2.0}
+    assert dfn.diffusion_sample(m, 3, 1) == approx(np.tile([5.0, 7.0], (3, 1)), abs=1e-5)
+    assert len(dfn.diffusion_sample(m, 3, 4, path=True)) == 5
+
+
+# ── boltzmann (19.04.02) ───────────────────────────────────────────────────────────────────────────────────────────
+def _rbm3():
+    return {"W": np.array([[LN3]]), "b": np.zeros(1), "c": np.zeros(1)}
+
+
+def _rbm_random(v=4, h=3, seed=0):
+    r = np.random.default_rng(seed)
+    return {"W": r.normal(size=(v, h)), "b": r.normal(size=v), "c": r.normal(size=h)}
+
+
+def test_boltzmann_binary_states():
+    assert bz.binary_states(2).tolist() == [[0, 0], [0, 1], [1, 0], [1, 1]]
+    with pytest.raises(ValueError):
+        bz.binary_states(21)
+
+
+def test_boltzmann_rbm_init():
+    m = bz.rbm_init(np.ones((3, 1)), 2)
+    assert m["b"][0] == approx(math.log(7)) and m["W"].shape == (1, 2) and m["c"].tolist() == [0, 0]
+
+
+def test_boltzmann_rbm_energy():
+    assert bz.rbm_energy(_rbm3(), [[1], [1], [0], [0]], [[1], [0], [1], [0]]) == approx([-LN3, 0, 0, 0])
+
+
+def test_boltzmann_rbm_free_energy():
+    assert bz.rbm_free_energy(_rbm3(), [[0], [1]]) == approx([-math.log(2), -math.log(4)])
+    m, S, G = _rbm_random(), bz.binary_states(4), bz.binary_states(3)
+    brute = [-math.log(sum(math.exp(-bz.rbm_energy(m, [v], [h])[0]) for h in G)) for v in S]
+    assert bz.rbm_free_energy(m, S) == approx(brute)
+
+
+def test_boltzmann_rbm_hidden():
+    assert bz.rbm_hidden(_rbm3(), [[1], [0]]).ravel() == approx([0.75, 0.5])
+
+
+def test_boltzmann_rbm_visible():
+    assert bz.rbm_visible(_rbm3(), [[1], [0]]).ravel() == approx([0.75, 0.5])
+
+
+def test_boltzmann_rbm_log_z():
+    assert bz.rbm_log_z(_rbm3()) == approx(math.log(6))
+    for v, h in ((4, 3), (3, 5)):                                     # whichever side is listed
+        m = _rbm_random(v, h)
+        assert bz.rbm_log_z(m) == approx(math.log(np.exp(-bz.rbm_free_energy(m, bz.binary_states(v))).sum()))
+
+
+def test_boltzmann_rbm_loglik():
+    assert bz.rbm_loglik(_rbm3(), [[1], [0]]) == approx([math.log(4 / 6), math.log(2 / 6)])
+
+
+def test_boltzmann_rbm_moments():
+    vh, v, h = bz.rbm_moments(_rbm3())
+    assert (vh[0, 0], v[0], h[0]) == approx((0.5, 2 / 3, 2 / 3))
+    a, b = bz.rbm_moments(_rbm_random(4, 3)), bz.rbm_moments(bz._flip(_rbm_random(4, 3)))
+    assert a[0] == approx(b[0].T) and a[1] == approx(b[2]) and a[2] == approx(b[1])
+
+
+def test_boltzmann_rbm_gibbs():
+    m = {"W": np.zeros((2, 1)), "b": np.full(2, 50.0), "c": np.zeros(1)}
+    assert bz.rbm_gibbs(m, np.zeros((5, 2)), 1, np.random.default_rng(0)).tolist() == [[1, 1]] * 5
+    V = bz.rbm_gibbs(_rbm3(), np.zeros((40000, 1)), 1, np.random.default_rng(0))
+    assert V.mean() == approx(0.625, abs=0.01)
+
+
+def test_boltzmann_rbm_kernel():
+    assert bz.rbm_kernel(_rbm3())[:, 1] == approx([0.625, 0.6875])
+    m = _rbm_random()
+    T, p = bz.rbm_kernel(m), np.exp(bz.rbm_loglik(m, bz.binary_states(4)))
+    assert T.sum(1) == approx(np.ones(16)) and p @ T == approx(p)
+
+
+def test_boltzmann_rbm_cd_grad():
+    g = bz.rbm_cd_grad(_rbm3(), [[1]])
+    assert (g["W"][0, 0], g["b"][0], g["c"][0]) == approx((0.25, 1 / 3, 1 / 12))
+    assert all(np.all(v == 0) for v in bz.rbm_cd_grad(_rbm3(), [[1]], [[1]]).values())
+    m, V = _rbm_random(), bz.binary_states(4)[[1, 6, 6, 15]]
+    num = _numeric_grad(lambda: bz.rbm_loglik(m, V).mean(), [m["W"], m["b"], m["c"]])
+    for q, n in zip("Wbc", num):
+        assert bz.rbm_cd_grad(m, V)[q] == approx(n, abs=1e-6)
+
+
+def test_boltzmann_rbm_fit():
+    V = np.array([[1.0], [1], [1], [0]])
+    still = bz.rbm_fit(V, 1, lr=0.0, n_epochs=2)
+    assert still["b"][0] == bz.rbm_init(V, 1)["b"][0]
+    m = bz.rbm_fit(V, 1, "exact", lr=1.0, n_epochs=300, batch_size=4, anneal=False,
+                   start={"W": np.zeros((1, 1)), "b": np.array([-2.0]), "c": np.zeros(1)})
+    assert np.exp(bz.rbm_loglik(m, [[1]]))[0] == approx(0.75, abs=1e-3)
+    r = np.random.default_rng(0)
+    z = (r.random((600, 1)) < 0.5) * 1.0
+    P = np.abs(z - (r.random((600, 4)) < 0.1))                         # four tiles that light together
+    for how in ("cd", "pcd", "exact"):
+        h = bz.rbm_fit(P, 2, how, k=1, lr=0.5, n_epochs=60, V_val=P, every=30)["history"]
+        assert h.shape == (3, 4) and h[-1, 1] > h[0, 1] + 0.5 and h[-1, 1] == approx(h[-1, 2])
+    with pytest.raises(ValueError):
+        bz.rbm_fit(V, 1, "guess")
+
+
+def test_boltzmann_rbm_label_prob():
+    m = {"W": np.full((2, 1), LN3), "b": np.zeros(2), "c": np.zeros(1)}
+    assert bz.rbm_label_prob(m, [[1], [0]]) == approx([10 / 14, 4 / 6])
+
+
+def test_boltzmann_rbm_sample():
+    m = {"W": np.zeros((2, 1)), "b": np.array([50.0, -50.0]), "c": np.zeros(1)}
+    assert bz.rbm_sample(m, 4).tolist() == [[1, 0]] * 4
+    for v, h in ((3, 2), (2, 3)):
+        m = _rbm_random(v, h)
+        assert bz.rbm_sample(m, 40000).mean(0) == approx(bz.rbm_moments(m)[1], abs=0.01)
+
+
+def test_boltzmann_rbm_aggregate():
+    assert bz.rbm_aggregate(_rbm3(), [[1], [0]]) == approx([0.375, 0.625])
+    m, V = _rbm_random(), bz.binary_states(4)
+    q = bz.rbm_aggregate(m, V)
+    assert q.sum() == approx(1) and q @ bz.binary_states(3) == approx(bz.rbm_hidden(m, V).mean(0))
+
+
+def test_boltzmann_dbn_fit():
+    V = (np.random.default_rng(0).random((60, 4)) < 0.5) * 1.0
+    a = bz.dbn_fit(V, [3, 2], n_epochs=3)
+    assert [m["W"].shape for m in a] == [(4, 3), (3, 2)]
+    assert bz.dbn_fit(V, [3], n_epochs=3)[0]["W"] == approx(bz.rbm_fit(V, 3, n_epochs=3)["W"])
+
+
+def test_boltzmann_dbn_loglik():
+    assert bz.dbn_loglik([_rbm3(), bz._flip(_rbm3())], [[1]])[0] == approx(math.log(4 / 6))
+    a, b, S = _rbm_random(4, 3), _rbm_random(3, 2, 1), bz.binary_states(4)
+    assert np.exp(bz.dbn_loglik([a, b], S)).sum() == approx(1)
+    G = bz.binary_states(3)
+    pv = [sum(np.exp(bz.rbm_loglik(b, [h])[0]) * np.prod(np.where(v == 1, q, 1 - q)) for h, q in zip(G, bz.rbm_visible(a, G))) for v in S]
+    assert np.exp(bz.dbn_loglik([a, b], S)) == approx(np.array(pv))
+    assert bz.dbn_loglik([a], S, prior=bz.rbm_loglik(b, G)) == approx(bz.dbn_loglik([a, b], S))
+
+
+def test_boltzmann_dbn_label_prob():
+    m = {"W": np.full((2, 1), LN3), "b": np.zeros(2), "c": np.zeros(1)}
+    assert bz.dbn_label_prob([m], [[1]])[0] == approx(10 / 14)
+    assert bz.dbn_label_prob([m, bz._flip(m)], [[1], [0]]) == approx([10 / 14, 4 / 6])
+
+
+def test_boltzmann_dbn_network():
+    from shared.methods.networks import mlp_predict_proba
+    L = bz.dbn_network([_rbm3()])
+    assert L[0][0].tolist() == [[[LN3]]] and mlp_predict_proba(L, [[1.0], [0.0]])[0] == approx([0.5, 0.5])
+    with pytest.raises(ValueError):
+        bz.dbn_network([])
+
+
+def test_boltzmann_network_tune():
+    X, y = np.array([[0.0], [1], [0], [1]]), np.array([0, 1, 0, 1])
+    L = bz.dbn_network([_rbm3()])
+    f = bz.network_tune(L, X, y, lr=0.0, n_sweeps=3)
+    assert f["loss"] == approx(np.full(4, math.log(2)))
+    f = bz.network_tune(L, X, y, lr=0.05, n_sweeps=300, X_val=X, y_val=y)
+    assert f["loss"][-1] < 0.1 and f["best"] == 300 and np.all(L[1][0] == 0)
+    top = bz.network_tune(L, X, y, lr=0.05, n_sweeps=50, top_only=True)["layers"]
+    assert top[0][0] == approx(L[0][0]) and top[1][0].any()
+
+
+# ─────────────────────────── dyngraph (20.02.01) ───────────────────────────
+from shared.methods import dyngraph as dyg  # noqa: E402
+
+
+def _dyn_case(S=2, n=5, T=7, C=3, K=2, H=4):
+    r = np.random.default_rng(0)
+    stream = np.array([[r.choice(n, 2, replace=False) for _ in range(T)] for _ in range(S)])
+    y = r.integers(C, size=(S, n))
+    known = np.eye(C)[y] * (np.arange(n) < 2)[None, :, None]
+    target = np.where(stream < 2, -1, np.take_along_axis(y[:, None, :], stream.reshape(S, 1, -1), 2).reshape(S, T, 2))
+    return stream, known, np.eye(K)[r.integers(K, size=(S, n))], target, dyg.tgn_init(K, C, H, seed=1)
+
+
+def _dyn_numeric(f, p, grads):
+    for k, a in p.items():
+        for ix in list(np.ndindex(a.shape))[::max(a.size // 12, 1)]:
+            keep = a[ix]
+            a[ix] = keep + 1e-5; hi = f()
+            a[ix] = keep - 1e-5; lo = f()
+            a[ix] = keep
+            assert grads[k][ix] == approx((hi - lo) / 2e-5, abs=1e-6)
+
+
+def test_dyngraph_tgn_init():
+    p = dyg.tgn_init(2, 3, 4)
+    assert p["W"].shape == (9, 12) and sum(v.size for v in p.values()) == 183
+
+
+def test_dyngraph_tgn_run():
+    p = {"W": np.zeros((5, 6)), "U": np.zeros((2, 6)), "b": np.zeros(6), "V": np.eye(2), "c": np.zeros(2)}
+    p["W"][:2, 4:], p["W"][2:4, 4:] = np.eye(2), np.eye(2)
+    stream, known, types = np.array([[1, 0], [2, 1]]), np.array([[1.0, 0], [0, 0], [0, 0]]), np.ones((3, 1))
+    o = dyg.tgn_run(stream, known, types, p)
+    m1 = math.tanh(1) / 2
+    assert o["logits"][0, 0] == approx([m1, 0]) and m1 == approx(0.380797, abs=1e-6)
+    assert o["M"][2] == approx([math.tanh(m1) / 2, 0]) and o["M"][2, 0] == approx(0.181700, abs=1e-6)
+    assert dyg.tgn_run(stream, known, types, p, relay=False)["M"][2] == approx([0, 0])
+    assert dyg.tgn_run(stream, known, types, p, memory=False)["M"][1] == approx([0, 0])   # its last partner, unit 2, has no known class
+    s, k, ty, _, q = _dyn_case()
+    both = dyg.tgn_run(s, k, ty, q)["logits"]
+    assert both[1] == approx(dyg.tgn_run(s[1], k[1], ty[1], q)["logits"])
+
+
+@pytest.mark.parametrize("memory,relay", [(True, True), (True, False), (False, True)])
+def test_dyngraph_tgn_loss_grad(memory, relay):
+    s, k, ty, y, p = _dyn_case()
+    f = lambda: dyg.tgn_loss_grad(s, k, ty, y, p, memory, relay)["loss"]
+    _dyn_numeric(f, p, dyg.tgn_loss_grad(s, k, ty, y, p, memory, relay)["grads"])
+    zero = {q: 0 * v for q, v in dyg.tgn_init(2, 5, 4).items()}
+    known5 = np.concatenate([k, np.zeros(k.shape[:2] + (2,))], 2)
+    assert dyg.tgn_loss_grad(s, known5, ty, y, zero)["loss"] == approx(math.log(5))
+
+
+def test_dyngraph_tgn_fit():
+    s, k, ty, y, _ = _dyn_case(S=8)
+    f = dyg.tgn_fit(s, k, ty, y, hidden=4, epochs=0, seed=1)
+    assert all(f["params"][q] == approx(v) for q, v in dyg.tgn_init(2, 3, 4, 1).items())
+    f = dyg.tgn_fit(s, k, ty, y, hidden=4, epochs=80, lr=0.05)
+    assert f["loss"][-1] < math.log(3) and len(f["loss"]) == 80
+
+
+def test_dyngraph_stream_filter():
+    known = np.zeros((3, 5)); known[0, 2] = 1
+    o = dyg.stream_filter([[1, 0], [2, 1]], known)
+    assert o["proba"][0, 0] == approx([.05, .05, .8, .05, .05]) and o["proba"][1, 0, 2] == approx(0.65)
+    assert o["final"][0] == approx(known[0])
+    assert dyg.stream_filter([[1, 0], [2, 1]], known, relay=False)["final"][2] == approx(np.full(5, 0.2))
+    assert dyg.stream_filter([[1, 0], [1, 2]], known, move=1.0)["final"][1] == approx(np.full(5, 0.2))
+
+
+def test_dyngraph_path_tables():
+    links, types = [(0, 2), (1, 2), (1, 3)], [0, 0, 1, 0]
+    a, b = (P.toarray() for P in dyg.path_tables(links, types, 2))
+    want = np.zeros((4, 4)); want[0, 1] = want[1, 0] = 1
+    assert b == approx(want)
+    want = np.zeros((4, 4)); want[2, 3] = want[3, 2] = 1
+    assert a == approx(want)
+    assert dyg.path_tables(links, types, 2, typed=False)[0].toarray() == approx(a + b)
+    one = dyg.path_tables(links, types, 2, steps=1)
+    assert one[1].toarray()[:, 2] == approx([1, 1, 0, 0]) and one[1].toarray().sum() == 2
+
+
+def test_dyngraph_rgcn_init():
+    assert dyg.rgcn_init(6, 5, 5, 16)["W"].size == 480
+    p = dyg.rgcn_init(6, 5, 5, 16, bases=1)
+    assert p["B"].size + p["a"].size == 86 and np.all(p["a"] == 1)
+
+
+def test_dyngraph_rgcn_forward():
+    p = {"B": np.ones((1, 2, 1)), "a": np.array([[1.0], [3]]), "b": np.zeros(1), "V": np.array([[1.0, -1]]), "c": np.zeros(2)}
+    o = dyg.rgcn_forward([[[1, 0]], [[0, 1]]], p)
+    assert o["H"] == approx(np.array([[4.0]])) and o["out"] == approx(np.array([[4.0, -4]]))
+
+
+@pytest.mark.parametrize("bases", [None, 1, 2])
+def test_dyngraph_rgcn_loss_grad(bases):
+    r = np.random.default_rng(0)
+    F, y, p = r.normal(size=(3, 8, 4)), r.integers(3, size=8), dyg.rgcn_init(3, 4, 3, 5, bases)
+    _dyn_numeric(lambda: dyg.rgcn_loss_grad(F, y, p, 0.1)["loss"], p, dyg.rgcn_loss_grad(F, y, p, 0.1)["grads"])
+    p["V"][:] = 0
+    assert dyg.rgcn_loss_grad(F, y, p)["loss"] == approx(math.log(3))
+
+
+def test_dyngraph_rgcn_fit():
+    r = np.random.default_rng(0)
+    y = r.integers(3, size=90)
+    F = np.stack([np.eye(3)[y], np.eye(3)[r.integers(3, size=90)]])
+    f = dyg.rgcn_fit(F, y, bases=1, epochs=300)
+    a = np.abs(f["params"]["a"]).ravel()
+    assert a[0] > a[1] and f["loss"][-1] < 0.2
+    assert dyg.rgcn_fit(F, y, epochs=0)["params"]["W"] == approx(dyg.rgcn_init(2, 3, 3)["W"])

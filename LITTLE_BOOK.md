@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 158 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 164 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1423,6 +1423,72 @@ The familiar alternative is a stack of layers, one per hour, each adding its own
 
 <sub>P2 · decide · `17_sequences/03_convolutional_sequences/02_neural_odes.ipynb`</sub>
 
+## 19 — Generative Models
+
+### Autoencoders — AE, VAE, β-VAE & VQ-VAE
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Width 8: error {m1.error[*
+
+<sub>P1 · predict · `19_generative/01_autoencoders/01_autoencoders_ae_vae_β_vae_vq_vae.ipynb`</sub>
+
+### Generative Adversarial Networks — GAN to CycleGAN
+
+A forger and an inspector train together. The forger (the *maker*) turns random numbers into pictures and is never shown a real one. The inspector (the *judge*) sees real and forged pictures mixed and says how likely each is to be real. After each verdict the judge learns to spot forgeries better, and the maker learns which change would have earned a better mark. If all goes well, the judge ends up tossing a coin.
+
+Two things can go wrong. Each player reacts to the other, so the game can go round in circles instead of settling. And the maker is marked on whether each picture is believable, not on whether its pictures cover every kind of patient, so it can win for a while by drawing one good forgery again and again. That is *mode collapse*.
+
+A *Wasserstein* judge gives a score for how far the forgeries are from the real thing, not a yes-or-no verdict. It must be kept from changing its mind too sharply over small differences between pictures. A *CycleGAN* uses two makers as translators between two scanners when no patient was scanned on both: each translation must fool the other scanner's judge, and translating back must return the original.
+
+> 📈 *% of lesions in each place*
+
+<sub>P1 · predict · `19_generative/02_gans/01_generative_adversarial_networks_gan_to_cyclegan.ipynb`</sub>
+
+### Diffusion & Flow Matching — DDPM, DDIM & Score-Based
+
+Bury a photograph in snow, a little more at each stop, until only snow is left. That needs no skill. Now show a trainee thousands of patients' pictures, each under a known depth of snow, and have them guess what lies beneath. Once they guess well at every depth, hand them pure snow. They guess, clear a little, look again, and guess again, until a picture stands there that belongs to no one. That is a *diffusion model*.
+
+In deep snow the best guess is a blur: the average of every patient it could be. Clear it all in one go and you get that blur. Small steps let the guess sharpen as the snow thins.
+
+A *schedule* is the timetable: how deep the snow is at each stop. *DDPM* scatters a little fresh snow after each clearing; *DDIM* does not, and so always turns the same snow into the same picture. *Flow matching* fades picture into snow along a straight line. The *score* is an arrow at every spot on a map of patients, pointing the way the crowd thickens fastest; knowing the best guess is the same as knowing the arrow.
+
+The danger: a trainee who has seen few patients can learn them by heart, and "invent" one of them.
+
+> 📈 *{deg}°: {100 * np.cos(a) ** 2:.0f}% patient*
+
+<sub>P1 · predict · `19_generative/03_diffusion/01_diffusion_flow_matching_ddpm_ddim_score_based.ipynb`</sub>
+
+### Normalising Flows
+
+Draw every past patient as a dot on a rubber sheet: age one way, length of stay the other. The dots make an awkward shape. A *normalising flow* learns to stretch and slide the sheet until the dots make one plain round heap, thickest in the middle: the *standard bell*.
+
+It does this in *coupling steps*. In each step you hold some readings still and move the others, and the readings held still decide how far. For a severe patient, slide the stay a long way; for a mild one, a little. Because the held readings have not moved, you can always work out what you did and undo it exactly. The next step swaps which readings are held.
+
+That gives two things. **A score.** To see how typical a patient is, find where they land on the heap, and correct for how much the sheet was stretched there: stretching thins the dots out. The result is a *density*, how thickly patients crowd around that spot. The average of its logarithm over patients is the *log-likelihood*. It is exact for the model, which is not to say the model is right. **New patients.** Pick a point on the heap at random and undo every step.
+
+The rubber cannot be torn, only stretched. Real records have hard edges (no severity score is above 10) and whole numbers (nobody has 1.4 conditions). A flow can only squeeze towards those.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `19_generative/04_energy_flows/01_normalising_flows.ipynb`</sub>
+
+### Boltzmann, RBM & DBN
+
+Picture a landscape of hills and valleys. Every possible patch, marked *clear* or *lesion*, has its own spot. Low ground means "I would expect to see this"; high ground means "I would be surprised". The height is called the *energy*. A machine that turns heights into chances, lower being likelier, is a *Boltzmann machine*.
+
+Here a patch is a grid of tiles, each lit or dark, plus one switch for the diagnosis. Behind them sit *hidden units*: a row of observers, each linked to every tile, who speak up when their favourite tiles are lit. In a *restricted Boltzmann machine* (RBM) tiles talk only to observers and observers only to tiles. So the tiles tell every observer what to say in one go, and the observers can redraw all the tiles in one go.
+
+**Asking for a diagnosis** is easy: enter the patch twice, once marked clear and once marked lesion, and compare the two heights.
+
+**Training** digs the ground lower under real patients and raises it under the pictures the machine itself expects. Finding what it expects means checking every possible picture. The shortcut, *contrastive divergence*, lets the machine redraw each real patient once or a few times and raises the ground there instead. It is like checking for faults in a map by walking only a few steps from the places you already know.
+
+**Stacking** treats the observers' answers as a new set of tiles and trains a second machine on those. Floors built this way make a *deep belief network* (DBN).
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `19_generative/04_energy_flows/02_boltzmann_rbm_dbn.ipynb`</sub>
+
 ## 20 — Graph Neural Networks
 
 ### Message-Passing GNNs — GCN, GraphSAGE, GAT & GIN
@@ -1445,6 +1511,14 @@ A *graph neural network* (GNN) learns the blending. Some units' sites are known.
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `20_gnns/01_message_passing/01_message_passing_gnns_gcn_graphsage_gat_gin.ipynb`</sub>
+
+### TGN & Heterogeneous GNNs
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `20_gnns/02_advanced/01_tgn_heterogeneous_gnns.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

@@ -854,3 +854,57 @@
 - Sat 26 Dec 13:21 — 26.02.01 step 3 ✓ 13/13 after the gate fix (gates2.txt, md5 14290a81… unchanged); no W2; pytest running; skeptic round 1 launched. Battery 9%; charging. Resume at: step 4, skeptic round 1 (round1.txt)
 - Sat 26 Dec 13:28 — 26.02.01 skeptic round 1: REVISE, F1–F4 + U1 (by file: round1.txt); pytest 1451 passed; pre-revision copy saved; revising builder (attempt 3) launched. Battery 11%; charging. Resume at: step 5, revising builder
 - Sat 26 Dec 13:29 — lane C batch 2 (module 18) done: run.sh finished, 7febe74 nb(18.03.04). Both lanes are ready to merge, so 26.02.01's revising builder was stopped at its start (it had changed nothing: notebook md5 = pre-revision) and its build work stashed (git stash -u) so main is clean. Merging lane B, then lane C; then stash pop, lane C batch 3, and the builder resumes. Battery 12%; charging. Resume at: lane B merge step 1 (26.02.01 work in git stash)
+- Fri 25 Dec 13:26 — 19.01.01 started; builder launched (attempt 1). Battery 73%; charging. Resume at: step 2, builder.
+- Fri 25 Dec 14:16 — 19.01.01 builder attempt 1 done; validate --execute: 14 ✓, 0 ✗. Battery 88%; charging. Resume at: step 3 if any ✗, else step 4, skeptic round 1.
+- Fri 25 Dec 14:16 — 19.01.01 skeptic round 1 launched. Battery 88%; charging. Resume at: step 4, skeptic round 1.
+- Fri 25 Dec 14:18 — 19.01.01 skeptic round 1: REVISE — F1 DOMINGOS, F2 GOAL, F3 DOMINGOS, F4 🔬 (by file: scratch/19.01.01/round1.txt). Pre-revision copy saved; fresh builder launched for the revision. Battery 88%; charging. Resume at: step 5, revision.
+- Fri 25 Dec 14:45 — 19.01.01 revision done (attempt 2); validate --execute: 14 ✓, 0 ✗. Battery 96%; charging. Resume at: step 5 gate fix if any ✗, else step 6, skeptic round 2.
+- Fri 25 Dec 14:45 — 19.01.01 skeptic round 2 launched. Battery 96%; charging. Resume at: step 6, skeptic round 2.
+- Fri 25 Dec 14:47 — 19.01.01 skeptic round 2: REVISE — F1 DOMINGOS, F2 DOMINGOS (by file: scratch/19.01.01/round2.txt). Review cell written. Standing 2. Battery 97%; charging. Resume at: step 8, digest.
+- Fri 25 Dec 14:47 — 19.01.01 BUILT attempts=2 skeptic=REVISE standing=2; ledger row written (4839 s; tokens 5131683 subagents + 1126443 main); status built; committing. Battery 97%; charging. Resume at: step 0, next stub.
+- Fri 25 Dec 14:47 — 19.02.01 started; builder launched (attempt 1). Battery 97%; charging. Resume at: step 2, builder.
+- Fri 25 Dec 16:02 — 19.02.01 builder done (attempt 1); validate --execute run. Battery 100%; charged. Resume at: step 3 gate fix if any ✗, else step 4, skeptic round 1.
+- Fri 25 Dec 16:02 — 19.02.01 gates: 14 ✓, 0 ✗; skeptic round 1 launched. Battery 100%; charged. Resume at: step 4, skeptic round 1.
+- Fri 25 Dec 16:03 — 19.02.01 skeptic round 1: REVISE — F1 FIGURES, F2 DOMINGOS, F3 LEVEL, F4 🔬, F5 DOMINGOS, F6 DOMINGOS (by file: scratch/19.02.01/round1.txt). Pre-revision copy saved; fresh builder launched for the revision. Battery 100%; charged. Resume at: step 5, revision.
+- Fri 25 Dec 16:39 — 19.02.01 revision done (attempt 2); validate --execute run. Battery 100%; charged. Resume at: step 5 gate fix if any ✗, else step 6, skeptic round 2.
+- Fri 25 Dec 16:39 — 19.02.01 gates after revision: 14 ✓, 0 ✗; skeptic round 2 launched. Battery 100%; charged. Resume at: step 6, skeptic round 2.
+- Fri 25 Dec 16:40 — 19.02.01 skeptic round 2: REVISE — F1 DOMINGOS, F2 DOMINGOS, F3 DOMINGOS (by file: scratch/19.02.01/round2.txt). Review cell written. Standing 3. Battery 100%; charged. Resume at: step 8, digest.
+- Fri 25 Dec 16:41 — 19.02.01 BUILT attempts=2 skeptic=REVISE standing=3; ledger row written (6803 s; tokens 5531011 subagents + 1181699 main); status built; committing. Battery 100%; charged. Resume at: step 0, next stub.
+- Fri 25 Dec 16:41 — 19.03.01 started; builder launched (attempt 1). Battery 100%; charged. Resume at: step 2, builder attempt 1.
+- Fri 25 Dec 17:31 — 19.03.01 builder stopped by an API connection error (ENOTFOUND), no gate ledger; resuming the same builder, still attempt 1. Battery 99%; discharging. Resume at: step 2, builder attempt 1.
+- Fri 25 Dec 18:36 — 19.03.01 builder attempt 1 finished; validate --execute running. Battery 62%; discharging. Resume at: step 3, gates.
+- Fri 25 Dec 18:51 — 19.03.01 gates: 13 ✓, 0 ✗, no W2; skeptic round 1 launched. Battery 54%; discharging. Resume at: step 4, skeptic round 1.
+- Fri 25 Dec 18:54 — 19.03.01 skeptic round 1: REVISE — F1 DOMINGOS, F2 GOAL, F3 DOMINGOS, F4 DOMINGOS, F5 PREREG, F6 BOX (by file: scratch/19.03.01/round1.txt). Pre-revision copy saved; fresh builder launched for the revision. Battery 52%; discharging. Resume at: step 5, revision.
+- Fri 25 Dec 19:12 — 19.03.01 revision done (attempt 2); validate --execute running. Battery 42%; discharging. Resume at: step 5, gates after revision.
+- Fri 25 Dec 19:25 — 19.03.01 gates after revision: 13 ✓, 0 ✗, no W2; skeptic round 2 launched. Battery 35%; discharging. Resume at: step 6, skeptic round 2.
+- Fri 25 Dec 19:26 — 19.03.01 skeptic round 2: REVISE — F1 DOMINGOS, F2 DOMINGOS, F3 DOMINGOS (by file: scratch/19.03.01/round2.txt). Review cell written. Standing 3. Battery 34%; discharging. Resume at: step 8, digest.
+- Fri 25 Dec 19:27 — 19.03.01 BUILT attempts=2 skeptic=REVISE standing=3; ledger row written (9945 s; tokens 9932730 subagents + 1206422 main); final gates 15 ✓ counting the W1 and W3 lines; status built; committing. Battery 34%; discharging. Resume at: step 0, next stub.
+- Fri 25 Dec 19:27 — 19.04.01 started; builder launched (attempt 1). Battery 34%; discharging. Resume at: step 2, builder.
+- Fri 25 Dec 19:56 — 19.04.01 builder done (attempt 1); validate --execute running. Battery 17%; discharging. Resume at: step 3, gates.
+- Fri 25 Dec 19:58 — 19.04.01 gates: 14 ✓, 0 ✗, no W2; skeptic round 1 launched. Battery 16%; discharging. Resume at: step 4, skeptic round 1.
+- Fri 25 Dec 20:00 — 19.04.01 skeptic round 1: REVISE — F1 🔬, F2 🔬, F3 DOMINGOS, F4 GOAL, F5 TRUTH, F6 GOAL (by file: scratch/19.04.01/round1.txt). Pre-revision copy saved; fresh builder launched for the revision. Battery 15%; discharging. Resume at: step 5, revision.
+- Fri 25 Dec 20:03 — 19.04.01 revision done (attempt 2, prose only); gates after revision next. Battery 13%; discharging. Resume at: step 5, gates after revision.
+- Fri 25 Dec 20:09 — 19.04.01 gates after revision: 14 ✓, 0 ✗, no W2; skeptic round 2 launched. Battery 10%; discharging. Resume at: step 6, skeptic round 2.
+- Fri 25 Dec 20:10 — 19.04.01 skeptic round 2: REVISE — F1 DOMINGOS (by file: scratch/19.04.01/round2.txt). Review cell written. Standing 1. Battery 10%; discharging. Resume at: step 8, digest.
+- Fri 25 Dec 20:10 — 19.04.01 BUILT attempts=2 skeptic=REVISE standing=1; ledger row written (2611 s; tokens 3009966 subagents + 1032154 main); final gates 14 ✓; status built; committing. Battery 10%; discharging. Resume at: step 0, next stub.
+- Fri 25 Dec 20:11 — 19.04.02 started (Boltzmann, RBM & DBN); builder launched (attempt 1). Battery 10%; discharging. Resume at: step 2, builder.
+- Sat 26 Dec 09:49 — 19.04.02 resumed after an interruption: the first builder is unreachable (notebook still a stub, partial shared/methods/boltzmann.py on disk); fresh builder launched with the step 2 line, builder attempt 1. Battery 49%; charging. Resume at: step 2, builder attempt 1.
+- Sat 26 Dec 10:40 — 19.04.02 builder done (attempt 1); validate --execute running. Battery 58%; discharging. Resume at: step 3, gates.
+- Sat 26 Dec 10:47 — 19.04.02 gates: 14 ✓, 0 ✗, no W2; skeptic round 1 launched. Battery 54%; discharging. Resume at: step 4, skeptic round 1.
+- Sat 26 Dec 10:48 — 19.04.02 skeptic round 1: REVISE — F1 DOMINGOS, F2 LEVEL, F3 DOMINGOS, F4 PREREG (by file: scratch/19.04.02/round1.txt). Pre-revision copy saved; fresh builder launched for the revision. Battery 53%; discharging. Resume at: step 5, revision.
+- Sat 26 Dec 10:51 — 19.04.02 revision done (attempt 2, prose only); gates after revision running. Battery 51%; discharging. Resume at: step 5, gates after revision.
+- Sat 26 Dec 11:00 — 19.04.02 gates after revision: 14 ✓, 0 ✗, no W2; skeptic round 2 launched. Battery 45%; discharging. Resume at: step 6, skeptic round 2.
+- Sat 26 Dec 11:01 — 19.04.02 skeptic round 2: REVISE — F1 DOMINGOS (by file: scratch/19.04.02/round2.txt). Review cell written. Standing 1. Battery 45%; discharging. Resume at: step 8, digest.
+- Sat 26 Dec 11:03 — 19.04.02 BUILT attempts=2 skeptic=REVISE standing=1; ledger row written (53534 s wall clock, including the overnight interruption; tokens 4242452 subagents + 909919 main, summed over both sessions); final gates 14 ✓; status built; committing. Battery 44%; discharging. Resume at: step 0, next stub.
+- Sat 26 Dec 11:03 — 20.02.01 started: builder launched (attempt 1, teachback=true). Battery 44%; discharging. Resume at: step 2, builder.
+- Sat 26 Dec 11:45 — 20.02.01 builder done (attempt 1); gates running. Battery 19%; discharging. Resume at: step 3, gates.
+- Sat 26 Dec 11:47 — 20.02.01 gates: 14 ✓, 0 ✗, no W2; skeptic round 1 launched. Battery 18%; discharging. Resume at: step 4, skeptic round 1.
+- Sat 26 Dec 11:51 — 20.02.01 skeptic round 1: REVISE — F1 DOMINGOS, F2 GOAL, F3 LOTTERY, F4 FIGURES, F5 TRUTH (by file: scratch/20.02.01/round1.txt). Pre-revision copy saved. Battery 16%; discharging. Resume at: step 5, launch the revision builder.
+- Sat 26 Dec 11:51 — 20.02.01 fresh builder launched for the revision. Battery 16%; discharging. Resume at: step 5, revision.
+- Sat 26 Dec 11:58 — 20.02.01 revision done (attempt 2, code and prose); gates after revision to run. Battery 12%; discharging. Resume at: step 5, gates after revision.
+- Sat 26 Dec 13:11 — 20.02.01 resumed after interruption; gates after revision running. Battery 8%; charging. Resume at: step 5, gates after revision.
+- Sat 26 Dec 13:14 — 20.02.01 gates after revision: all ✓, 0 ✗, no W2; skeptic round 2 launched. Battery 8%; charging. Resume at: step 6, skeptic round 2.
+- Sat 26 Dec 13:16 — 20.02.01 skeptic round 2: REVISE — F1 DOMINGOS,F2 GOAL (by file: scratch/20.02.01/round2.txt). Review cell written. Battery 8%; charging. Resume at: step 8, digest.
+- Sat 26 Dec 13:16 — 20.02.01 BUILT attempts=2 skeptic=REVISE standing=2; ledger row written (7994 s wall clock, including the interruption; tokens 4891987 subagents + 1359675 main, summed over both sessions); final gates 14 ✓; status built; committing. Battery 8%; charging. Resume at: step 0, next stub.
+- Sat 26 Dec 13:29 — lane B merge (batch 2) steps 1–3: merged without conflicts; summaries regenerated; LESSONS 26 → 25 (the two versions of the crediting bullet joined). Step 4 checks running. Battery 12%; charging. Resume at: lane B merge step 4 checks
+- Sat 26 Dec 13:31 — lane B merge step 4 ✓: pytest 1509 passed; validate --all --built-only 168/168. Committing, pushing, fast-forwarding lane-b; lane B has no batch left and waits. Battery 13%; charging. Resume at: lane C merge step 1

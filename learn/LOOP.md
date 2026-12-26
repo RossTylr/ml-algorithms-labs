@@ -1071,3 +1071,4 @@
 - Sat 26 Dec 23:20 — 29.06.01 digest added; lesson merged (25 bullets); battery 43%; discharging. Resume at: step 9, ledger
 - Sat 26 Dec 23:21 — 29.06.01 ledger added (seconds include the 21:48–22:56 pause); status built; battery 43%; discharging. Resume at: step 11, commit
 - Sat 26 Dec 23:21 — 29.06.01 committed (41455b4), BUILT attempts=2 skeptic=REVISE standing=2; 183/183 built, validate 183/183; lane-b and lane-c worktrees and branches removed (run logs kept in scratch/lane-logs), scratch/lane removed; build complete; battery 43%; discharging. Resume at: nothing left to build
+- Sat 26 Dec 23:23 — merging curriculum/modules-30-33 (27 stubs) into main, as Ross asked on 26 Dec (memory modules-30-33: 'merge it when lane A is idle'); battery 43%; discharging. Resume at: merge modules 30–33

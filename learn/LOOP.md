@@ -1047,3 +1047,15 @@
 - Sat 26 Dec 20:13 — 28.06.01 skeptic round 2: PASS, 0 standing; no review cell; battery 100%; charged. Resume at: step 8, digest
 - Sat 26 Dec 20:13 — 28.06.01 digest entry added; lesson merged into the generator's-own-form bullet (25 kept); battery 100%; charged. Resume at: step 9, ledger
 - Sat 26 Dec 20:13 — 28.06.01 ledger row written (BUILT, attempts 2, 13/13, skeptic PASS, 0 standing; 2148 s; tokens 3350195 subagents + 775560 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 100%; charged. Resume at: step 1, next stub
+- Sat 26 Dec 20:17 — lane C merged (b03eda6; pytest 1654 passed; validate 182/182); all lanes merged; wall-clock re-run starting: 17.03.01 18.03.01 18.03.02 18.03.03 18.03.04 20.01.01 20.02.01 21.03.01 22.04.01 25.02.01 26.02.01; battery 100%; discharging. Resume at: wall-clock re-run, first 17.03.01
+- Sat 26 Dec 20:23 — wall-clock 17.03.01 re-run alone, prose updated (7 ms vs 175; was 14 vs 319), committed d0a4649; battery 100%; discharging. Resume at: wall-clock re-run, next 18.03.01
+- Sat 26 Dec 20:32 — wall-clock 18.03.01 re-run alone, no prose change (claims still hold), committed e69b7ca; battery 96%; discharging. Resume at: wall-clock re-run, next 18.03.02
+- Sat 26 Dec 20:34 — wall-clock 18.03.02 re-run alone, cell 13 updated (width 16 tie 7/7, was 23/17; width 512 38/174, was 100/474), committed 7d3f8b1; battery 95%; discharging. Resume at: wall-clock re-run, next 18.03.03
+- Sat 26 Dec 20:37 — wall-clock 18.03.03 re-run alone, cell 7 updated (tiles 0.25 s, range 9.0–18.4; window 0.02; 0.80 MB), committed 5e6f3ca; battery 93%; discharging. Resume at: wall-clock re-run, next 18.03.04
+- Sat 26 Dec 20:47 — wall-clock 18.03.04 re-run alone, cells 13 and 16 updated (orderings hold), committed cec4c98; battery 87%; discharging. Resume at: wall-clock re-run, next 20.01.01
+- Sat 26 Dec 20:51 — wall-clock 20.01.01 re-run alone, cell 10 updated (1.9 / 22.6 ms; was 2.8 / 44.4), committed ca0f683; battery 85%; discharging. Resume at: wall-clock re-run, next 20.02.01
+- Sat 26 Dec 20:53 — wall-clock 20.02.01 re-run alone, cells 7 and 13 updated (13 µs; 2 to 34 ms), committed fd1156b; battery 84%; discharging. Resume at: wall-clock re-run, next 21.03.01
+- Sat 26 Dec 20:58 — wall-clock 21.03.01 re-run alone, cell 10 updated (0.005 ms; was 0.006), committed 8213066; battery 80%; discharging. Resume at: wall-clock re-run, next 22.04.01
+- Sat 26 Dec 21:02 — wall-clock 22.04.01 re-run alone, cell 10 updated (6.8, 11.9, 18.8; was 7.5, 12.1, 17.8), committed b7ff43e; battery 78%; discharging. Resume at: wall-clock re-run, next 25.02.01
+- Sat 26 Dec 21:04 — wall-clock 25.02.01 re-run alone, cells 10 and 13 updated (ordering holds), committed c4dd9b7; battery 77%; discharging. Resume at: wall-clock re-run, next 26.02.01 (last)
+- Sat 26 Dec 21:12 — wall-clock 26.02.01 re-run alone, cell 15 updated (22 s, 361 s; was 63, 520), committed a66c312; wall-clock re-run finished (11 notebooks, 11 commits); battery 72%; discharging. Resume at: 29.06.01

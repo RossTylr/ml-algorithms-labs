@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 159 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 160 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1464,6 +1464,22 @@ The rubber cannot be torn, only stretched. Real records have hard edges (no seve
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `19_generative/04_energy_flows/01_normalising_flows.ipynb`</sub>
+
+### Boltzmann, RBM & DBN
+
+Picture a landscape of hills and valleys. Every possible patch, marked *clear* or *lesion*, has its own spot. Low ground means "I would expect to see this"; high ground means "I would be surprised". The height is called the *energy*. A machine that turns heights into chances, lower being likelier, is a *Boltzmann machine*.
+
+Here a patch is a grid of tiles, each lit or dark, plus one switch for the diagnosis. Behind them sit *hidden units*: a row of observers, each linked to every tile, who speak up when their favourite tiles are lit. In a *restricted Boltzmann machine* (RBM) tiles talk only to observers and observers only to tiles. So the tiles tell every observer what to say in one go, and the observers can redraw all the tiles in one go.
+
+**Asking for a diagnosis** is easy: enter the patch twice, once marked clear and once marked lesion, and compare the two heights.
+
+**Training** digs the ground lower under real patients and raises it under the pictures the machine itself expects. Finding what it expects means checking every possible picture. The shortcut, *contrastive divergence*, lets the machine redraw each real patient once or a few times and raises the ground there instead. It is like checking for faults in a map by walking only a few steps from the places you already know.
+
+**Stacking** treats the observers' answers as a new set of tiles and trains a second machine on those. Floors built this way make a *deep belief network* (DBN).
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `19_generative/04_energy_flows/02_boltzmann_rbm_dbn.ipynb`</sub>
 
 ## 20 — Graph Neural Networks
 

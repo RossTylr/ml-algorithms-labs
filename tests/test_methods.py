@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import shared.methods as M  # noqa: E402
+from shared.methods import boltzmann as bz  # noqa: E402
 from shared.methods import calculus as ca  # noqa: E402
 from shared.methods import classification as cl  # noqa: E402
 from shared.methods import continuous as co  # noqa: E402
@@ -12498,3 +12499,164 @@ def test_diffusion_diffusion_sample():
     m = {**_plain_model(2), "mean": np.array([5.0, 7.0]), "scale": 2.0}
     assert dfn.diffusion_sample(m, 3, 1) == approx(np.tile([5.0, 7.0], (3, 1)), abs=1e-5)
     assert len(dfn.diffusion_sample(m, 3, 4, path=True)) == 5
+
+
+# ── boltzmann (19.04.02) ───────────────────────────────────────────────────────────────────────────────────────────
+def _rbm3():
+    return {"W": np.array([[LN3]]), "b": np.zeros(1), "c": np.zeros(1)}
+
+
+def _rbm_random(v=4, h=3, seed=0):
+    r = np.random.default_rng(seed)
+    return {"W": r.normal(size=(v, h)), "b": r.normal(size=v), "c": r.normal(size=h)}
+
+
+def test_boltzmann_binary_states():
+    assert bz.binary_states(2).tolist() == [[0, 0], [0, 1], [1, 0], [1, 1]]
+    with pytest.raises(ValueError):
+        bz.binary_states(21)
+
+
+def test_boltzmann_rbm_init():
+    m = bz.rbm_init(np.ones((3, 1)), 2)
+    assert m["b"][0] == approx(math.log(7)) and m["W"].shape == (1, 2) and m["c"].tolist() == [0, 0]
+
+
+def test_boltzmann_rbm_energy():
+    assert bz.rbm_energy(_rbm3(), [[1], [1], [0], [0]], [[1], [0], [1], [0]]) == approx([-LN3, 0, 0, 0])
+
+
+def test_boltzmann_rbm_free_energy():
+    assert bz.rbm_free_energy(_rbm3(), [[0], [1]]) == approx([-math.log(2), -math.log(4)])
+    m, S, G = _rbm_random(), bz.binary_states(4), bz.binary_states(3)
+    brute = [-math.log(sum(math.exp(-bz.rbm_energy(m, [v], [h])[0]) for h in G)) for v in S]
+    assert bz.rbm_free_energy(m, S) == approx(brute)
+
+
+def test_boltzmann_rbm_hidden():
+    assert bz.rbm_hidden(_rbm3(), [[1], [0]]).ravel() == approx([0.75, 0.5])
+
+
+def test_boltzmann_rbm_visible():
+    assert bz.rbm_visible(_rbm3(), [[1], [0]]).ravel() == approx([0.75, 0.5])
+
+
+def test_boltzmann_rbm_log_z():
+    assert bz.rbm_log_z(_rbm3()) == approx(math.log(6))
+    for v, h in ((4, 3), (3, 5)):                                     # whichever side is listed
+        m = _rbm_random(v, h)
+        assert bz.rbm_log_z(m) == approx(math.log(np.exp(-bz.rbm_free_energy(m, bz.binary_states(v))).sum()))
+
+
+def test_boltzmann_rbm_loglik():
+    assert bz.rbm_loglik(_rbm3(), [[1], [0]]) == approx([math.log(4 / 6), math.log(2 / 6)])
+
+
+def test_boltzmann_rbm_moments():
+    vh, v, h = bz.rbm_moments(_rbm3())
+    assert (vh[0, 0], v[0], h[0]) == approx((0.5, 2 / 3, 2 / 3))
+    a, b = bz.rbm_moments(_rbm_random(4, 3)), bz.rbm_moments(bz._flip(_rbm_random(4, 3)))
+    assert a[0] == approx(b[0].T) and a[1] == approx(b[2]) and a[2] == approx(b[1])
+
+
+def test_boltzmann_rbm_gibbs():
+    m = {"W": np.zeros((2, 1)), "b": np.full(2, 50.0), "c": np.zeros(1)}
+    assert bz.rbm_gibbs(m, np.zeros((5, 2)), 1, np.random.default_rng(0)).tolist() == [[1, 1]] * 5
+    V = bz.rbm_gibbs(_rbm3(), np.zeros((40000, 1)), 1, np.random.default_rng(0))
+    assert V.mean() == approx(0.625, abs=0.01)
+
+
+def test_boltzmann_rbm_kernel():
+    assert bz.rbm_kernel(_rbm3())[:, 1] == approx([0.625, 0.6875])
+    m = _rbm_random()
+    T, p = bz.rbm_kernel(m), np.exp(bz.rbm_loglik(m, bz.binary_states(4)))
+    assert T.sum(1) == approx(np.ones(16)) and p @ T == approx(p)
+
+
+def test_boltzmann_rbm_cd_grad():
+    g = bz.rbm_cd_grad(_rbm3(), [[1]])
+    assert (g["W"][0, 0], g["b"][0], g["c"][0]) == approx((0.25, 1 / 3, 1 / 12))
+    assert all(np.all(v == 0) for v in bz.rbm_cd_grad(_rbm3(), [[1]], [[1]]).values())
+    m, V = _rbm_random(), bz.binary_states(4)[[1, 6, 6, 15]]
+    num = _numeric_grad(lambda: bz.rbm_loglik(m, V).mean(), [m["W"], m["b"], m["c"]])
+    for q, n in zip("Wbc", num):
+        assert bz.rbm_cd_grad(m, V)[q] == approx(n, abs=1e-6)
+
+
+def test_boltzmann_rbm_fit():
+    V = np.array([[1.0], [1], [1], [0]])
+    still = bz.rbm_fit(V, 1, lr=0.0, n_epochs=2)
+    assert still["b"][0] == bz.rbm_init(V, 1)["b"][0]
+    m = bz.rbm_fit(V, 1, "exact", lr=1.0, n_epochs=300, batch_size=4, anneal=False,
+                   start={"W": np.zeros((1, 1)), "b": np.array([-2.0]), "c": np.zeros(1)})
+    assert np.exp(bz.rbm_loglik(m, [[1]]))[0] == approx(0.75, abs=1e-3)
+    r = np.random.default_rng(0)
+    z = (r.random((600, 1)) < 0.5) * 1.0
+    P = np.abs(z - (r.random((600, 4)) < 0.1))                         # four tiles that light together
+    for how in ("cd", "pcd", "exact"):
+        h = bz.rbm_fit(P, 2, how, k=1, lr=0.5, n_epochs=60, V_val=P, every=30)["history"]
+        assert h.shape == (3, 4) and h[-1, 1] > h[0, 1] + 0.5 and h[-1, 1] == approx(h[-1, 2])
+    with pytest.raises(ValueError):
+        bz.rbm_fit(V, 1, "guess")
+
+
+def test_boltzmann_rbm_label_prob():
+    m = {"W": np.full((2, 1), LN3), "b": np.zeros(2), "c": np.zeros(1)}
+    assert bz.rbm_label_prob(m, [[1], [0]]) == approx([10 / 14, 4 / 6])
+
+
+def test_boltzmann_rbm_sample():
+    m = {"W": np.zeros((2, 1)), "b": np.array([50.0, -50.0]), "c": np.zeros(1)}
+    assert bz.rbm_sample(m, 4).tolist() == [[1, 0]] * 4
+    for v, h in ((3, 2), (2, 3)):
+        m = _rbm_random(v, h)
+        assert bz.rbm_sample(m, 40000).mean(0) == approx(bz.rbm_moments(m)[1], abs=0.01)
+
+
+def test_boltzmann_rbm_aggregate():
+    assert bz.rbm_aggregate(_rbm3(), [[1], [0]]) == approx([0.375, 0.625])
+    m, V = _rbm_random(), bz.binary_states(4)
+    q = bz.rbm_aggregate(m, V)
+    assert q.sum() == approx(1) and q @ bz.binary_states(3) == approx(bz.rbm_hidden(m, V).mean(0))
+
+
+def test_boltzmann_dbn_fit():
+    V = (np.random.default_rng(0).random((60, 4)) < 0.5) * 1.0
+    a = bz.dbn_fit(V, [3, 2], n_epochs=3)
+    assert [m["W"].shape for m in a] == [(4, 3), (3, 2)]
+    assert bz.dbn_fit(V, [3], n_epochs=3)[0]["W"] == approx(bz.rbm_fit(V, 3, n_epochs=3)["W"])
+
+
+def test_boltzmann_dbn_loglik():
+    assert bz.dbn_loglik([_rbm3(), bz._flip(_rbm3())], [[1]])[0] == approx(math.log(4 / 6))
+    a, b, S = _rbm_random(4, 3), _rbm_random(3, 2, 1), bz.binary_states(4)
+    assert np.exp(bz.dbn_loglik([a, b], S)).sum() == approx(1)
+    G = bz.binary_states(3)
+    pv = [sum(np.exp(bz.rbm_loglik(b, [h])[0]) * np.prod(np.where(v == 1, q, 1 - q)) for h, q in zip(G, bz.rbm_visible(a, G))) for v in S]
+    assert np.exp(bz.dbn_loglik([a, b], S)) == approx(np.array(pv))
+    assert bz.dbn_loglik([a], S, prior=bz.rbm_loglik(b, G)) == approx(bz.dbn_loglik([a, b], S))
+
+
+def test_boltzmann_dbn_label_prob():
+    m = {"W": np.full((2, 1), LN3), "b": np.zeros(2), "c": np.zeros(1)}
+    assert bz.dbn_label_prob([m], [[1]])[0] == approx(10 / 14)
+    assert bz.dbn_label_prob([m, bz._flip(m)], [[1], [0]]) == approx([10 / 14, 4 / 6])
+
+
+def test_boltzmann_dbn_network():
+    from shared.methods.networks import mlp_predict_proba
+    L = bz.dbn_network([_rbm3()])
+    assert L[0][0].tolist() == [[[LN3]]] and mlp_predict_proba(L, [[1.0], [0.0]])[0] == approx([0.5, 0.5])
+    with pytest.raises(ValueError):
+        bz.dbn_network([])
+
+
+def test_boltzmann_network_tune():
+    X, y = np.array([[0.0], [1], [0], [1]]), np.array([0, 1, 0, 1])
+    L = bz.dbn_network([_rbm3()])
+    f = bz.network_tune(L, X, y, lr=0.0, n_sweeps=3)
+    assert f["loss"] == approx(np.full(4, math.log(2)))
+    f = bz.network_tune(L, X, y, lr=0.05, n_sweeps=300, X_val=X, y_val=y)
+    assert f["loss"][-1] < 0.1 and f["best"] == 300 and np.all(L[1][0] == 0)
+    top = bz.network_tune(L, X, y, lr=0.05, n_sweeps=50, top_only=True)["layers"]
+    assert top[0][0] == approx(L[0][0]) and top[1][0].any()

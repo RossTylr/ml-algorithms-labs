@@ -2,6 +2,25 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 19.04.02
+
+BUILT; 1 standing (round 2 F1: the clinical cell recommends one floor taught on unlabelled patches when labels are few, without saying that the block rule, which needs no labels and reads the same tiles, scored higher at 40 labels); Boltzmann machines, RBMs and stacked RBMs on lit/dark tiles of scan patches, trained by contrastive divergence and exactly, then stacked to save labels, and broken by rare lesions
+
+Lesson: Before recommending a method for a setting (few labels, rare lesions), compare it with the simplest rule at that same setting and name the rule in the clinical cell if it does better; a win at 3,000 labels does not carry to 40.
+
+Round 2:
+VERDICT: REVISE
+F1: DOMINGOS — cell 13, "With few labels, try one floor taught on unlabelled patches first; keep a second only if it helps on held-back ones" — the advice skips a better rule that needs no labels and reads the same 64 tiles, and the clinical cell never names it. At 40 labels the block rule beat the one floor being recommended, so the input difference that excuses the spot rule does not apply here. Cell 13's nearby line "On the same tiles, with common lesions, the machines beat the simple rules" is true of Experiment 1's machines with 3,000 labels, but it does not say so, and it is false for the few-label case advised on two bullets later. — Cell 6: block (tiles) AUC 0.960. Cell 9, 40 labels: one floor, fixed 0.950; two floors, fixed 0.964. Cell 10 states it ("The block rule, with no labels, gave 0.960, between one floor and two at 40 labels"); cell 13 omits it.
+ATTEMPTS: no ledger row for 19.04.02 yet
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cell 13 ("The spot rule beat every machine here"), also cells 7 and 10 — the advice to "try the simple reading first" compares different inputs, not a simple rule with a machine. The spot rule reads the raw 16 × 16 pixels; every machine reads 64 on/off tiles. Cell 13 never says so. On the same tiles the simple rules lose, and cell 7 omits the block rule's result. — Cell 6 yardsticks: spot (pixels) AUC 1.000, sens 0.999; block (tiles) 0.960, 0.759; logistic on tiles 0.962, 0.817; machines 0.982 to 0.984, 0.923 to 0.928. Cell 10 quotes only the block rule's AUC (0.960), against the 40-label arms, never against Experiment 1's machines.
+F2: LEVEL — cell 13, "compare the machine's average chance with it. With rare lesions that exposed CD-1" — the recommended check is reported only where it worked. In Experiment 1 the same check points the wrong way: it ranks CD-1, whose own lesion share was wrong, as best and exact training as worst. A reader following the advice at common prevalence would pass the faulty machine. — Cell 6, real share 0.504: mean_chance CD-1 0.492, CD-10 0.470, exact 0.468, while own_lesion is CD-1 0.624, exact 0.495. Cell 7 notes this ("nearer the truth than exact training's 0.468"); cell 13 does not attach it to the advice.
+F3: DOMINGOS — cell 12, "Most alarms were false. Of patches CD-10 flagged, 0.456 had a lesion" — listed under "Where it breaks" as a failure of the machine, but it follows mainly from 1 lesion in 20 and a line that lets 1 in 20 clear patches through. The spot rule, which ranks perfectly, also had mostly false alarms, and the prose does not say so. — Cell 11: ppv 0.496 for spot (pixels) with AUC 1.000 and sens 1.000; CD-10 0.456, exact 0.479.
+F4: PREREG — cell 8, Experiment 2 set-up — the training used for the label-saving stacks is not stated in the experiment. The cell says each stack "stands on Experiment 1's CD-10 machine", then introduces "two floors of 64 units" with no change of method, but those floors are trained with CD-1, the shortcut Experiment 1 found faulty. The 0.950 and 0.964 results are therefore CD-1 results, and neither cell 8, cell 10 nor cell 13 says so. — Cell 9, few(): bz.dbn_fit(B[LEARN], [64, 64], seed=s, **{**KW, 'k': 1}), where KW has k=10.
+ATTEMPTS: no ledger row for 19.04.02 yet
+
 ## 19.04.01
 
 BUILT; 1 standing (round 2 F1: the prose says impossible invented patients did not foretell the cost of the rule taught on them, but across the six flows they did, and only the tilted bell breaks the pattern); normalising flows with 0 to 16 coupling steps, judged by held-out score and by the cost of the discharge-planning choice they lead to, and broken by whole-number condition counts

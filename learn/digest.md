@@ -2,6 +2,25 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 22.04.01
+
+BUILT; 0 standing (round 2 PASS after round 1's F1 bed-board rule handed the generator's weekday uplift, F2 count-curve advice that misread which variance matters, F3 averages hiding that many fine-tuning fits kept the untouched start, F4 a claim about which patients are missed were fixed); DeepAR, N-BEATS, a patched transformer and a small pre-trained net forecasting hospital beds a fortnight ahead against a bed-board rule, where the rule beat the nets and fine-tuning on 112 days gave no gain.
+
+Lesson: A simple yardstick must learn its constants from the same records as the methods it is compared with: a weekday uplift copied from the generator is part of the answer, and if it stays the prose must say so.
+
+Round 2:
+VERDICT: PASS
+Checks run on the 11 changed cells: F1–F4 of round 1 (all four fixed), G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, 🔬, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, ZENG, LOTTERY, PROSPECTIVE.
+ATTEMPTS: none recorded in the ledger for 22.04.01
+
+Round 1:
+VERDICT: REVISE
+F1: TRUTH — cell 6 `board()`, also called in cells 12 and 14; prose cells 7, 13, 16 — the plain bed-board rule is handed the generator's true weekday uplift and no sentence says so. Cell 13 presents it as working from "112 days of records", cell 7 as the rule "without the season", and cell 2 says only that "the calendar version fits daily arrivals". — `week = np.where(dow[o:o + AHEAD] < 5, 1.25, 1) / (1 + .25 * 5 / 7)` hard-codes the ×1.25 of `load_admissions`; only 'true arrivals and stays' is labelled as knowing the truth. Re-run with the uplift estimated from the same last 56 days of arrivals: 1.700 on 112 days (printed 1.695) and 1.692 in Experiment 1 (printed 1.687). The ranking survives, but the printed gaps (0.047 and 0.115 over the zero-shot nets, 0.021 behind DeepAR) are for a rule that was told part of the answer.
+F2: FORMULA — cell 16, second "must not conclude" bullet — "It won where bed counts vary less than a count curve allows (by hand)" is false of these bed counts. — Cell 1 prints a mean of 36.6 and a range of 16 to 70; the variance of that same series, z, is 73.9 (re-computed), about twice its mean, so the counts vary more than a Poisson. What is under-dispersed is tomorrow's count given today's (cell 1: day-to-day change variance 9.9; by hand: 0.71 against 3.05). As written, a reader would check the variance of their own bed counts, find it above the mean, and wrongly choose the count curve.
+F3: DOMINGOS — cell 13, "Fine-tuning on little data did harm. On 112 days it raised the loss by 0.078 ... and 0.108 ... and improved none of 30 hospitals" — the averages hide that at least half the fits were not fine-tuned at all: the held-back check returned the starting net. — Cell 12 prints a median kept step of 0 (made-up start, 112 days), 10 (like-hospital start, 112 and 224 days; checks are every 20 steps, so 10 is midway between 0 and 20) and 0 (like-hospital start, 695 days). Re-run: 18 of 30 and 15 of 30 fits kept step 0 on 112 days; where training was kept the loss rose by 0.195 and 0.216. "Improved none" therefore counts unchanged nets as failures, and "not the second" on 695 days is mostly no training kept (22 of 30 at step 0).
+F4: LEVEL — cell 15, "The patients missed are those with delayed discharge" — no cell identifies which patients a low fan misses, and the scenario has no such subgroup. — Cell 14 lengthens the stay of every patient admitted from 30 May (`np.where(a >= START, s * LONGER, s)`) and prints only bed totals, coverage and loss. A shortage of beds falls on whoever arrives next, which was not measured either.
+ATTEMPTS: none recorded in the ledger for 22.04.01
+
 ## 25.02.01
 
 BUILT; 1 standing (round 2 F1: the by-hand step 5 says 'move 0.5 against each' direction while the code moves a distance 0.5 along each unit direction, so a reader working it by hand gets a different order, with first-order MAML lowest); U1 open (whether MAML 10's gain depends on a grain range widened after trial draws); MAML, first-order MAML and Reptile adapting a lesion classifier to a new site's scanner from five labelled patches, where MAML's AUC beat the other two in every draw and more inner steps made MAML's untouched start rank better but its chances worse.

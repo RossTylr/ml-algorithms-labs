@@ -13660,3 +13660,111 @@ def test_statespace_seq_stored():
     assert ssm.seq_stored(ssm.seq_init(1, 1, "attention", hidden=2, blocks=1, heads=1), 10) == 40
     _, state = ssm.seq_stream(one, np.ones((1, 1), np.float32))
     assert state["h"][0].size == 12
+
+
+# ── deepforecast (22.04.01) ─────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import deepforecast as dfc  # noqa: E402
+
+
+def test_deepforecast_pinball():
+    assert dfc.pinball([40, 40], 43, [0.9, 0.1]) == approx([2.7, 0.3]) and dfc.pinball([40], 37, [0.9]) == approx([0.3])
+
+
+def test_deepforecast_count_loss():
+    one = np.log(np.expm1(0.999))                                       # softplus of this is 0.999, so the SD is 1
+    loss, d, mu, sd = dfc.count_loss("gaussian", np.array(4.0), np.array(1.0), np.array([0, one]), np.array(5.0))
+    assert (loss, mu, sd) == approx((0.5 + 0.5 * np.log(2 * np.pi), 4, 1)) and d[0] == approx(-1) and d[1] == approx(0, abs=1e-9)
+    from scipy.stats import nbinom
+    loss, _, mu, al = dfc.count_loss("negbin", np.array(9.0), np.array(4.0), np.array([0.3, -0.2]), np.array(7.0))
+    assert loss == approx(-nbinom.logpmf(7, 1 / al, 1 / (1 + al * mu)))
+    with pytest.raises(ValueError):
+        dfc.count_loss("bell", 1.0, 1.0, np.zeros(2), 1.0)
+
+
+def test_deepforecast_deepar_init():
+    net = dfc.deepar_init(0, 1, dtype=float)
+    assert sum(v.size for v in net["p"].values()) == 16 and (net["p"]["O"] == 0).all()
+
+
+def test_deepforecast_deepar_paths():
+    net = dfc.deepar_init(0, 1, dtype=float)
+    net["p"]["o"][1] = -30
+    assert np.array_equal(dfc.deepar_paths(net, np.array([[3.0, 5, 6]]), np.zeros((1, 5, 0)), draws=4), np.full((1, 4, 2), 6))
+
+
+def test_deepforecast_deepar_loss_grad():
+    net = dfc.deepar_init(0, 1, dtype=float)
+    net["p"]["o"][1] = np.log(np.expm1(0.999))
+    four = dfc.deepar_loss_grad(net, np.full((1, 4), 4.0), np.zeros((1, 4, 0)), seen=2, skip=0)
+    assert four["loss"] == approx(np.log(2) + 0.5 * np.log(2 * np.pi))
+    r = np.random.default_rng(0)
+    Z, C = r.poisson(9, (2, 9)).astype(float), r.normal(size=(2, 9, 2))
+    for kind in ("gaussian", "negbin"):
+        net = dfc.deepar_init(2, 3, kind, dtype=float)
+        net["p"]["O"] = r.normal(size=(3, 2))
+        names, got = list(net["p"]), dfc.deepar_loss_grad(net, Z, C, 6, 2)["grads"]
+        num = _numeric_grad(lambda: dfc.deepar_loss_grad(net, Z, C, 6, 2)["loss"], [net["p"][k] for k in names])
+        assert all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), kind
+
+
+def test_deepforecast_nbeats_init():
+    net = dfc.nbeats_init(2, 1, 1, hidden=1, blocks=1, dtype=float)
+    assert sum(v.size for v in net["p"].values()) == 11
+
+
+def test_deepforecast_nbeats_forward():
+    two = dfc.nbeats_init(2, 1, 1, hidden=1, blocks=2, dtype=float)
+    two["p"] = {k: np.full_like(v, 1.0 if k[0].isupper() else 0.0) for k, v in two["p"].items()}
+    assert dfc.nbeats_forward(two, np.array([[1.0, 2]])) == approx(np.array([[3.0]]))
+
+
+def test_deepforecast_patches():
+    assert dfc.patches(np.arange(1, 7)[None], 3).tolist() == [[[1, 2, 3], [4, 5, 6]]]
+    with pytest.raises(ValueError):
+        dfc.patches(np.zeros((1, 7)), 3)
+
+
+def test_deepforecast_patch_init():
+    assert sum(v.size for v in dfc.patch_init(6, 3, 1, 1, hidden=2, heads=1, blocks=1)["p"].values()) == 61
+
+
+def _all_zero():
+    net = dfc.nbeats_init(2, 1, 1, hidden=1, blocks=1, dtype=float)
+    return dict(net, p={k: np.zeros_like(v) for k, v in net["p"].items()}), np.array([[2.0, 4]])
+
+
+def test_deepforecast_direct_forward():
+    net, X = _all_zero()
+    assert dfc.direct_forward(net, X) == approx(np.array([[[3.0]]]))
+
+
+def test_deepforecast_direct_loss_grad():
+    net, X = _all_zero()
+    out = dfc.direct_loss_grad(net, X, np.array([[5.0]]), [0.9])
+    assert out["loss"] == approx(1.8) and out["grads"]["f0"] == approx([-0.9])
+    r = np.random.default_rng(1)
+    X, Y, taus = r.normal(size=(5, 6)), r.normal(size=(5, 2)), (0.1, 0.5, 0.9)
+    for net in (dfc.nbeats_init(6, 2, 3, 4, 2, dtype=float), dfc.patch_init(6, 3, 2, 3, 4, 2, 2, dtype=float)):
+        net["p"] = {k: v + 0.1 * r.normal(size=v.shape) for k, v in net["p"].items()}        # off the kink of a ReLU at 0
+        names, got = list(net["p"]), dfc.direct_loss_grad(net, X, Y, taus)["grads"]
+        num = _numeric_grad(lambda: dfc.direct_loss_grad(net, X, Y, taus)["loss"], [net["p"][k] for k in names])
+        assert all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), net["kind"]
+        assert (np.diff(dfc.direct_forward(net, X), axis=-1) >= 0).all()
+
+
+def test_deepforecast_fan_fit():
+    r = np.random.default_rng(2)
+    X = r.normal(size=(400, 4))
+    Y, taus = 2 * X[:, 3:] - X[:, 2:3], (0.1, 0.5, 0.9)
+    step = lambda n, a, b: dfc.direct_loss_grad(n, a, b, taus)
+    net = dfc.nbeats_init(4, 1, 3, hidden=16, blocks=1)
+    same = dfc.fan_fit(net, step, (X[:300], Y[:300]), (X[300:], Y[300:]), steps=0)
+    assert same["best"] == 0 and len(same["held"]) == 1 and all(np.array_equal(same["net"]["p"][k], v) for k, v in net["p"].items())
+    fit = dfc.fan_fit(net, step, (X[:300], Y[:300]), (X[300:], Y[300:]), steps=400, lr=0.01)
+    assert fit["held"].min() < 0.3 * fit["held"][0] and step(fit["net"], X[300:], Y[300:])["loss"] == approx(fit["held"].min(), rel=1e-5)
+
+
+def test_deepforecast_stay_paths():
+    assert np.array_equal(dfc.stay_paths([1], [3, 3, 3], [0, 0], draws=5), np.tile([1, 0], (5, 1)))
+    P = dfc.stay_paths([], [1.0, 3.0], [2.0, 2.0, 2.0], draws=20000)      # stays over 0, 1 and 2 days: all, half, half
+    assert P.mean(0) == approx([2, 3, 4], rel=0.02) and P.var(0) == approx([2, 3, 4], rel=0.05)

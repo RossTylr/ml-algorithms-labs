@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 169 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 170 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1240,6 +1240,14 @@ No forecast can foresee luck. Even if you knew the true average for a day, a few
 > 📈 *{size(k[0])}, {k[1]}: a year ahead, {FAR[k][0.001].mean():.1f} stiffest,\n{FAR[k][0.05].mean():.1f} at the default 0.05, {FAR[k][5].mean():.1f} loosest*
 
 <sub>P4 · predict · `22_time_series/03_decomposition/01_prophet_tbats_theta.ipynb`</sub>
+
+### Deep Forecasting — DeepAR, N-BEATS, TFT, PatchTST & Foundation Models
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *{m}: over all draws {COV[m].mean():.2f} of days fell inside, meant to be 0.80*
+
+<sub>P4 · predict · `22_time_series/04_deep/01_deep_forecasting_deepar_n_beats_tft_patchtst_foundation_models.ipynb`</sub>
 
 ### DTW, Matrix Profile & Changepoints
 

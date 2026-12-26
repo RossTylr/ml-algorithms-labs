@@ -1010,3 +1010,40 @@
 - Sat 26 Dec 19:39 — 27.03.02 committed (f5bfbaa), BUILT attempts=2 skeptic=REVISE standing=1; lane A list (19.05 27) finished; waiting for lane C (28.06.01 started 19:38) to finish, then merge lane C, wall-clock re-run, 29.06.01; battery 97%; charging. Resume at: wait for lane C run.sh, then merge
 - Sat 26 Dec 19:40 — wall-clock re-run list drafted (main, since 2fd3a4b): 17.03.01 18.03.01 18.03.02 18.03.03 18.03.04 20.01.01 20.02.01 21.03.01 25.02.01 26.02.01; lane C batch 3 (22.04.01 28.05.01 28.05.02 28.06.01) to scan after its merge; battery 97%; charging. Resume at: wait for lane C run.sh, then merge
 - Sat 26 Dec 20:14 — lane C run.sh done (4 notebooks: 22.04.01 28.05.01 28.05.02 28.06.01); merging lane C; battery 100%; charged. Resume at: merge lane C, steps 1–5
+- Sat 26 Dec 13:33 — 22.04.01 started, builder attempt 1 launched; battery 14%; charging. Resume at: step 2, builder
+- Sat 26 Dec 14:38 — 22.04.01 builder attempt 1 done; gates with --execute running; battery 20%; discharging. Resume at: step 3, gates
+- Sat 26 Dec 14:45 — 22.04.01 gates ✓ (attempt 1, all pass, no W2); skeptic round 1 launched; battery 16%; discharging. Resume at: step 4, skeptic round 1
+- Sat 26 Dec 14:51 — 22.04.01 skeptic round 1: REVISE, F1–F4 (scratch/22.04.01/round1.txt); pre-revision copy saved; fresh builder launched for the revision; battery 15%; charging. Resume at: step 5, revision
+- Sat 26 Dec 15:03 — 22.04.01 revision done (builder attempt 2, F1–F4 addressed); gates with --execute running; battery 19%; charging. Resume at: step 5, gates on the revision
+- Sat 26 Dec 15:07 — 22.04.01 gates ✓ on the revision (all pass, no W2); skeptic round 2 launched; battery 19%; charging. Resume at: step 6, skeptic round 2
+- Sat 26 Dec 15:07 — 22.04.01 skeptic round 2: PASS, 0 standing, no review cell; battery 20%; charging. Resume at: step 8, digest
+- Sat 26 Dec 15:07 — 22.04.01 digest entry added; lesson merged into two bullets (25 kept); battery 20%; charging. Resume at: step 9, ledger
+- Sat 26 Dec 15:08 — 22.04.01 ledger row written (BUILT, attempts 2, 13/13, skeptic PASS, 0 standing; 5646 s; tokens 7479064 subagents + 975756 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 20%; charging. Resume at: step 1, next stub
+- Sat 26 Dec 15:08 — 28.05.01 started (LoRA, QLoRA & Quantisation; teachback=false); builder launched (attempt 1); battery 20%; charging. Resume at: step 2, builder
+- Sat 26 Dec 15:56 — 28.05.01 builder done (attempt 1); gates with --execute running; battery 30%; charging. Resume at: step 3, gates
+- Sat 26 Dec 16:04 — 28.05.01 gates ✓ (all pass, no W2); skeptic round 1 launched; battery 32%; charging. Resume at: step 4, skeptic round 1
+- Sat 26 Dec 16:07 — 28.05.01 skeptic round 1: REVISE (F1–F6); pre-revision copy saved; fresh builder launched for the revision (attempt 2); battery 33%; charging. Resume at: step 5, revision
+- Sat 26 Dec 16:17 — 28.05.01 revision done (builder attempt 2, F1–F6 addressed); gates with --execute running; battery 35%; charging. Resume at: step 5, gates on the revision
+- Sat 26 Dec 16:22 — 28.05.01 gates ✓ on the revision (all pass, no W2); skeptic round 2 launched; battery 37%; charging. Resume at: step 6, skeptic round 2
+- Sat 26 Dec 16:23 — 28.05.01 skeptic round 2: REVISE, 1 standing (F1); review cell written; battery 37%; charging. Resume at: step 8, digest
+- Sat 26 Dec 16:23 — 28.05.01 digest entry added; lesson merged into the last bullet (25 kept); battery 37%; charging. Resume at: step 9, ledger
+- Sat 26 Dec 16:24 — 28.05.01 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 4546 s; tokens 5159273 subagents + 1041057 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 37%; charging. Resume at: step 1, next stub
+- Sat 26 Dec 16:24 — 28.05.02 started; builder launched (attempt 1); battery 37%; charging. Resume at: step 2, builder
+- Sat 26 Dec 17:09 — 28.05.02 built (builder attempt 1); gates with --execute running; battery 38%; discharging. Resume at: step 3, gates
+- Sat 26 Dec 19:14 — 28.05.02 resumed after an interruption; gates with --execute running again; battery 96%; charging. Resume at: step 3, gates
+- Sat 26 Dec 19:17 — 28.05.02 gates 13/13 pass, no W2; skeptic round 1 launched; battery 96%; charging. Resume at: step 4, skeptic round 1
+- Sat 26 Dec 19:19 — 28.05.02 skeptic round 1: REVISE, 6 findings; pre-revision copy saved; fresh builder launched for the revision (attempt 2); battery 96%; charging. Resume at: step 5, revision
+- Sat 26 Dec 19:30 — 28.05.02 revised (builder attempt 2); gates with --execute running; battery 96%; charging. Resume at: step 5, gates
+- Sat 26 Dec 19:34 — 28.05.02 revision gates 13/13 pass, no W2; skeptic round 2 launched; battery 97%; charging. Resume at: step 6, skeptic round 2
+- Sat 26 Dec 19:35 — 28.05.02 skeptic round 2: REVISE, 1 standing (F1); review cell written; battery 97%; charging. Resume at: step 8, digest
+- Sat 26 Dec 19:36 — 28.05.02 digest entry added; lesson merged into the confounding bullet (25 kept); battery 97%; charging. Resume at: step 9, ledger
+- Sat 26 Dec 19:36 — 28.05.02 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 11529 s, which includes the usage-limit gap; tokens 7405845 subagents + 1420289 main, summed over both sessions); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 97%; charging. Resume at: step 1, next stub
+- Sat 26 Dec 19:38 — 28.06.01 started; builder launched; battery 97%; charging. Resume at: step 2, builder
+- Sat 26 Dec 20:00 — 28.06.01 built (builder attempt 1); gates with --execute run, output in session; battery 100%; charged. Resume at: step 3, gates
+- Sat 26 Dec 20:00 — 28.06.01 gates 13/13 pass, no W2; skeptic round 1 launched; battery 100%; charged. Resume at: step 4, skeptic round 1
+- Sat 26 Dec 20:03 — 28.06.01 skeptic round 1: REVISE, 6 findings; pre-revision copy saved; fresh builder launched to revise; battery 100%; charged. Resume at: step 5, revision
+- Sat 26 Dec 20:11 — 28.06.01 revised (builder attempt 2); gates with --execute running; battery 100%; charged. Resume at: step 5, gates
+- Sat 26 Dec 20:13 — 28.06.01 revision gates 13/13 pass, no W2; skeptic round 2 launched; battery 100%; charged. Resume at: step 6, skeptic round 2
+- Sat 26 Dec 20:13 — 28.06.01 skeptic round 2: PASS, 0 standing; no review cell; battery 100%; charged. Resume at: step 8, digest
+- Sat 26 Dec 20:13 — 28.06.01 digest entry added; lesson merged into the generator's-own-form bullet (25 kept); battery 100%; charged. Resume at: step 9, ledger
+- Sat 26 Dec 20:13 — 28.06.01 ledger row written (BUILT, attempts 2, 13/13, skeptic PASS, 0 standing; 2148 s; tokens 3350195 subagents + 775560 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 100%; charged. Resume at: step 1, next stub

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 173 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 177 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1241,6 +1241,14 @@ No forecast can foresee luck. Even if you knew the true average for a day, a few
 
 <sub>P4 · predict · `22_time_series/03_decomposition/01_prophet_tbats_theta.ipynb`</sub>
 
+### Deep Forecasting — DeepAR, N-BEATS, TFT, PatchTST & Foundation Models
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *{m}: over all draws {COV[m].mean():.2f} of days fell inside, meant to be 0.80*
+
+<sub>P4 · predict · `22_time_series/04_deep/01_deep_forecasting_deepar_n_beats_tft_patchtst_foundation_models.ipynb`</sub>
+
 ### DTW, Matrix Profile & Changepoints
 
 Four tools, one chart of hourly heart rates.
@@ -1928,6 +1936,54 @@ All three repeat what was prescribed before. None knows whether it did any good.
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `28_specialised/04_recommenders/01_recommender_systems_collaborative_filtering_to_two_tower.ipynb`</sub>
+
+### LoRA, QLoRA & Quantisation
+
+A language model is a network of stored numbers, its *weights*, laid out in tables. It is first *pre-trained*: it reads many notes and learns to name the next word. Then it is *adapted* to a job, here saying how likely a patient is to be urgent.
+
+Think of a thick printed manual that must be changed for one site. Reprinting every page is *full training*: every weight may move. **LoRA** (low-rank adaptation) leaves the pages alone and pins a small *correction slip* to each. A slip may only say a few simple things of the form "wherever you see this pattern, lean that way". How many such things it may say is its *rank*. A slip is far smaller than its page.
+
+**Quantisation** shrinks the manual itself. A weight normally takes 32 *bits* (a bit is one yes or no). For each short run of weights, note the largest, lay a ruler of that length beside them, and write down only the nearest mark. Four bits can name 16 marks. What is lost in rounding does not come back, and with 2 bits there are only 4 marks.
+
+**QLoRA** does both in order: round the manual first, then write the slips while reading the rounded pages, so the slips can make up for some of the rounding.
+
+How we score. Each patient gets a chance of being urgent, and is *flagged* at 0.2 or more. *Sensitivity* is the share of urgent patients flagged; *specificity* the share of routine patients left unflagged. A missed urgent patient is counted as costly as 4 false alarms, an assumption, and the *cost* is that total per 100 patients. *AUC* is how often a random urgent patient gets a higher chance than a random routine one: 0.5 is guessing, 1 is perfect. *Log loss* is the average surprise at what happened: 0 for certainty in the right answer, larger the less it was expected. We made the notes, so we know each patient's true chance and can say how far each model falls short of it.
+
+> 📈 *{b32[0]:,} bytes: {f(b32):.4f} above the true chances; rounded to 4 bits, {b4[0]:,} bytes: {f(b4):.4f};\na word-list model, {w[0]:,} bytes: {f(w):.4f}*
+
+<sub>P5 · decide · `28_specialised/05_llm/01_lora_qlora_quantisation.ipynb`</sub>
+
+### RAG & Agents
+
+**Retrieval-augmented generation (RAG)** is an open-book exam. A clerk who answers from memory is stuck with what was learnt last year. A clerk with the guideline on the desk looks up the page, reads the answer and can say where it stood.
+
+To make looking up quick, the guideline is cut into cards, called *passages* or *chunks*. The question is compared with every card, the best few are pulled (*K* is how many), and the answer is read from those. So two things can go wrong: the right card is not pulled, or it is pulled and misread. Scissors matter too: if the symptoms land on one card and the figure on another, neither card is enough.
+
+There are two ways to pull cards. *Word match* counts the words a card shares with the question, and rare words count for more. *Learned search* starts there and practises on past questions with known answers, called *pairs*, until it links words that never share a card. No one tells it which card was right, only whether the final answer was.
+
+An **agent** here is a clerk who works in turns: think, act, listen, think again. This pattern is called **ReAct** (reason and act). Our clerk faces a *gatekeeper*, who holds the patient's note and answers only questions of the form "does the patient have a cough?". After each answer the clerk updates a *belief*, a chance for each body system, picks the question expected to narrow the list most, and stops when one system is likely enough. Every question is a cost.
+
+There is no large language model in this notebook. The reader can only point at a number in the text, and the agent follows a rule. That lets us see each part fail by itself.
+
+*Flagged* means the figure read is 30 or more patients in a hundred. *Sensitivity* is the share of urgent patients flagged; *specificity* the share of routine patients left unflagged. We repeat everything on five separate sets of patients, called draws. Results are averages over them, and *SE*, the standard error, says how far such an average might wander by chance.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `28_specialised/05_llm/02_rag_agents.ipynb`</sub>
+
+### Vision-Language, Audio & Knowledge Graph Embeddings
+
+Picture a large pinboard. A trainee is handed a box of scans, each stapled to its report, and told one rule: pin every scan close to its own report and away from the other reports in the handful. Nobody tells them which marks on the scan matter. After thousands of handfuls, a scan the trainee has never seen can be pinned up too, and you read off the sentence nearest to it. An item's place on the board is its **embedding**: a short list of numbers, like a map reference.
+
+A recording needs one step first. Cut it into short slices and ask how loud each pitch is in each slice. Laid side by side, the slices make a picture, much like sheet music, with time running across and pitch running up. That picture is a **spectrogram**, and it can be pinned near the word that was spoken.
+
+A list of medical facts ("this drug treats that disease") can be pinned up as well. One method, TransE, makes each kind of link an arrow, the same length and direction wherever it is used. Start at a drug, follow the "treats" arrow, and look at which diseases are pinned nearby. Another, DistMult, has no arrow: it multiplies the drug's, the link's and the disease's numbers place by place and adds up the results, and the disease with the largest total is its best guess. Guessing a missing fact this way is **link prediction**.
+
+The trainee learns only what the staples and the lists say. If the reports leave something out, the board leaves it out too.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `28_specialised/06_multimodal/01_vision_language_audio_knowledge_graph_embeddings.ipynb`</sub>
 
 ### Genetic Algorithms, CMA-ES & NEAT
 

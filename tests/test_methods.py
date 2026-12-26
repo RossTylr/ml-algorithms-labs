@@ -14000,3 +14000,407 @@ def test_mechanistic_switch_gap():
     assert ((r["net_logit"] > 0) == (r["switch_logit"] > 0))[safe].all()
     with pytest.raises(ValueError):
         mi.switch_gap(nn.mlp_init([2, 3, 3, 1], 1, seed=1), X)
+
+
+# ── deepforecast (22.04.01) ─────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import deepforecast as dfc  # noqa: E402
+
+
+def test_deepforecast_pinball():
+    assert dfc.pinball([40, 40], 43, [0.9, 0.1]) == approx([2.7, 0.3]) and dfc.pinball([40], 37, [0.9]) == approx([0.3])
+
+
+def test_deepforecast_count_loss():
+    one = np.log(np.expm1(0.999))                                       # softplus of this is 0.999, so the SD is 1
+    loss, d, mu, sd = dfc.count_loss("gaussian", np.array(4.0), np.array(1.0), np.array([0, one]), np.array(5.0))
+    assert (loss, mu, sd) == approx((0.5 + 0.5 * np.log(2 * np.pi), 4, 1)) and d[0] == approx(-1) and d[1] == approx(0, abs=1e-9)
+    from scipy.stats import nbinom
+    loss, _, mu, al = dfc.count_loss("negbin", np.array(9.0), np.array(4.0), np.array([0.3, -0.2]), np.array(7.0))
+    assert loss == approx(-nbinom.logpmf(7, 1 / al, 1 / (1 + al * mu)))
+    with pytest.raises(ValueError):
+        dfc.count_loss("bell", 1.0, 1.0, np.zeros(2), 1.0)
+
+
+def test_deepforecast_deepar_init():
+    net = dfc.deepar_init(0, 1, dtype=float)
+    assert sum(v.size for v in net["p"].values()) == 16 and (net["p"]["O"] == 0).all()
+
+
+def test_deepforecast_deepar_paths():
+    net = dfc.deepar_init(0, 1, dtype=float)
+    net["p"]["o"][1] = -30
+    assert np.array_equal(dfc.deepar_paths(net, np.array([[3.0, 5, 6]]), np.zeros((1, 5, 0)), draws=4), np.full((1, 4, 2), 6))
+
+
+def test_deepforecast_deepar_loss_grad():
+    net = dfc.deepar_init(0, 1, dtype=float)
+    net["p"]["o"][1] = np.log(np.expm1(0.999))
+    four = dfc.deepar_loss_grad(net, np.full((1, 4), 4.0), np.zeros((1, 4, 0)), seen=2, skip=0)
+    assert four["loss"] == approx(np.log(2) + 0.5 * np.log(2 * np.pi))
+    r = np.random.default_rng(0)
+    Z, C = r.poisson(9, (2, 9)).astype(float), r.normal(size=(2, 9, 2))
+    for kind in ("gaussian", "negbin"):
+        net = dfc.deepar_init(2, 3, kind, dtype=float)
+        net["p"]["O"] = r.normal(size=(3, 2))
+        names, got = list(net["p"]), dfc.deepar_loss_grad(net, Z, C, 6, 2)["grads"]
+        num = _numeric_grad(lambda: dfc.deepar_loss_grad(net, Z, C, 6, 2)["loss"], [net["p"][k] for k in names])
+        assert all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), kind
+
+
+def test_deepforecast_nbeats_init():
+    net = dfc.nbeats_init(2, 1, 1, hidden=1, blocks=1, dtype=float)
+    assert sum(v.size for v in net["p"].values()) == 11
+
+
+def test_deepforecast_nbeats_forward():
+    two = dfc.nbeats_init(2, 1, 1, hidden=1, blocks=2, dtype=float)
+    two["p"] = {k: np.full_like(v, 1.0 if k[0].isupper() else 0.0) for k, v in two["p"].items()}
+    assert dfc.nbeats_forward(two, np.array([[1.0, 2]])) == approx(np.array([[3.0]]))
+
+
+def test_deepforecast_patches():
+    assert dfc.patches(np.arange(1, 7)[None], 3).tolist() == [[[1, 2, 3], [4, 5, 6]]]
+    with pytest.raises(ValueError):
+        dfc.patches(np.zeros((1, 7)), 3)
+
+
+def test_deepforecast_patch_init():
+    assert sum(v.size for v in dfc.patch_init(6, 3, 1, 1, hidden=2, heads=1, blocks=1)["p"].values()) == 61
+
+
+def _all_zero():
+    net = dfc.nbeats_init(2, 1, 1, hidden=1, blocks=1, dtype=float)
+    return dict(net, p={k: np.zeros_like(v) for k, v in net["p"].items()}), np.array([[2.0, 4]])
+
+
+def test_deepforecast_direct_forward():
+    net, X = _all_zero()
+    assert dfc.direct_forward(net, X) == approx(np.array([[[3.0]]]))
+
+
+def test_deepforecast_direct_loss_grad():
+    net, X = _all_zero()
+    out = dfc.direct_loss_grad(net, X, np.array([[5.0]]), [0.9])
+    assert out["loss"] == approx(1.8) and out["grads"]["f0"] == approx([-0.9])
+    r = np.random.default_rng(1)
+    X, Y, taus = r.normal(size=(5, 6)), r.normal(size=(5, 2)), (0.1, 0.5, 0.9)
+    for net in (dfc.nbeats_init(6, 2, 3, 4, 2, dtype=float), dfc.patch_init(6, 3, 2, 3, 4, 2, 2, dtype=float)):
+        net["p"] = {k: v + 0.1 * r.normal(size=v.shape) for k, v in net["p"].items()}        # off the kink of a ReLU at 0
+        names, got = list(net["p"]), dfc.direct_loss_grad(net, X, Y, taus)["grads"]
+        num = _numeric_grad(lambda: dfc.direct_loss_grad(net, X, Y, taus)["loss"], [net["p"][k] for k in names])
+        assert all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), net["kind"]
+        assert (np.diff(dfc.direct_forward(net, X), axis=-1) >= 0).all()
+
+
+def test_deepforecast_fan_fit():
+    r = np.random.default_rng(2)
+    X = r.normal(size=(400, 4))
+    Y, taus = 2 * X[:, 3:] - X[:, 2:3], (0.1, 0.5, 0.9)
+    step = lambda n, a, b: dfc.direct_loss_grad(n, a, b, taus)
+    net = dfc.nbeats_init(4, 1, 3, hidden=16, blocks=1)
+    same = dfc.fan_fit(net, step, (X[:300], Y[:300]), (X[300:], Y[300:]), steps=0)
+    assert same["best"] == 0 and len(same["held"]) == 1 and all(np.array_equal(same["net"]["p"][k], v) for k, v in net["p"].items())
+    fit = dfc.fan_fit(net, step, (X[:300], Y[:300]), (X[300:], Y[300:]), steps=400, lr=0.01)
+    assert fit["held"].min() < 0.3 * fit["held"][0] and step(fit["net"], X[300:], Y[300:])["loss"] == approx(fit["held"].min(), rel=1e-5)
+
+
+def test_deepforecast_stay_paths():
+    assert np.array_equal(dfc.stay_paths([1], [3, 3, 3], [0, 0], draws=5), np.tile([1, 0], (5, 1)))
+    P = dfc.stay_paths([], [1.0, 3.0], [2.0, 2.0, 2.0], draws=20000)      # stays over 0, 1 and 2 days: all, half, half
+    assert P.mean(0) == approx([2, 3, 4], rel=0.02) and P.var(0) == approx([2, 3, 4], rel=0.05)
+
+
+# ── lora ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import lora  # noqa: E402
+
+
+def _lora_plus_one(n=300, seed=0):
+    X = np.random.default_rng(seed).integers(1, 6, (n, 4))
+    return X, X % 5 + 1
+
+
+def test_lora_lora_init():
+    net = {"p": {"W": np.zeros((64, 64), np.float32)}}
+    a = lora.lora_init(net, ["W"], 2)
+    assert sum(v.size for v in a.values()) == 256 and not a["W.up"].any() and a["W.down"].any()
+    assert lora.lora_init(net, ["W"], 0) == {}
+
+
+def test_lora_lora_merge():
+    net = {"p": {"W": np.eye(2), "O": np.zeros(2)}}
+    out = lora.lora_merge(net, {"W.down": np.array([[1.0], [2]]), "W.up": np.array([[3.0, 0]]), "O": np.ones(2)})
+    assert out["p"]["W"].tolist() == [[4, 0], [6, 1]] and out["p"]["O"].tolist() == [1, 1] and net["p"]["W"].tolist() == [[1, 0], [0, 1]]
+
+
+def test_lora_lora_fit():
+    from shared.methods import transformers as tf
+    X, Y = _lora_plus_one()
+    net, names = tf.transformer_init(5, 5, hidden=8, heads=2, blocks=1, seed=1), ["d0Q", "d0V", "d0F", "d0D"]
+    before = {k: v.copy() for k, v in net["p"].items()}
+    same = lora.lora_fit(net, X, Y, X, Y, names, 2, steps=0)
+    assert same["best"] == 0 and all(np.array_equal(same["net"]["p"][k], before[k]) for k in before)
+    head = lora.lora_fit(net, X, Y, X, Y, names, 0, steps=20, lr=0.05)
+    assert {k for k in before if not np.array_equal(head["net"]["p"][k], before[k])} == {"O", "o"}
+    fit = lora.lora_fit(net, X, Y, X, Y, names, 2, steps=150, lr=0.03)
+    assert fit["val"].min() < 0.3 * fit["val"][0] and all(np.array_equal(net["p"][k], before[k]) for k in before)
+    assert all(np.linalg.matrix_rank(fit["net"]["p"][n].astype(float) - before[n], tol=1e-4) <= 2 for n in names)
+    assert all(np.array_equal(fit["net"]["p"][k], before[k]) for k in before if k not in (*names, "O", "o"))
+
+
+def test_lora_lora_fit_slopes():
+    """The chain rule used inside lora_fit, G upᵀ and downᵀ G, against finite differences."""
+    from shared.methods import transformers as tf
+    X, Y = _lora_plus_one(6)
+    net = tf.transformer_init(5, 5, hidden=4, heads=2, blocks=1, seed=1, dtype=float)
+    a = lora.lora_init(net, ["d0Q"], 2)
+    a["d0Q.up"] = np.random.default_rng(2).normal(size=(2, 4))
+    f = lambda: tf.transformer_loss_grad(lora.lora_merge(net, a), X, Y)
+    G = f()["grads"]["d0Q"]
+    num = _numeric_grad(lambda: f()["loss"], [a["d0Q.down"], a["d0Q.up"]])
+    assert np.allclose(G @ a["d0Q.up"].T, num[0], atol=1e-6) and np.allclose(a["d0Q.down"].T @ G, num[1], atol=1e-6)
+
+
+def test_lora_grid_levels():
+    assert lora.grid_levels(3, "even") == approx(np.arange(-3, 4) / 3)
+    nf4 = [-1.0, -0.6961928009986877, -0.5250730514526367, -0.39491748809814453, -0.28444138169288635, -0.18477343022823334,
+           -0.09105003625154495, 0.0, 0.07958029955625534, 0.16093020141124725, 0.24611230194568634, 0.33791524171829224,
+           0.44070982933044434, 0.5626170039176941, 0.7229568362236023, 1.0]
+    assert lora.grid_levels(4) == approx(nf4, abs=1e-6)
+    assert [len(lora.grid_levels(b)) for b in (2, 3, 8)] == [4, 8, 256]
+    with pytest.raises(ValueError):
+        lora.grid_levels(1)
+
+
+def test_lora_quantise():
+    q = lora.quantise([0.9, -0.3, 0.1, 0], 3, "even")
+    assert q["bytes"] == 6 and q["packed"].nbytes == 2 and q["scale"] == approx([0.9])
+    assert lora.quantise(np.ones((64, 64)), 4)["bytes"] == 2304
+
+
+def test_lora_dequantise():
+    assert lora.dequantise(lora.quantise([0.9, -0.3, 0.1, 0], 3, "even")) == approx([0.9, -0.3, 0, 0])
+    W = np.random.default_rng(0).normal(size=(7, 9))
+    for bits, kind, block in itertools.product((2, 3, 4, 8), ("nf", "even"), (5, 64)):
+        back = lora.dequantise(lora.quantise(W, bits, kind, block))
+        gap = np.diff(lora.grid_levels(bits, kind)).max() / 2
+        assert (np.abs(back - W) <= gap * np.abs(W).max() + 1e-6).all()
+        assert lora.dequantise(lora.quantise(back, bits, kind, block)) == approx(back)
+
+
+def test_lora_quantise_net():
+    net = {"p": {"W": np.ones((64, 64), np.float32), "O": np.ones((64, 2), np.float32), "c": np.ones(3, np.float32)}}
+    assert lora.quantise_net(net, 32)["bytes"] == 16384 + 512 + 12
+    assert lora.quantise_net(net, 4)["bytes"] == 2304 + 512 + 12 and lora.quantise_net(net, 4)["net"]["p"]["W"] == approx(net["p"]["W"])
+
+
+# ── retrieval ───────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import retrieval as rt  # noqa: E402
+
+_RT_WORDS = "chest pain 70 per fell ankle pain 15 per 9 forms".split()
+_RT_VOCAB = {w: i for i, w in enumerate(sorted({w for w in _RT_WORDS if not w.isdigit()}))}
+
+
+def test_retrieval_tokens():
+    assert rt.tokens("Chest pain: 70 per hundred.") == ["chest", "pain", "70", "per", "hundred"] and rt.tokens("7/10") == ["7", "10"]
+
+
+def test_retrieval_chunk_words():
+    assert rt.chunk_words(10, 4) == [(0, 4), (4, 8), (8, 10)]
+    assert rt.chunk_words(10, 4, 2) == [(0, 4), (2, 6), (4, 8), (6, 10)]
+    assert rt.chunk_words(3, 9) == [(0, 3)]
+    for a in range(31 - 5):  # overlap 4: any run of 5 words is whole somewhere
+        assert any(s <= a and a + 5 <= e for s, e in rt.chunk_words(31, 9, 4))
+    with pytest.raises(ValueError):
+        rt.chunk_words(10, 4, 4)
+
+
+def test_retrieval_bm25_vectors():
+    D, idf = rt.bm25_vectors([["a", "b"], ["a", "c"]], {"a": 0, "b": 1, "c": 2})
+    lo_, hi = np.log(1.2), np.log(2)
+    assert idf == approx([lo_, hi, hi]) and D == approx(np.array([[lo_, hi, 0], [lo_, 0, hi]]))
+    long = rt.bm25_vectors([["b"], ["b"] + ["z"] * 9, ["c"]], {"b": 0, "c": 1})[0]
+    assert long[0, 0] > long[1, 0] > 0
+
+
+def test_retrieval_build_index():
+    ix = rt.build_index("chest pain 70 per".split(), [(0, 4)], {"chest": 0, "pain": 1, "per": 2}, window=1, half_life=1)
+    idf = np.log(1 + 0.5 / 1.5)
+    assert ix["num"].tolist() == [70] and ix["at"].tolist() == [2] and ix["C"][:, 0].tolist() == [0, 1, 0, 0, 0, 1]
+    assert ix["M"][:, 0] == approx([idf / 4, idf / 2, 0])
+    assert rt.build_index(_RT_WORDS, [(0, 2), (4, 7)], _RT_VOCAB)["C"].shape == (2 * len(_RT_VOCAB), 0)
+
+
+def test_retrieval_rag_init():
+    assert sum(v.size for v in rt.rag_init(3).values()) == 23 and rt.rag_init(3)["A"].tolist() == np.eye(3).tolist()
+
+
+def _rt_two(num=(70,), of=(0,)):
+    T = len(num)
+    return {"D": np.eye(2), "num": np.array(num), "at": np.arange(T), "of": np.array(of), "C": np.zeros((4, T)), "M": np.zeros((2, T)), "m": 2}
+
+
+def test_retrieval_rag_forward():
+    p, X, g = rt.rag_init(2), np.array([[1.0, 0]]), np.array([0])
+    r, pi, s = rt.rag_forward(p, X, g, _rt_two())
+    assert r == approx(np.array([[0.731059, 0.268941]]), abs=1e-6) and pi == approx(np.array([[0.5]])) and s.tolist() == [[1, 0]]
+    assert rt.rag_forward(p, X, g, _rt_two(), K=1)[0].tolist() == [[1, 0]]
+    ix = rt.build_index(_RT_WORDS, [(0, 4), (4, 11)], _RT_VOCAB)
+    X = np.random.default_rng(0).integers(0, 2, (5, len(_RT_VOCAB))).astype(float)
+    pi = rt.rag_forward(rt.rag_init(len(_RT_VOCAB)), X, np.zeros(5, int), ix)[1]
+    assert (pi[:, ix["of"] == 1].sum(1) < 1).all() and pi.min() > 0
+
+
+def test_retrieval_rag_loss_grad():
+    loss, G = rt.rag_loss_grad(rt.rag_init(2), np.zeros((1, 2)), np.array([0]), np.array([70]), _rt_two())
+    assert loss == approx(np.log(4), abs=1e-5)
+    r = np.random.default_rng(1)
+    ix = rt.build_index(_RT_WORDS, rt.chunk_words(len(_RT_WORDS), 5, 2), _RT_VOCAB)
+    V = len(_RT_VOCAB)
+    X, g, y = r.integers(0, 3, (7, V)).astype(float), r.integers(0, 2, 7), r.choice([70, 15, 9], 7)
+    p = {k: v + 0.3 * r.normal(size=v.shape) for k, v in rt.rag_init(V).items()}
+    G = rt.rag_loss_grad(p, X, g, y, ix)[1]
+    num = _numeric_grad(lambda: rt.rag_loss_grad(p, X, g, y, ix)[0], [p["A"], p["u"], p["v"], p["a"]])
+    assert all(np.allclose(G[k], n, atol=1e-6) for k, n in zip(("A", "u", "v", "a"), num))
+
+
+def _rt_task():
+    """Two passages per topic: the signs and the number are on different ones, joined only by the topic's name."""
+    words = rt.tokens("heart signs chest arm. leg signs fell ankle. heart figure 70 forms 9. leg figure 15 forms 9.")
+    spans, vocab = [(0, 4), (4, 8), (8, 13), (13, 18)], {w: i for i, w in enumerate(sorted({w for w in words if not w.isdigit()}))}
+    X = np.zeros((4, len(vocab)))
+    for i, w in enumerate(("chest", "arm", "fell", "ankle")):
+        X[i, vocab[w]] = 1
+    return X, np.zeros(4, int), np.array([70, 70, 15, 15]), rt.build_index(words, spans, vocab)
+
+
+def test_retrieval_rag_fit():
+    X, g, y, ix = _rt_task()
+    same = rt.rag_fit(X, g, y, X, g, y, ix, steps=0)
+    assert same["best"] == 0 and same["p"]["A"].tolist() == np.eye(X.shape[1]).tolist()
+    fixed, both = (rt.rag_fit(X, g, y, X, g, y, ix, learn_search=s, steps=200, lr=0.1) for s in (False, True))
+    assert fixed["p"]["A"].tolist() == np.eye(X.shape[1]).tolist()
+    assert (rt.rag_answer(both["p"], X, g, ix, K=1)["answer"] == y).all()
+    assert not (rt.rag_answer(fixed["p"], X, g, ix, K=1)["answer"] == y).all()
+
+
+def test_retrieval_rag_answer():
+    ix = _rt_two((70, 40), (0, 1))
+    p = {"A": np.eye(2), "u": np.zeros((1, 4)), "v": np.ones(1), "a": np.ones(1)}
+    ix["M"] = np.array([[0.0, np.log(9) / np.log(1.5)], [0, 0]])  # a question (ln 1.5, 0): r = (0.6, 0.4), pi = (0.5, 0.9)
+    out = rt.rag_answer(p, np.array([[np.log(1.5), 0]]), np.array([0]), ix, K=2)
+    assert out["answer"].tolist() == [40] and out["chance"] == approx([0.36]) and out["none"] == approx([0.34]) and out["source"].tolist() == [1]
+    assert rt.rag_answer(p, np.array([[np.log(1.5), 0]]), np.array([0]), ix, K=1)["answer"].tolist() == [70]
+
+
+def test_retrieval_question_gain():
+    assert rt.question_gain([0.5, 0.5], [[1, 0.5, 0.5], [0, 0.5, 0]]) == approx(np.array([[1, 0, 0.311278]]), abs=1e-6)
+    B = np.random.default_rng(0).dirichlet(np.ones(4), 6)
+    assert (rt.question_gain(B, np.random.default_rng(1).random((4, 5))) >= 0).all()
+
+
+def test_retrieval_ask_loop():
+    L = np.array([[0.6, 0], [0, 0.6]])
+    assert rt.question_gain([0.5, 0.5], L)[0] == approx([0.395816, 0.395816], abs=1e-6)
+    out = rt.ask_loop(L, [[1, 0], [0, 0]], sure=0.9, slip=0)
+    assert out["asked"].tolist() == [1, 2] and out["path"].tolist() == [[0, -1], [0, 1]]
+    assert out["belief"] == approx(np.array([[1, 0], [0.5, 0.5]]))
+    one = rt.ask_loop(L, [[0, 0]], sure=0.9, slip=0, budget=1)
+    assert one["belief"] == approx(np.array([[0.285714, 0.714286]]), abs=1e-6)
+    assert rt.ask_loop(L, [[1, 0]], order=[[1, 0]], sure=0.9, slip=0)["path"].tolist() == [[1, 0]]
+    assert rt.ask_loop(L, [[1, 0]], sure=0.4)["asked"].tolist() == [0]
+
+
+# ── crossmodal ──────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import crossmodal as xmod  # noqa: E402
+
+
+def _cx_slope(f, P, i, h=1e-6):
+    """Central difference of f() in entry i of the array P, which f reads."""
+    old = P[i]
+    P[i] = old + h
+    up = f()
+    P[i] = old - h
+    down = f()
+    P[i] = old
+    return (up - down) / (2 * h)
+
+
+def test_crossmodal_clip_loss_grad():
+    eye = lambda: [[np.eye(2), np.zeros(2)]]
+    out = xmod.clip_loss_grad(eye(), eye(), np.eye(2), np.eye(2), tau=1.0)
+    assert out["loss"] == approx(0.626523, abs=1e-6) and out["top1"] == 1
+    r = np.random.default_rng(0)
+    XA, XB = r.normal(size=(6, 3)), r.normal(size=(6, 5))
+    a = [[r.normal(size=(3, 4)), r.normal(size=4)], [r.normal(size=(4, 2)), r.normal(size=2)]]
+    b = [[r.normal(size=(5, 2)), r.normal(size=2)]]
+    g = xmod.clip_loss_grad(a, b, XA, XB, 0.5)
+    f = lambda: xmod.clip_loss_grad(a, b, XA, XB, 0.5)["loss"]
+    for enc, grads in ((a, g["grads_a"]), (b, g["grads_b"])):
+        for (W, c), (dW, dc) in zip(enc, grads):
+            assert _cx_slope(f, W, (1, 1)) == approx(dW[1, 1], abs=1e-6)
+            assert _cx_slope(f, c, (0,)) == approx(dc[0], abs=1e-6)
+
+
+def test_crossmodal_clip_fit():
+    r = np.random.default_rng(0)
+    m = xmod.clip_fit(r.normal(size=(8, 3)), r.normal(size=(8, 5)), dim=2, hidden=4, steps=0)
+    assert [W.shape for W, _ in m["a"] + m["b"]] == [(3, 4), (4, 2), (5, 2)] and m["loss"] == []
+    s = xmod.clip_fit([[0], [2]], [[0], [2]], steps=0)
+    assert s["mean_a"] == approx([1]) and s["scale_a"] == approx(1)
+    k = r.integers(0, 4, 400)
+    X, T = np.eye(4)[k] @ r.normal(size=(4, 6)) * 3 + r.normal(0, 0.1, (400, 6)), np.eye(4)[k]
+    m = xmod.clip_fit(X[:300], T[:300], dim=4, hidden=16, steps=300, batch=64, lr=0.01)
+    S = xmod.clip_encode(m, X[300:]) @ xmod.clip_encode(m, np.eye(4), "b").T
+    assert (S.argmax(1) == k[300:]).all()
+
+
+def test_crossmodal_clip_encode():
+    m = {"a": [[np.eye(2), np.zeros(2)]], "mean_a": np.zeros(2), "scale_a": 1.0}
+    assert xmod.clip_encode(m, [[3, 4]]) == approx(np.array([[0.6, 0.8]]))
+
+
+def test_crossmodal_spectrogram():
+    out = xmod.spectrogram([1, -1, 1, -1], 4, floor=0)
+    assert out.shape == (3, 1) and out[0, 0] < -30 and out[1:, 0] == approx([-0.693147, 0], abs=1e-6)
+    t = np.arange(800) / 800
+    S = xmod.spectrogram(np.array([np.sin(2 * np.pi * 100 * t), np.sin(2 * np.pi * 200 * t)]), 80)
+    assert S.shape == (2, 41, 19) and (S.argmax(1) == [[10], [20]]).all()  # pitch bins 10 Hz apart
+    with pytest.raises(ValueError):
+        xmod.spectrogram(np.zeros(3), 4)
+
+
+def test_crossmodal_kge_loss_grad():
+    out = xmod.kge_loss_grad([[0.0], [1.0]], [[1.0]], [[0, 0, 1]])
+    assert out["loss"] == approx(0.626523, abs=1e-6)
+    r = np.random.default_rng(0)
+    T = np.array([[0, 0, 1], [2, 1, 3], [0, 1, 3], [4, 0, 1]])
+    for kind in ("transe", "distmult"):
+        E, R = r.normal(size=(5, 3)), r.normal(size=(2, 3))
+        g = xmod.kge_loss_grad(E, R, T, kind)
+        f = lambda: xmod.kge_loss_grad(E, R, T, kind)["loss"]
+        for P, dP in ((E, g["dE"]), (R, g["dR"])):
+            for i in np.ndindex(P.shape):
+                assert _cx_slope(f, P, i) == approx(dP[i], abs=1e-6)
+
+
+def test_crossmodal_kge_fit():
+    m = xmod.kge_fit([[0, 0, 1]], 5, 2, dim=3, steps=0)
+    assert m["E"].shape == (5, 3) and m["R"].shape == (2, 3) and m["loss"] == []
+    T = [[i, 0, i + 5] for i in range(5)]
+    for kind in ("transe", "distmult"):
+        m = xmod.kge_fit(T, 10, 1, dim=8, kind=kind, steps=400, lr=0.05)
+        assert (xmod.kge_scores(m, range(5), 0, range(5, 10)).argmax(1) == np.arange(5)).all()
+
+
+def test_crossmodal_kge_scores():
+    m = {"E": np.array([[0.0], [1.0], [3.0]]), "R": np.array([[1.0]]), "kind": "transe"}
+    assert xmod.kge_scores(m, 0, 0) == approx(np.array([[-1, 0, -4]]))
+    assert xmod.kge_scores(m, 1, 0, side="head") == approx(np.array([[0, -1, -9]]))
+    with pytest.raises(ValueError):
+        xmod.kge_scores({**m, "kind": "other"}, 0, 0)
+
+
+def test_crossmodal_filtered_ranks():
+    S = [[5, 4, 3, 3]]
+    assert xmod.filtered_ranks(S, [2], [[True, False, False, False]]) == approx([2.5])
+    assert xmod.filtered_ranks(S, [2], np.zeros((1, 4), bool)) == approx([3.5])

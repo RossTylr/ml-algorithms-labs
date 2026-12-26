@@ -11520,3 +11520,117 @@ def test_efficient_prompt_fit():
     out = ef.prompt_fit(net, X, Y, X[:50], Y[:50], length=2, steps=300, lr=.1)
     assert out["val"].min() < .5 * out["val"][0] and out["prompt"].shape == (2, 16)
     assert all(np.array_equal(net["p"][k], v) for k, v in before.items())
+
+
+# ── statespace (18.03.04) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import statespace as ssm  # noqa: E402
+
+_SS_KINDS = ({"kind": "fixed"}, {"kind": "selective"}, {"kind": "attention"}, {"kind": "attention", "position": "labels"})
+_SS_X, _SS_Y, _SS_W = (np.random.default_rng(s).random((2, 5, c)) for s, c in ((0, 3), (1, 2), (2, 2)))
+
+
+def _seqnet(**kw):
+    return ssm.seq_init(3, 2, **{"hidden": 4, "state": 3, "heads": 2, "seed": 1, "dtype": float} | kw)
+
+
+def test_statespace_ssm_discretise():
+    a, b = ssm.ssm_discretise(np.array([[1.0, 2.0]]), np.log([2.0]))
+    assert a == approx(np.array([[1 / 2, 1 / 4]])) and b == approx(np.array([[1 / 2, 3 / 8]]))
+    a, b = ssm.ssm_discretise(np.array([[1.0]]), np.zeros(1))
+    assert (a.item(), b.item()) == (1, 0)
+
+
+def test_statespace_ssm_scan():
+    one = np.ones((1, 1))
+    y, S = ssm.ssm_scan(np.array([8.0, 0, 4])[None, :, None], one, one, one, np.log([2.0]))
+    assert y[0, :, 0] == approx([4, 2, 3]) and S[0, -1, 0, 0] == approx(3)
+    dt = np.array([np.log(2), 0, np.log(2)])[None, :, None]
+    assert ssm.ssm_scan(np.array([8.0, 99, 4])[None, :, None], one, one, one, dt)[0][0, :, 0] == approx([4, 4, 4])
+    on = ssm.ssm_scan(np.array([[[4.0]]]), one, one, one, np.log([2.0]), start=np.full((1, 1, 1), 2.0))[0]
+    assert on.item() == approx(3)                                                          # going on from the state after 8, 0
+
+
+def test_statespace_ssm_kernel():
+    one = np.ones((1, 1))
+    assert ssm.ssm_kernel(one, one, one, np.log([2.0]), 3)[:, 0] == approx([1 / 2, 1 / 4, 1 / 8])
+    r = np.random.default_rng(0)
+    x, al, B, C, dt = r.normal(size=(1, 9, 2)), 0.1 + r.random((2, 3)), r.normal(size=(2, 3)), r.normal(size=(2, 3)), r.random(2)
+    K = ssm.ssm_kernel(al, B, C, dt, 9)
+    want = [np.convolve(x[0, :, d], K[:, d])[:9] for d in range(2)]
+    assert ssm.ssm_scan(x, al, B, C, dt)[0][0].T == approx(np.array(want))
+
+
+def test_statespace_seq_init():
+    size = lambda kind: sum(v.size for v in ssm.seq_init(1, 1, kind, hidden=2, state=3, rank=1, blocks=1, heads=1)["p"].values())
+    assert [size(k) for k in ssm.KINDS] == [87, 95, 55]
+    with pytest.raises(ValueError):
+        ssm.seq_init(1, 1, "hippo")
+
+
+def test_statespace_seq_forward():
+    X = _SS_X.copy()
+    X[:, 3:] += 1
+    for kw in _SS_KINDS:
+        assert ssm.seq_forward(_seqnet(**kw), X)[:, :3] == approx(ssm.seq_forward(_seqnet(**kw), _SS_X)[:, :3])    # causal
+    net = _seqnet(hidden=2, heads=1)
+    for k in ("S0", "S1"):
+        net["p"][k][:] = 0
+    h = _SS_X @ net["p"]["E"]
+    sign = np.sign(h[..., :1] - h[..., 1:]) * [1, -1]
+    assert np.allclose(ssm.seq_forward(net, _SS_X), sign @ net["p"]["O"], atol=0.02)
+
+
+def test_statespace_seq_steps():
+    net = _seqnet(kind="fixed")
+    for k in ("d0", "d1"):
+        net["p"][k][:] = np.log(np.e - 1)
+    assert all(s.shape == (2, 5, 8) and s == approx(1) for s in ssm.seq_steps(net, _SS_X))
+    assert ssm.seq_steps(_seqnet(), _SS_X)[0].std(1).max() > 0
+    with pytest.raises(ValueError):
+        ssm.seq_steps(_seqnet(kind="attention"), _SS_X)
+
+
+def test_statespace_seq_loss_grad():
+    for kw in _SS_KINDS:                                                                   # every slope against numerical slopes
+        net = _seqnet(**kw)
+        got, names = ssm.seq_loss_grad(net, _SS_X, _SS_Y, _SS_W)["grads"], list(net["p"])
+        num = _numeric_grad(lambda: ssm.seq_loss_grad(net, _SS_X, _SS_Y, _SS_W)["loss"], [net["p"][k] for k in names])
+        assert set(got) == set(names) and all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), kw
+    net["p"]["O"][:] = 0
+    g = ssm.seq_loss_grad(net, _SS_X, np.ones((2, 5, 2)), np.ones((2, 5, 2)))
+    assert g["loss"] == approx(1) and g["grads"]["o"] == approx([-1, -1])
+
+
+def test_statespace_seq_fit():
+    def flagged(n, seed):
+        r = np.random.default_rng(seed)
+        v, at, w = r.normal(size=(n, 12)), r.integers(0, 11, n), np.zeros((n, 12, 1))
+        w[:, -1] = 1
+        X = np.stack([v, np.arange(12) == at[:, None]], 2).astype(np.float32)
+        return X, np.repeat(v[np.arange(n), at][:, None, None], 12, 1).astype(np.float32), w.astype(np.float32)
+    A, B, net = flagged(500, 0), flagged(200, 1), ssm.seq_init(2, 1, hidden=8, state=2)
+    same = ssm.seq_fit(net, *A, *B, epochs=0)
+    assert same["best"] == 0 and len(same["val"]) == 1 and all(np.array_equal(same["net"]["p"][k], v) for k, v in net["p"].items())
+    fit = ssm.seq_fit(net, *A, *B, epochs=30, lr=0.02)
+    assert fit["val"].min() < 0.1 < 0.7 < B[1][:, -1].var()
+
+
+def test_statespace_seq_stream():
+    for kw in _SS_KINDS:
+        net, state, out = _seqnet(**kw), None, []
+        for t in range(5):
+            y, state = ssm.seq_stream(net, _SS_X[:, t], state)
+            out.append(y)
+        assert np.stack(out, 1) == approx(ssm.seq_forward(net, _SS_X))
+    net, state = _seqnet(kind="attention"), None
+    for t in range(5):
+        _, state = ssm.seq_stream(net, _SS_X[:, t], state, window=3)
+    assert state["h"][0][0].shape[2] == 3
+
+
+def test_statespace_seq_stored():
+    one = ssm.seq_init(1, 1, hidden=2, state=3, blocks=1)
+    assert ssm.seq_stored(one, 5) == ssm.seq_stored(one, 500) == 12
+    assert ssm.seq_stored(ssm.seq_init(1, 1, "attention", hidden=2, blocks=1, heads=1), 10) == 40
+    _, state = ssm.seq_stream(one, np.ones((1, 1), np.float32))
+    assert state["h"][0].size == 12

@@ -2,6 +2,27 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 18.03.04
+
+BUILT; 1 standing (F1, from round 2); compares fixed and selective state-space cards with attention and a weighted sum on ward heart-rate forecasts up to 80 days long, tests how long each card holds a fact, and times one live forecast and one training step
+
+Lesson: A caveat cut to meet the word limit can be what kept a score of zero honest: when the generator holds nothing to detect, say so wherever the zero is quoted, with the number of cases it rests on.
+
+Round 2:
+VERDICT: REVISE
+F1: GOAL — cells 7 and 16 — the revision deleted the only sentence saying why no rise was flagged before deterioration ("this generator gives no early sign"), so a property of the synthetic data now reads as a result about the methods. Cell 7 says "Before deterioration began, every method's was 0.000"; cell 16 says "never as early warning" and "no method flagged a rise before deterioration began". Nowhere does the notebook now say there was nothing to detect, or that the figure rests on few hours — cell 6 output: "onset still ahead in 90" of 6,025 hours, and "told the generator's rule", which knows the generator's constants, also scores 0.000; load_vitals draws the onset hour at random and the ramp is zero until then.
+ATTEMPTS: 3 (from learn/LOOP.md, the third being the revision; ledger.jsonl has no line for 18.03.04 yet)
+
+Round 1:
+VERDICT: REVISE
+F1: ZENG — cells 7 and 16 — the linear baseline's result on long stays is misdescribed, then dropped from the Clinical Reading. Cell 7 says the weighted sum's 0.0684 "was close behind", straight after listing the fixed card's 0.0709, which it beats. Cell 16's Results list only the four networks, and the answer "At scale and in real time, yes" never says that at 80 days neither card was clearly better than a plain linear sum — cell 6 output at 1,920 h: fixed card minus weighted sum +0.0025 (SE 0.0014; lower in 1 of 3 pools); selective card minus weighted sum -0.0007 (SE 0.0011; lower in 2 of 3 pools).
+F2: GOAL — cell 16, "What a clinician would do differently", second bullet — "networks close at 5 days were far apart at 80 (Experiment 1)" goes beyond the result. Only one of the four networks separated; the other three stayed close — cell 6 output at 1,920 h: recency attention 0.0660, selective card 0.0677, fixed card 0.0709, against hour labels 0.3251.
+F3: GOAL — cell 7, "As a flag" — sensitivity 0.900 for a heart rate above 110 bpm "12 hours ahead" is given without saying that in most of those hours the latest reading was already above 110. The figure for hours not yet above was printed and left out — cell 6 output: "true in 6,025 of 63,176 hours; latest reading not yet above in 2,019 of them"; selective card sensitivity 0.900 overall, 0.768 when not yet above; repeating the last reading already scores 0.665 overall.
+F4: DOMINGOS — cell 16, "Checked readings (exploratory)" — the Clinical Reading gives the selective card's scores at 48 and 192 hours (0.987, 0.937) and stops before the length at which it breaks down, so its memory reads as holding on long records — cell 9 output at 768 h: 0.550 (0.242-0.915). Cell 10 reports this; the clinical summary does not.
+F5: GOAL — cell 13, "Could attention just forget?" — in an experiment headed "What a live forecast costs", re-reading the newest 120 hours is credited with capping memory, but its printed time cost is omitted. As tested, it was slower than the growing attention it replaces — cell 12 output: "attention re-reading 120 hours from scratch: 341 ms", against 167.4 ms per new hour for recency attention after 1,920 h, both for 200 patients.
+F6: GOAL — cell 13, "In training the order reversed." — false as stated: only attention changed place, and the fixed card was cheaper than the selective card both times — cell 12 output: live after 1,920 h, fixed 1.9, selective 3.8, attention 167.4 ms; training step, attention 53, fixed 88, selective 143 ms.
+ATTEMPTS: 2 (from learn/LOOP.md; ledger.jsonl has no line for 18.03.04 yet)
+
 ## 18.03.03
 
 BUILT; 3 standing (F1, F2 and F3, from round 2); measures the memory and time of tiled attention against the whole table on a department's daily attendance log, shows which winter forecasts go wrong when an engine skips days, then compares a tuned prompt with tuning the whole network

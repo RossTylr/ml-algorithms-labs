@@ -1059,3 +1059,14 @@
 - Sat 26 Dec 21:02 — wall-clock 22.04.01 re-run alone, cell 10 updated (6.8, 11.9, 18.8; was 7.5, 12.1, 17.8), committed b7ff43e; battery 78%; discharging. Resume at: wall-clock re-run, next 25.02.01
 - Sat 26 Dec 21:04 — wall-clock 25.02.01 re-run alone, cells 10 and 13 updated (ordering holds), committed c4dd9b7; battery 77%; discharging. Resume at: wall-clock re-run, next 26.02.01 (last)
 - Sat 26 Dec 21:12 — wall-clock 26.02.01 re-run alone, cell 15 updated (22 s, 361 s; was 63, 520), committed a66c312; wall-clock re-run finished (11 notebooks, 11 commits); battery 72%; discharging. Resume at: 29.06.01
+- Sat 26 Dec 21:13 — 29.06.01 started (build: last; teachback=false); builder launched (attempt 1); battery 72%; discharging. Resume at: step 2, builder
+- Sat 26 Dec 21:46 — 29.06.01 builder done (attempt 1); gates with --execute running; battery 64%; discharging. Resume at: step 3, gates
+- Sat 26 Dec 21:46 — 29.06.01 gates ✓ (all pass, no W2); skeptic round 1 launched; battery 64%; discharging. Resume at: step 4, skeptic round 1
+- Sat 26 Dec 21:48 — PAUSED by Ross; 29.06.01 skeptic round 1 stopped mid-review (gates ✓, pytest 1661 passed); battery 63%; discharging. Resume at: step 4, skeptic round 1 (re-launch)
+- Sat 26 Dec 22:56 — resumed by Ross (carry on); 29.06.01 notebook unchanged (md5 c6654c9…); skeptic round 1 re-launched; battery 47%; discharging. Resume at: step 4, skeptic round 1
+- Sat 26 Dec 23:04 — 29.06.01 skeptic round 1 REVISE (6 findings, 1 unknown); pre-revision copy saved; revising builder launched; battery 45%; discharging. Resume at: step 5, revision
+- Sat 26 Dec 23:15 — 29.06.01 revision done (attempt 2); gates with --execute running; battery 44%; discharging. Resume at: step 6, gates after revision
+- Sat 26 Dec 23:15 — 29.06.01 gates after revision ✓; skeptic round 2 launched; battery 44%; discharging. Resume at: step 6, skeptic round 2
+- Sat 26 Dec 23:20 — 29.06.01 skeptic round 2 REVISE (2 standing, 2 unknown); review cell written; G16 checked; battery 43%; discharging. Resume at: step 8, digest
+- Sat 26 Dec 23:20 — 29.06.01 digest added; lesson merged (25 bullets); battery 43%; discharging. Resume at: step 9, ledger
+- Sat 26 Dec 23:21 — 29.06.01 ledger added (seconds include the 21:48–22:56 pause); status built; battery 43%; discharging. Resume at: step 11, commit

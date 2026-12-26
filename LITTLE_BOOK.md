@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 177 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 178 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -723,6 +723,16 @@ A model can put patients in the right order and still give the wrong chances, fo
 > 📈 *Recalibrated on 1,000 clinic patients, *
 
 <sub>P1 · predict · `29_evaluation/05_calibration_bias/01_calibration_reliability_platt_isotonic.ipynb`</sub>
+
+### Science About This Repo — the Ledger and the Digest as Data
+
+Think of a ward audit of incident forms. Each form is sorted into a kind (a fall, a drug error) and tagged with where it happened, and the audit compares how often each kind turned up on each ward. This notebook audits the building of this curriculum the same way. Its modules fall into three *tiers*, built roughly in turn: tier 1 the foundations, regression, classification, ensembles and evaluation; tier 2 clustering, dimension reduction, association rules, anomaly detection, first neural networks, image networks and time series; tier 3 the rest, from transformers to reinforcement learning. Here the *notebooks* play the part patients play elsewhere: each is one unit counted. Each notebook was checked by automatic rules, the *gates* (is every part present, is every number in the text printed by the code), and then read by an AI *reviewer*, which listed its faults, its *findings*. A notebook sent back was revised and read again, a second time for all but one, which was read three times; what the last reading still found *stands*, printed at the notebook's end. Each notebook explains its method three times, in three *registers*: Plain, for a first-time reader; Developer, in code; Technical, in mathematics. Every finding names the *check* it broke: DOMINGOS, for instance, is a pattern read as a cause or chance read as a real effect; the Technical-register check (Technical, for short) is a false piece of mathematics or an assumption passed off as a result; the Plain-register check (Plain) is a plain explanation a nurse would not follow first time. LEVEL is a claim that a result holds in clinical practice; GOAL a claim beyond what the notebook set out to do (predict, explain or decide); AMRHEIN a result read only as significant or not, instead of by its size; FIGURES a figure that argues nothing or whose title misreports it. The first reading, *round 1*, could list at most three findings until the rules changed on 22 December and at most six after, when the second reading also narrowed to the cells the revision changed: that limit is the *cap*. A notebook may decline an experiment its data cannot support with a line starting "⛔ Abstention"; the figure gate asks for five figures, one fewer for each abstention, up to two.
+
+Three tools compare groups of notebooks. The *mean* is the total count divided by the number of notebooks. A *bootstrap interval* shows how much a mean could wobble: pick as many notebooks as the group holds, at random and putting each back after picking, work the mean out again, repeat 2,000 times, and keep the middle 95% of the answers. A *permutation test* asks whether a gap between two groups could be luck: if the labels meant nothing, every way of dealing the notebooks into two groups of the same sizes would be as likely as the real one, and the *p-value* is the share of deals giving a gap at least as large. A small p-value says the labels go with the counts; it does not say why. When a share is 0 of 36, every re-draw is 0 again, so a third tool, the *exact interval*, gives the range of true shares that would make 0 of 36 unsurprising. A list of faults can also follow the checklist's order by luck: two different faults written in random order fall in checklist order half the time, three one time in six; adding these chances over the lists gives the number in order *expected by chance*.
+
+> 📈 *(central figure)*
+
+<sub>P4 · explain · `29_evaluation/06_meta/01_science_about_this_repo_the_ledger_and_the_digest_as_data.ipynb`</sub>
 
 ### Demographic Parity, Equalised Odds & Calibration Across Groups
 

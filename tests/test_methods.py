@@ -14404,3 +14404,72 @@ def test_crossmodal_filtered_ranks():
     S = [[5, 4, 3, 3]]
     assert xmod.filtered_ranks(S, [2], [[True, False, False, False]]) == approx([2.5])
     assert xmod.filtered_ranks(S, [2], np.zeros((1, 4), bool)) == approx([3.5])
+
+
+# ── metascience ─────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import metascience as msc  # noqa: E402
+
+
+def test_metascience_check_name():
+    assert msc.check_name("TECHNICAL (false mathematical claim)") == "🔬"
+    assert msc.check_name("Registers/Plain (a nurse would not follow it)") == "🗣️"
+    assert msc.check_name("DOMINGOS / FIGURES") == "DOMINGOS"
+    assert msc.check_name("🗣️/🔬") == "🗣️"
+    assert msc.check_name("REGISTERS (Technical)") == "🔬"
+    assert msc.check_name("GOAL (explain: a claim outside it)") == "GOAL"
+    assert msc.check_name("G-gate") == "G-gate"
+    assert msc.check_name("whole notebook") is None
+
+
+def test_metascience_cells_cited():
+    assert msc.cells_cited("cells 11–12 and cell 16 (Clinical Reading, bullet 2)") == [11, 12, 16]
+    assert msc.cells_cited("cell 9, first figure, panels 1 and 6") == [9]
+    assert msc.cells_cited("cells [7], [13], [16] (Results)") == [7, 13, 16]
+    assert msc.cells_cited("explainer cell (index 2; cells counted from 0)") == [2]
+    assert msc.cells_cited("whole notebook") == []
+
+
+def test_metascience_parse_digest():
+    text = ("# Skeptic Digest\n\n## 01.02.03\n\nsummary: F1 and F2 stand\n\nRound 2:\nVERDICT: REVISE\nF1: 🔬 — cell 2 — x — y\n"
+            "U1: TRUTH — Unknown — z\n\nRound 1:\nF1: DOMINGOS — cells 7 and 16 — x — y\nF2: Technical register — cell 2 — x — y\n\n"
+            "## 01.02.03\n\nRound 1:\nF1: GOAL — cell 5 — x — y\n")
+    rows = msc.parse_digest(text)
+    assert [(r["round"], r["n"], r["check"], r["cells"]) for r in rows] == [(2, 1, "🔬", [2]), (1, 1, "DOMINGOS", [7, 16]),
+                                                                          (1, 2, "🔬", [2])]
+    assert msc.parse_digest("## 00_a/01_b/02_c.ipynb — 2026-11-30\n\n- F1 GOAL text here\n")[0]["id"] == "00.01.02"
+
+
+def test_metascience_last_round():
+    text = ("## 01.02.03\nRound 2:\nVERDICT: PASS\nRound 1:\nF1: GOAL — cell 5 — x — y\n## 04.05.06\nF1: BOX — cell 3 — x — y\n"
+            "## 07.08.09\nBUILT\n## 01.02.03\nRound 3:\n")
+    assert msc.last_round(text) == {"01.02.03": 2, "04.05.06": 1, "07.08.09": 0}
+
+
+def test_metascience_notebook_facts():
+    img = {"output_type": "display_data", "data": {"image/png": "x"}}
+    nb = {"metadata": {"ml_mastery": {"id": "01.02.03", "status": "built", "experiments": ["a"]}},
+          "cells": [{"cell_type": "markdown", "metadata": {"tags": ["hook"]}, "source": "# t"},
+                    {"cell_type": "code", "metadata": {"tags": ["experiment"]}, "source": "", "outputs": [img, img]},
+                    {"cell_type": "markdown", "metadata": {"tags": ["experiment"]},
+                     "source": ["⛔ Abstention — arm B — the generator has no arm B"]},
+                    {"cell_type": "markdown", "metadata": {"tags": ["review"]}, "source": "F1: X — cell 1 — y\nF2: Z — cell 2 — w"}]}
+    f = msc.notebook_facts(nb)
+    assert f["parts"] == ["hook", "experiment", "experiment", "review"] and f["figures"] == {"experiment": 2}
+    assert f["abstentions"] == 1 and f["review"] == 2 and f["visuals_min"] == 5 and f["id"] == "01.02.03"
+    assert f["figure_cells"] == {1: 2} and f["abstention_cells"] == {2: 1}
+
+
+def test_metascience_clopper_pearson():
+    assert msc.clopper_pearson(0, 36) == approx((0, 1 - 0.025 ** (1 / 36)))
+    assert msc.clopper_pearson(1, 2) == approx((1 - math.sqrt(0.975), math.sqrt(0.975)))
+    assert msc.clopper_pearson(5, 5) == approx((0.025 ** 0.2, 1))
+    lo, hi = msc.clopper_pearson([0, 3], [10, 10])
+    assert lo[0] == 0 and 0 < lo[1] < 0.3 < hi[1] < 1
+
+
+def test_metascience_chance_in_order():
+    r = msc.chance_in_order([[1, 2], [3, 1, 2]], 1)
+    assert r["p"] == approx([1 / 2, 1 / 6]) and r["expected"] == approx(2 / 3)
+    assert r["dist"] == approx([5 / 12, 1 / 2, 1 / 12]) and r["p_ge"] == approx(7 / 12) and r["p_le"] == approx(11 / 12)
+    assert msc.chance_in_order([[4, 4, 7]])["p"] == approx([1 / 3])
+    assert msc.chance_in_order([[0, 1, 2, 3]])["p"] == approx([1 / 24]) and "p_ge" not in msc.chance_in_order([[0, 1]])

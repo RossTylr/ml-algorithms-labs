@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 164 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 169 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1422,6 +1422,60 @@ The familiar alternative is a stack of layers, one per hour, each adding its own
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `17_sequences/03_convolutional_sequences/02_neural_odes.ipynb`</sub>
+
+## 18 — Transformers
+
+### Self-Attention — Query, Key, Value, Heads & Positions
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *One note and its twin: swap *
+
+<sub>P1 · predict · `18_transformers/01_attention/01_self_attention_query_key_value_heads_positions.ipynb`</sub>
+
+### Swin, DeiT & CLIP
+
+A transformer cuts a scan into small squares, called *tokens*, and lets the squares gather information from one another in rounds, called *blocks*. The three names are three changes to that idea.
+
+**Swin: windows.** Letting every square talk to every other is slow on a large scan. So put the squares in small rooms, and let them talk only inside their room. That is quicker, but a room on the left never learns what a room on the right saw. The cure is to move the walls by half a room every second round, so that neighbours mix and news can travel.
+
+**DeiT: a teacher.** With few labelled scans, a transformer learns slowly. So a second network of another kind, the *teacher*, is trained on them first. The student then learns from two answers for each scan: the doctor's label and the teacher's opinion. This is *distillation*.
+
+**CLIP: scans and reports.** Nobody labels anything. Shuffle a pile of scans and their reports; the network must match them up again. It turns each scan and each report into an arrow, and learns to make partners point the same way. How closely two arrows agree is their *similarity* (the *cosine*: 1 for the same direction, 0 for unrelated, −1 for opposite). To read a new scan, offer it a list of possible reports and take the nearest.
+
+Its "chance" for a report is a share among the reports on that list. If the right one is not there, the shares still add up to 1.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `18_transformers/03_variants/01_swin_deit_clip.ipynb`</sub>
+
+### Mixture of Experts
+
+Picture a clinic with six specialists and a triage desk. The desk reads each arrival, gives every specialist a *share* (a number between 0 and 1, all six adding to 1) and calls only the one with the largest. That one's advice is then scaled by the share, so a hesitant desk passes on quieter advice. The clinic has the knowledge of six on its books, and each patient takes the time of one.
+
+A *mixture of experts* is this clinic inside a *neural network*: a program that turns words into numbers, passes them through layers of simple arithmetic, and adjusts that arithmetic, example by example, until its answers fit past patients. The specialists are small sets of learnt numbers called *experts*. The desk is the *gate*, also learnt. Nobody tells the desk who is the heart specialist: desk and experts start at random and learn together, from nothing but whether each patient turned out to be urgent. "Expert" is a name for a part. It is not a promise about what that part knows.
+
+Two choices matter. The desk may send a **whole note** to one expert, or send **each word** separately. And because a favoured expert gets more practice and may then be favoured more, some clinics add a small fine for crowding, called *balancing*.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `18_transformers/03_variants/02_mixture_of_experts.ipynb`</sub>
+
+### Flash Attention & Efficient Variants
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `18_transformers/03_variants/03_flash_attention_efficient_variants.ipynb`</sub>
+
+### State Space Models — S4, Mamba
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `18_transformers/03_variants/04_state_space_models_s4_mamba.ipynb`</sub>
 
 ## 19 — Generative Models
 

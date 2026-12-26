@@ -2,16 +2,22 @@
 
 Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four usage fields (input, output, cache read, cache creation).
 
-**Built** 168 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 314 · **Median tokens/built** 18687725 (builders and reviewers) · **Median main-session tokens/built** 1724398 (33 of 168 BUILT rows carry it) · **Median seconds/built** 3560
+**Built** 174 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 322 · **Median tokens/built** 18051753 (builders and reviewers) · **Median main-session tokens/built** 1359675 (39 of 174 BUILT rows carry it) · **Median seconds/built** 3585
 
-**pass^1** 9/168 (5%) — BUILT at the first attempt, over notebooks with any row  
-**pass@3** 168/168 (100%) — BUILT within three attempts, over the same notebooks  
-**Median usd/built** — (0 of 168 BUILT rows carry usd)
+**pass^1** 9/174 (5%) — BUILT at the first attempt, over notebooks with any row  
+**pass@3** 174/174 (100%) — BUILT within three attempts, over the same notebooks  
+**Median usd/built** — (0 of 174 BUILT rows carry usd)
 
 **Halts cleared** 1 — last 2026-12-01T19:42, by a person: verdict contract changed V9–V11; 00.01.03 reset; loop may build
 
 | ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-26T13:27 | 18.03.04 | 3 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 10429055 |  | 68487 |  |
+| 2026-12-25T18:25 | 18.03.03 | 3 | **BUILT** | 13/13 pass | REVISE | 3 | 0 | 0 | 8404367 |  | 9914 |  |
+| 2026-12-25T15:40 | 18.03.02 | 2 | **BUILT** | 13/13 pass | REVISE | 2 | 0 | 0 | 3365312 |  | 2757 |  |
+| 2026-12-25T14:54 | 18.03.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 6377967 |  | 8665 |  |
+| 2026-12-25T12:29 | 18.02.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 6668529 |  | 10086 |  |
+| 2026-12-24T19:32 | 18.01.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 4510254 |  | 8738 |  |
 | 2026-12-26T13:16 | 20.02.01 | 2 | **BUILT** | 14/14 pass | REVISE | 2 | 0 | 0 | 4891987 |  | 7994 |  |
 | 2026-12-26T11:03 | 19.04.02 | 2 | **BUILT** | 14/14 pass | REVISE | 1 | 0 | 0 | 4242452 |  | 53534 |  |
 | 2026-12-25T20:10 | 19.04.01 | 2 | **BUILT** | 14/14 pass | REVISE | 1 | 0 | 0 | 3009966 |  | 2611 |  |

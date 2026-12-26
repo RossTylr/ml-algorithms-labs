@@ -11019,6 +11019,93 @@ def test_attention_attn_fit():
         assert fit["val"][fit["best"]] < 0.1, score
 
 
+# ── selfattention (18.01.01) ────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import selfattention as sa  # noqa: E402
+
+
+def _cue_notes(n, seed=0):
+    """Six words from 1..8, one of them the cue 9; the label is the word after the cue; read out at a closing word, 10."""
+    rng = np.random.default_rng(seed)
+    X, c = rng.integers(1, 9, (n, 7)), rng.integers(0, 5, n)
+    X[np.arange(n), c], X[:, 6] = 9, 10
+    return X, np.full(n, 6), X[np.arange(n), c + 1] - 1
+
+
+def test_selfattention_scaled_attention():
+    q, K, V = 2 * np.array([[np.log(3), 0, 0, 0]]), np.eye(4)[:1].repeat(2, 0) * [[1], [0]], np.array([[10.0], [2.0]])
+    out = sa.scaled_attention(q, K, V)
+    assert out["alpha"][0] == approx([0.75, 0.25]) and out["out"][0, 0] == approx(8)
+    raw = sa.scaled_attention(q, K, V, scale=False)
+    assert raw["alpha"][0] == approx([0.9, 0.1]) and raw["out"][0, 0] == approx(9.2)
+    assert sa.scaled_attention(q, K, V, mask=np.array([[False, True]]))["alpha"][0] == approx([0, 1])
+
+
+def test_selfattention_sinusoid():
+    P = sa.sinusoid(12, 4)
+    assert P[0] == approx([0, 1, 0, 1]) and P[1] == approx([0.841471, 0.540302, 0.0099998, 0.99995], abs=1e-6)
+    M = np.linalg.lstsq(P[:-3], P[3:], rcond=None)[0]                                     # an offset of 3 is one linear map
+    assert P[:-3] @ M == approx(P[3:], abs=1e-9)
+    with pytest.raises(ValueError):
+        sa.sinusoid(3, 5)
+
+
+def test_selfattention_encoder_init():
+    size = lambda net: sum(v.size for v in net["p"].values())
+    small = dict(hidden=2, heads=1, blocks=1, ffn=4, length=7)
+    assert size(sa.encoder_init(5, 3, **small)) == 67 and size(sa.encoder_init(5, 3, position="learned", **small)) == 81
+    a, b = sa.encoder_init(5, 3, position="none"), sa.encoder_init(5, 3, position="learned", scale=False)
+    assert all((a["p"][k] == b["p"][k]).all() for k in a["p"])
+    for bad in (dict(position="rotary"), dict(hidden=6, heads=4)):
+        with pytest.raises(ValueError):
+            sa.encoder_init(5, 3, **bad)
+
+
+def test_selfattention_encoder_forward():
+    X, read = np.array([[1, 2, 3, 4], [3, 1, 2, 4]]), np.array([3, 3])
+    net = sa.encoder_init(5, 3, hidden=4, position="none")
+    assert np.ptp(sa.encoder_forward(net, X, read)["z"], axis=0) == approx(0, abs=1e-12)   # same words, another order
+    net = sa.encoder_init(5, 3, hidden=4)
+    out = sa.encoder_forward(net, X, read)
+    assert np.abs(np.diff(out["z"], axis=0)).max() > 1e-3 and out["alpha"][1].sum(-1) == approx(1)
+    for pad in ([[0, 0, 1, 2, 3, 4]], [[1, 2, 3, 4, 0, 0]]):                               # padding at either end changes nothing
+        r = np.array([int(np.argmax(np.array(pad[0]) == 4))])
+        assert sa.encoder_forward(net, pad, r)["z"][0] == approx(out["z"][0])
+    cut = np.zeros((2, 4, 4), bool); cut[:, 3, 1] = True
+    assert all((a[:, :, 3, 1] == 0).all() for a in sa.encoder_forward(net, X, read, block=cut)["alpha"])
+    for b in range(2):
+        net["p"][f"A{b}"][:] = 0; net["p"][f"D{b}"][:] = 0
+    net["position"] = "none"
+    assert sa.encoder_forward(net, [[1, 4], [2, 4]], [1, 1])["z"][0] == approx(sa.encoder_forward(net, [[5, 4]], [1])["z"][0])
+
+
+def test_selfattention_encoder_predict():
+    net, (X, read, _) = sa.encoder_init(10, 8, hidden=4), _cue_notes(7)
+    p = sa.encoder_predict(net, X, read, start=2, batch=3)
+    assert p == approx(sa.encoder_forward(net, X, read, 2)["p"]) and p.sum(1) == approx(1)
+
+
+def test_selfattention_encoder_loss_grad():
+    X, read, y = np.array([[0, 1, 2, 5], [3, 2, 5, 0], [4, 4, 1, 5]]), np.array([3, 2, 3]), np.array([0, 2, 2])
+    net = sa.encoder_init(5, 3, hidden=4)
+    net["p"]["O"][:] = 0
+    g = sa.encoder_loss_grad(net, X, read, y)
+    assert g["loss"] == approx(np.log(3)) and g["grads"]["o"] == approx([0, 1 / 3, -1 / 3])
+    for position, scale in (("sinusoidal", True), ("learned", False), ("none", True)):     # every slope against numerical slopes
+        net = sa.encoder_init(5, 3, hidden=4, position=position, scale=scale, length=6, seed=2)
+        names = list(net["p"])
+        num = _numeric_grad(lambda: sa.encoder_loss_grad(net, X, read, y, 1)["loss"], [net["p"][k] for k in names])
+        got = sa.encoder_loss_grad(net, X, read, y, 1)["grads"]
+        assert all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), position
+
+
+def test_selfattention_encoder_fit():
+    (X, read, y), (Xv, rv, yv) = _cue_notes(4000), _cue_notes(400, 1)
+    net = sa.encoder_init(10, 8, hidden=16, dtype=np.float32)
+    assert sa.encoder_fit(net, X, read, y, Xv, rv, yv, epochs=0)["best"] == 0
+    fit = sa.encoder_fit(net, X, read, y, Xv, rv, yv, epochs=20, lr=0.005)
+    assert fit["val"][fit["best"]] < 0.1
+
+
 # ── convseq ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _ones_tcn():
     net = cq.tcn_init(1, 1, 1, (1, 2), gate=False)
@@ -13092,3 +13179,484 @@ def test_dyngraph_rgcn_fit():
     a = np.abs(f["params"]["a"]).ravel()
     assert a[0] > a[1] and f["loss"][-1] < 0.2
     assert dyg.rgcn_fit(F, y, epochs=0)["params"]["W"] == approx(dyg.rgcn_init(2, 3, 3)["W"])
+
+
+# ── transformers (18.02.01) ─────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import transformers as tfm  # noqa: E402
+
+
+def _plus_one(n=600, T=6, top=9, seed=0):
+    """Notes that count up by one from a random start; 0 at the end where the count would pass top."""
+    first = np.random.default_rng(seed).integers(1, top, n)[:, None]
+    W = first + np.arange(T)
+    return np.where(W <= top, W, 0)
+
+
+def test_transformers_reading_mask():
+    keys = [[5, 6, 0]]
+    assert tfm.reading_mask(keys, 3, True)[0, 0].astype(int).tolist() == [[1, 0, 0], [1, 1, 0], [1, 1, 0]]
+    assert tfm.reading_mask(keys, 3)[0, 0].astype(int).tolist() == [[1, 1, 0]] * 3
+
+
+def test_transformers_shift_right():
+    X, Y = tfm.shift_right([[7, 8, 0]], 9)
+    assert X.tolist() == [[9, 7, 0]] and Y.tolist() == [[7, 8, 0]]
+
+
+def test_transformers_transformer_init():
+    size = lambda net: sum(v.size for v in net["p"].values())
+    dec, enc = (tfm.transformer_init(5, 5, k, hidden=2, heads=1, blocks=1) for k in ("decoder", "encoder"))
+    assert size(dec) == size(enc) == 97 and dec["causal"] and not enc["causal"]
+    with pytest.raises(ValueError):
+        tfm.transformer_init(5, 5, "encdec", hidden=2, heads=1)
+    with pytest.raises(ValueError):
+        tfm.transformer_init(5, 5, hidden=3, heads=1)
+
+
+def test_transformers_body_weights():
+    assert tfm.body_weights(tfm.transformer_init(5, 5, hidden=2, heads=1, blocks=1)) == 70
+
+
+def test_transformers_transformer_forward():
+    a, b = np.array([[1, 2, 3, 4]]), np.array([[1, 2, 3, 5]])
+    for kind, still in (("decoder", True), ("encoder", False)):
+        net = tfm.transformer_init(5, 5, kind, hidden=4, dtype=float)
+        za, zb = (tfm.transformer_forward(net, x)["z"][0, :3] for x in (a, b))
+        assert np.array_equal(za, zb) == still
+        blank = tfm.transformer_forward(net, np.c_[a, [[0]]])["z"][0, :4]                 # a blank at the end changes nothing
+        assert blank == approx(tfm.transformer_forward(net, a)["z"][0])
+    net = tfm.transformer_init(5, 5, "encdec", hidden=4, source=3, dtype=float)
+    out = tfm.transformer_forward(net, a, np.array([[2, 3, 0]]))
+    assert out["cross"][0].shape == (1, 2, 4, 3) and out["cross"][0][..., 2] == approx(0)
+    with pytest.raises(ValueError):
+        tfm.transformer_forward(net, a)
+
+
+def test_transformers_transformer_word_loss():
+    net = tfm.transformer_init(5, 5, hidden=4)
+    net["p"]["O"][:] = 0
+    loss = tfm.transformer_word_loss(net, [[1, 2, 0]], [[2, 3, 0]])
+    assert loss[0, :2] == approx(np.log(5)) and np.isnan(loss[0, 2])
+
+
+def test_transformers_transformer_loss_grad():
+    X, Y, S = np.array([[1, 2, 5, 3], [3, 2, 4, 0]]), np.array([[2, 0, 1, 3], [2, 1, 0, 0]]), np.array([[1, 2, 3], [3, 1, 0]])
+    net = tfm.transformer_init(5, 3, hidden=4)
+    net["p"]["O"][:] = 0
+    g = tfm.transformer_loss_grad(net, X, Y)
+    assert g["loss"] == approx(np.log(3)) and g["grads"]["o"] == approx([1 / 3 - 0.4, 1 / 3 - 0.4, 1 / 3 - 0.2], abs=1e-6)
+    for kind in ("encoder", "decoder", "encdec"):                                          # every slope against numerical slopes
+        s = S if kind == "encdec" else None
+        net = tfm.transformer_init(5, 3, kind, hidden=4, source=3 * (kind == "encdec"), seed=1, dtype=float)
+        got, names = tfm.transformer_loss_grad(net, X, Y, s)["grads"], list(net["p"])
+        num = _numeric_grad(lambda: tfm.transformer_loss_grad(net, X, Y, s)["loss"], [net["p"][k] for k in names])
+        assert set(got) == set(names) and all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), kind
+        assert set(tfm.transformer_loss_grad(net, X, Y, s, ("O", "o"))["grads"]) == {"O", "o"}
+
+
+def test_transformers_transformer_fit():
+    (X, Y), (Xv, Yv) = (tfm.shift_right(_plus_one(seed=s), 10) for s in (0, 1))
+    Y, Yv = np.where(np.arange(6) > 0, Y, 0), np.where(np.arange(6) > 0, Yv, 0)            # the first number cannot be foretold
+    net = tfm.transformer_init(10, 9, hidden=16)
+    same = tfm.transformer_fit(net, X, Y, Xv, Yv, steps=0)
+    assert same["best"] == 0 and all(np.array_equal(same["net"]["p"][k], v) for k, v in net["p"].items())
+    head = tfm.transformer_fit(net, X, Y, steps=5, train=("O", "o"))["net"]["p"]
+    assert all(np.array_equal(head[k], v) != (k in ("O", "o")) for k, v in net["p"].items())
+    fit = tfm.transformer_fit(net, X, Y, Xv, Yv, steps=300, lr=0.01)
+    assert fit["val"].min() < 0.05 and fit["best"] in fit["at"]
+
+
+def test_transformers_transformer_write():
+    X, Y = tfm.shift_right(np.array([[1, 2, 3, 4, 5]] * 8), 6)
+    net = tfm.transformer_fit(tfm.transformer_init(6, 5, hidden=16), X, Y, steps=200, lr=0.01)["net"]
+    words, chance = tfm.transformer_write(net, 6, 5, n=2)
+    assert words.tolist() == [[1, 2, 3, 4, 5]] * 2 and chance.min() > 0.9
+    assert tfm.transformer_write(net, 6, 5, prefix=[[1, 2]])[0].tolist() == [[3, 4, 5]]
+    assert tfm.transformer_write(net, 6, 5, n=3, seed=0)[0].shape[0] == 3
+
+
+# ── vision (18.03.01) ───────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import vision as vi  # noqa: E402
+
+_VI_X = np.random.default_rng(0).random((3, 4, 8))
+_VI_KINDS = ({}, {"extra": 2}, {"window": 2}, {"window": 2, "shift": True})
+
+
+def _vit(**kw):
+    return vi.vit_init(**{"grid": (2, 4), "out": 3, "patch": 2, "hidden": 4, "seed": 1, "dtype": float} | kw)
+
+
+def test_vision_patchify():
+    assert vi.patchify([[[1, 2, 3, 4], [5, 6, 7, 8]]], 2).tolist() == [[[1, 2, 5, 6], [3, 4, 7, 8]]]
+    with pytest.raises(ValueError):
+        vi.patchify(np.zeros((1, 3, 4)), 2)
+
+
+def test_vision_window_plan():
+    order, may = vi.window_plan((2, 4), 2)
+    assert order.tolist() == [[0, 1, 4, 5], [2, 3, 6, 7]] and may.all()
+    order, may = vi.window_plan((2, 4), 2, 1)
+    assert order[0].tolist() == [5, 6, 1, 2] and may[0].tolist() == [[1, 1, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1], [0, 0, 1, 1]]
+    assert sorted(order.ravel()) == list(range(8))
+    with pytest.raises(ValueError):
+        vi.window_plan((3, 4), 2)
+
+
+def test_vision_reach():
+    still, moved, whole = (vi.reach(_vit(**kw)) for kw in ({"window": 2, "blocks": 4}, {"window": 2, "shift": True}, {}))
+    assert np.flatnonzero(still[-1][0]).tolist() == [0, 1, 4, 5]
+    assert moved[0][1].sum() == 4 and moved[1][1].all() and whole[0].all()
+
+
+def test_vision_vit_init():
+    size = lambda **kw: sum(v.size for v in vi.vit_init((1, 2), 3, patch=2, hidden=2, heads=1, blocks=1, **kw)["p"].values())
+    assert (size(), size(extra=2)) == (93, 106)
+    with pytest.raises(ValueError):
+        _vit(window=2, extra=1)
+    with pytest.raises(ValueError):
+        _vit(vocab=5)
+
+
+def test_vision_vit_forward():
+    r = np.random.default_rng(1)
+    base, left, right = _VI_X[:1], _VI_X[:1].copy(), _VI_X[:1].copy()
+    left[:, :, :4], right[:, :, 4:] = r.random((2, 1, 4, 4))
+    both = np.concatenate([left[:, :, :4], right[:, :, 4:]], 2)
+    for kw, sums in (({"window": 2, "blocks": 3}, True), ({"window": 2, "shift": True}, False), ({}, False)):
+        a, b, c, d = (vi.vit_forward(_vit(**kw), x)["z"] for x in (base, left, right, both))
+        assert np.allclose(d + a, b + c, atol=1e-10) == sums                              # one function per window, added up
+    net = _vit(patch=None, vocab=5, grid=(1, 4))                                           # blanks at the end of a report change nothing
+    assert vi.vit_forward(net, [[1, 2, 0, 0]])["z"] == approx(vi.vit_forward(net, [[1, 2]])["z"])
+
+
+def test_vision_vit_predict():
+    net = _vit(extra=2)
+    P = vi.vit_predict(net, _VI_X, batch=2)
+    z = vi.vit_forward(net, _VI_X)["z"]
+    assert P == approx((np.exp(z) / np.exp(z).sum(-1, keepdims=True)).mean(1))
+    net["p"]["O"][:] = 0
+    assert vi.vit_predict(net, _VI_X) == approx(1 / 3)
+
+
+def test_vision_vit_loss_grad():
+    Y = np.array([[0, 1], [2, -1], [1, 1]])
+    for X, kw in [(_VI_X, k) for k in _VI_KINDS] + [(np.array([[1, 2, 3, 0], [4, 5, 0, 0], [1, 1, 2, 3]]), {"patch": None, "vocab": 5, "grid": (1, 4)})]:
+        net = _vit(**kw)
+        y, names = Y[:, :max(net["extra"], 1)], list(net["p"])
+        got = vi.vit_loss_grad(net, X, y)["grads"]
+        num = _numeric_grad(lambda: vi.vit_loss_grad(net, X, y)["loss"], [net["p"][k] for k in names])
+        assert set(got) == set(names) and all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), kw
+        net["p"]["O"][:] = 0
+        assert vi.vit_loss_grad(net, X, y)["loss"] == approx(np.log(3))
+
+
+def test_vision_vit_fit():
+    X = np.random.default_rng(2).random((60, 4, 8))
+    y = (X[:, :, :4].mean((1, 2)) > X[:, :, 4:].mean((1, 2))).astype(int)
+    net = _vit(out=2, hidden=8)
+    same = vi.vit_fit(net, X, y, steps=0)["net"]["p"]
+    assert all(np.array_equal(same[k], v) for k, v in net["p"].items())
+    f = vi.vit_fit(net, X, y, X, y, steps=200, lr=0.01)
+    assert (vi.vit_predict(f["net"], X).argmax(1) == y).mean() > 0.9 and f["best"] in f["at"]
+    two = vi.vit_fit(_vit(out=2, extra=2), np.stack([X, X[:, ::-1]]), np.stack([np.c_[y, y]] * 2), steps=2)
+    assert len(two["loss"]) == 2
+
+
+def test_vision_clip_loss_grad():
+    assert vi.clip_loss_grad(np.eye(2), np.eye(2), np.log(LN3))["loss"] == approx(math.log(4 / 3))
+    alike = vi.clip_loss_grad(np.eye(2), np.ones((2, 2)), 0.0)
+    assert alike["loss"] == approx(math.log(2)) and alike["S"][:, 0] == approx(alike["S"][:, 1])
+    r = np.random.default_rng(0)
+    A, B, s = r.normal(size=(4, 3)), r.normal(size=(4, 3)), np.array([0.7])
+    g = vi.clip_loss_grad(A, B, 0.7)
+    num = _numeric_grad(lambda: vi.clip_loss_grad(A, B, s[0])["loss"], [A, B, s])
+    assert np.allclose(g["dA"], num[0], atol=1e-6) and np.allclose(g["dB"], num[1], atol=1e-6) and g["dscale"] == approx(num[2][0], abs=1e-6)
+
+
+def test_vision_clip_embed():
+    assert (vi.clip_embed(_vit(), _VI_X, batch=2) ** 2).sum(1) == approx(1)
+
+
+def test_vision_clip_fit():
+    r = np.random.default_rng(3)
+    kind = r.integers(0, 2, 80)
+    X = 0.1 * r.random((80, 4, 8))
+    X[kind == 0, :, :4] += 0.8
+    X[kind == 1, :, 4:] += 0.8
+    R = np.where(kind[:, None] == 0, [[1, 3]], [[2, 3]])                                  # "left lesion", "right lesion"
+    nets = _vit(out=4, hidden=8), _vit(out=4, hidden=8, patch=None, vocab=3, grid=(1, 2))
+    start = vi.clip_fit(*nets, X, R, steps=0)
+    assert start["scale"] == approx(-math.log(0.07)) and np.array_equal(start["image"]["p"]["W"], nets[0]["p"]["W"])
+    f = vi.clip_fit(*nets, X, R, X, R, steps=100, batch=16, lr=0.01)
+    S = vi.clip_embed(f["image"], X) @ vi.clip_embed(f["report"], [[1, 3], [2, 3]]).T
+    assert (S.argmax(1) == kind).mean() > 0.95
+
+
+# ── mixture of experts (18.03.02) ──────────────────────────────────────────────────────────────────────────────────
+from shared.methods import experts as moe  # noqa: E402
+
+
+def _three_experts():
+    """The desk of moe_layer's docstring: scores (ln 6, ln 3, 0) for any x; experts x, 10x and −x on x > 0."""
+    return dict(G=np.zeros((1, 3)), r=np.log([6.0, 3, 1]), F=np.ones((3, 1, 1)), f=np.zeros((3, 1)), D=np.array([1.0, 10, -1]).reshape(3, 1, 1), g=np.zeros((3, 1)))
+
+
+def test_experts_gate_shares():
+    z = np.log([[6.0, 3, 1]])
+    assert moe.gate_shares(z)["share"][0] == approx([.6, .3, .1])
+    assert moe.gate_shares(z)["chosen"].tolist() == [[True, False, False]] and moe.gate_shares(z, 2)["chosen"].tolist() == [[True, True, False]]
+
+
+def test_experts_balance_loss():
+    top = np.array([[True, False], [True, False]])
+    loss, slope = moe.balance_loss(np.array([[.8, .2], [.6, .4]]), top)
+    assert loss == approx(1.4) and slope.tolist() == [[1, 0], [1, 0]]
+    assert moe.balance_loss(np.array([[.8, .2], [.2, .8]]), np.eye(2, dtype=bool))[0] == approx(1)
+
+
+def test_experts_moe_layer():
+    p, x = _three_experts(), np.array([[2.0]])
+    assert [moe.moe_layer(p, x, k)["out"][0, 0] for k in (1, 2, 3)] == approx([1.2, 7.2, 7.0])
+    assert moe.moe_layer(p, x, given=np.array([1]))["out"][0, 0] == approx(20)
+    q = dict(p, G=np.array([[1.0, -1, 0]]), r=np.zeros(3))                                              # one parcel of two rows is routed by its mean
+    out = moe.moe_layer(q, np.array([[3.0], [-1.0]]), 1, parcel=np.array([0, 0]))
+    assert out["chosen"].tolist() == [[True, False, False]] and out["out"][:, 0] == approx([3 * np.e / (np.e + 1 / np.e + 1), 0])
+
+
+def test_experts_moe_init():
+    net = moe.moe_init(5, 2, hidden=2, width=3, heads=1)
+    assert sum(v.size for v in net["p"].values()) == 83
+    for bad in (dict(k=3), dict(unit="page"), dict(hidden=3)):
+        with pytest.raises(ValueError):
+            moe.moe_init(5, 2, **bad)
+
+
+def test_experts_moe_forward():
+    X = np.array([[1, 2, 3], [4, 5, 0]])
+    for unit in ("word", "note"):
+        net = moe.moe_init(5, 3, unit=unit, hidden=4, width=3, dtype=float)
+        a, b = moe.moe_forward(net, X), moe.moe_forward(net, np.c_[X, [[0], [0]]])
+        assert a["z"] == approx(b["z"]) and a["chosen"].sum() == (5 if unit == "word" else 2)
+        net["p"]["D"][:] = 0
+        assert moe.moe_forward(net, X)["z"] == approx(moe.moe_forward(net, X, given=np.array([2, 0]))["z"])
+
+
+def test_experts_moe_chance():
+    net = moe.moe_init(5, 3, hidden=4, width=3, dtype=float)
+    net["p"]["O"][:], net["p"]["o"][:] = 0, np.log(3)
+    assert moe.moe_chance(net, np.array([[1, 2], [3, 0], [4, 5]]), batch=2) == approx([.75] * 3)
+
+
+@pytest.mark.parametrize("k,unit,fixed", [(1, "word", False), (2, "word", False), (1, "note", False), (3, "note", False), (1, "note", True)])
+def test_experts_moe_loss_grad(k, unit, fixed):
+    rng = np.random.default_rng(0)
+    X, y, given = rng.integers(1, 6, (7, 5)), rng.integers(0, 2, 7), rng.integers(0, 3, 7) if fixed else None
+    X[2, 3:] = X[5, 2:] = 0
+    net = moe.moe_init(5, 3, k, unit, 4, 3, 2, dtype=float)
+    run = lambda: moe.moe_loss_grad(net, X, y, .3, given)
+    total, grads = (lambda g: g["loss"] + .3 * g["balance"]), run()["grads"]
+    for name, a in net["p"].items():
+        for i in list(np.ndindex(a.shape))[::3]:
+            old = a[i]
+            a[i] = old + 1e-6; up = total(run())
+            a[i] = old - 1e-6; down = total(run())
+            a[i] = old
+            assert grads[name][i] == approx((up - down) / 2e-6, abs=1e-7), (name, i)
+    net["p"]["O"][:] = net["p"]["o"][:] = 0
+    g = run()
+    assert g["loss"] == approx(np.log(2)) and g["grads"]["o"][0] == approx(.5 - y.mean())
+
+
+def test_experts_moe_fit():
+    X = np.random.default_rng(0).integers(1, 9, (600, 5))
+    y = (X == 1).any(1).astype(int)
+    net = moe.moe_init(8, 3, hidden=8, width=8)
+    same = moe.moe_fit(net, X[:500], y[:500], X[500:], y[500:], steps=0)["net"]
+    assert all(np.array_equal(same["p"][k], v) for k, v in net["p"].items())
+    f = moe.moe_fit(net, X[:500], y[:500], X[500:], y[500:], balance=.01, steps=400, lr=.01)
+    assert f["val"].min() < .05 and f["load"].shape == (400, 3) and f["load"].sum(1) == approx(1)
+
+
+# ── efficient (18.03.03) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import efficient as ef  # noqa: E402
+from shared.methods.selfattention import scaled_attention as _whole_table  # noqa: E402
+
+
+def _record(n=37, d=6, v=3):
+    rng = np.random.default_rng(0)
+    return rng.normal(size=(n, d)) * 3, rng.normal(size=(n, d)) * 3, rng.normal(size=(n, v))
+
+
+def test_efficient_flash_attention():
+    q, k, v = np.array([[1.0]]), np.log([[2.0], [1], [4], [1]]), np.array([[1.0], [2], [3], [4]])
+    assert ef.flash_attention(q, k, v, block=2)[0, 0] == approx(2.5)
+    Q, K, V = _record()
+    tri = np.tril(np.ones((37, 37), bool))
+    for block in (1, 5, 16, 64):
+        assert ef.flash_attention(Q, K, V, block) == approx(_whole_table(Q, K, V)["out"])
+        assert ef.flash_attention(Q, K, V, block, causal=True) == approx(_whole_table(Q, K, V, mask=tri)["out"])
+
+
+def test_efficient_window_attention():
+    z, v = np.zeros((4, 1)), np.array([[1.0], [2], [3], [6]])
+    assert ef.window_attention(z, z, v, 2)[:, 0] == approx([1, 1.5, 2.5, 4.5])
+    Q, K, V = _record()
+    age = np.arange(37)[:, None] - np.arange(37)
+    for block in (1, 5, 64):
+        for w in (1, 7, 50):
+            assert ef.window_attention(Q, K, V, w, block) == approx(_whole_table(Q, K, V, mask=(age >= 0) & (age < w))["out"])
+
+
+def test_efficient_probsparse_attention():
+    z, v = np.zeros((4, 1)), np.array([[1.0], [2], [3], [6]])
+    assert ef.probsparse_attention(z, z, v)[0][:, 0] == approx([3] * 4)
+    assert ef.probsparse_attention(z, z, v, causal=True)[0][:, 0] == approx([1, 1.5, 2, 3])
+    Q, K, V = _record()
+    out, chosen = ef.probsparse_attention(Q, K, V, factor=2)
+    assert len(chosen) == 8 and out[chosen] == approx(_whole_table(Q, K, V)["out"][chosen])
+    assert np.delete(out, chosen, 0) == approx(np.repeat(V.mean(0)[None], 29, 0))
+    assert ef.probsparse_attention(Q, K, V, factor=99, causal=True)[0] == approx(ef.flash_attention(Q, K, V, causal=True))
+
+
+def test_efficient_linear_attention():
+    k, v = np.array([[0.0], [2]]), np.array([[4.0], [8]])
+    assert ef.linear_attention(np.zeros((2, 1)), k, v)[:, 0] == approx([7, 7])
+    Q, K, V = _record()
+    whole = np.concatenate([ef.linear_attention(Q[:i + 1], K[:i + 1], V[:i + 1])[-1:] for i in range(37)])
+    for block in (1, 5, 64):
+        assert ef.linear_attention(Q, K, V, causal=True, block=block) == approx(whole)
+
+
+def test_efficient_prompt_join():
+    net = tfm.transformer_init(3, 3, hidden=2, heads=1, blocks=1)
+    new, X, Y = ef.prompt_join(net, np.ones((2, 2)), [[1, 3]], [[0, 2]])
+    assert X.tolist() == [[4, 5, 1, 3]] and Y.tolist() == [[0, 0, 0, 2]]
+    assert new["p"]["E"].shape == (6, 2) and net["p"]["E"].shape == (4, 2) and new["p"]["O"] is net["p"]["O"]
+
+
+def test_efficient_prompt_fit():
+    rng = np.random.default_rng(0)
+    X = np.repeat(rng.integers(1, 5, (600, 1)), 6, 1)
+    net = tfm.transformer_fit(tfm.transformer_init(4, 4, hidden=16), X, X, steps=200, lr=.01)["net"]          # it copies
+    before = {k: v.copy() for k, v in net["p"].items()}
+    Y = np.zeros_like(X)
+    Y[:, -1] = 2
+    start = ef.prompt_fit(net, X, Y, X[:50], Y[:50], length=2, steps=0)
+    assert all(any(np.array_equal(r, e) for e in net["p"]["E"][1:]) for r in start["prompt"])
+    out = ef.prompt_fit(net, X, Y, X[:50], Y[:50], length=2, steps=300, lr=.1)
+    assert out["val"].min() < .5 * out["val"][0] and out["prompt"].shape == (2, 16)
+    assert all(np.array_equal(net["p"][k], v) for k, v in before.items())
+
+
+# ── statespace (18.03.04) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import statespace as ssm  # noqa: E402
+
+_SS_KINDS = ({"kind": "fixed"}, {"kind": "selective"}, {"kind": "attention"}, {"kind": "attention", "position": "labels"})
+_SS_X, _SS_Y, _SS_W = (np.random.default_rng(s).random((2, 5, c)) for s, c in ((0, 3), (1, 2), (2, 2)))
+
+
+def _seqnet(**kw):
+    return ssm.seq_init(3, 2, **{"hidden": 4, "state": 3, "heads": 2, "seed": 1, "dtype": float} | kw)
+
+
+def test_statespace_ssm_discretise():
+    a, b = ssm.ssm_discretise(np.array([[1.0, 2.0]]), np.log([2.0]))
+    assert a == approx(np.array([[1 / 2, 1 / 4]])) and b == approx(np.array([[1 / 2, 3 / 8]]))
+    a, b = ssm.ssm_discretise(np.array([[1.0]]), np.zeros(1))
+    assert (a.item(), b.item()) == (1, 0)
+
+
+def test_statespace_ssm_scan():
+    one = np.ones((1, 1))
+    y, S = ssm.ssm_scan(np.array([8.0, 0, 4])[None, :, None], one, one, one, np.log([2.0]))
+    assert y[0, :, 0] == approx([4, 2, 3]) and S[0, -1, 0, 0] == approx(3)
+    dt = np.array([np.log(2), 0, np.log(2)])[None, :, None]
+    assert ssm.ssm_scan(np.array([8.0, 99, 4])[None, :, None], one, one, one, dt)[0][0, :, 0] == approx([4, 4, 4])
+    on = ssm.ssm_scan(np.array([[[4.0]]]), one, one, one, np.log([2.0]), start=np.full((1, 1, 1), 2.0))[0]
+    assert on.item() == approx(3)                                                          # going on from the state after 8, 0
+
+
+def test_statespace_ssm_kernel():
+    one = np.ones((1, 1))
+    assert ssm.ssm_kernel(one, one, one, np.log([2.0]), 3)[:, 0] == approx([1 / 2, 1 / 4, 1 / 8])
+    r = np.random.default_rng(0)
+    x, al, B, C, dt = r.normal(size=(1, 9, 2)), 0.1 + r.random((2, 3)), r.normal(size=(2, 3)), r.normal(size=(2, 3)), r.random(2)
+    K = ssm.ssm_kernel(al, B, C, dt, 9)
+    want = [np.convolve(x[0, :, d], K[:, d])[:9] for d in range(2)]
+    assert ssm.ssm_scan(x, al, B, C, dt)[0][0].T == approx(np.array(want))
+
+
+def test_statespace_seq_init():
+    size = lambda kind: sum(v.size for v in ssm.seq_init(1, 1, kind, hidden=2, state=3, rank=1, blocks=1, heads=1)["p"].values())
+    assert [size(k) for k in ssm.KINDS] == [87, 95, 55]
+    with pytest.raises(ValueError):
+        ssm.seq_init(1, 1, "hippo")
+
+
+def test_statespace_seq_forward():
+    X = _SS_X.copy()
+    X[:, 3:] += 1
+    for kw in _SS_KINDS:
+        assert ssm.seq_forward(_seqnet(**kw), X)[:, :3] == approx(ssm.seq_forward(_seqnet(**kw), _SS_X)[:, :3])    # causal
+    net = _seqnet(hidden=2, heads=1)
+    for k in ("S0", "S1"):
+        net["p"][k][:] = 0
+    h = _SS_X @ net["p"]["E"]
+    sign = np.sign(h[..., :1] - h[..., 1:]) * [1, -1]
+    assert np.allclose(ssm.seq_forward(net, _SS_X), sign @ net["p"]["O"], atol=0.02)
+
+
+def test_statespace_seq_steps():
+    net = _seqnet(kind="fixed")
+    for k in ("d0", "d1"):
+        net["p"][k][:] = np.log(np.e - 1)
+    assert all(s.shape == (2, 5, 8) and s == approx(1) for s in ssm.seq_steps(net, _SS_X))
+    assert ssm.seq_steps(_seqnet(), _SS_X)[0].std(1).max() > 0
+    with pytest.raises(ValueError):
+        ssm.seq_steps(_seqnet(kind="attention"), _SS_X)
+
+
+def test_statespace_seq_loss_grad():
+    for kw in _SS_KINDS:                                                                   # every slope against numerical slopes
+        net = _seqnet(**kw)
+        got, names = ssm.seq_loss_grad(net, _SS_X, _SS_Y, _SS_W)["grads"], list(net["p"])
+        num = _numeric_grad(lambda: ssm.seq_loss_grad(net, _SS_X, _SS_Y, _SS_W)["loss"], [net["p"][k] for k in names])
+        assert set(got) == set(names) and all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num)), kw
+    net["p"]["O"][:] = 0
+    g = ssm.seq_loss_grad(net, _SS_X, np.ones((2, 5, 2)), np.ones((2, 5, 2)))
+    assert g["loss"] == approx(1) and g["grads"]["o"] == approx([-1, -1])
+
+
+def test_statespace_seq_fit():
+    def flagged(n, seed):
+        r = np.random.default_rng(seed)
+        v, at, w = r.normal(size=(n, 12)), r.integers(0, 11, n), np.zeros((n, 12, 1))
+        w[:, -1] = 1
+        X = np.stack([v, np.arange(12) == at[:, None]], 2).astype(np.float32)
+        return X, np.repeat(v[np.arange(n), at][:, None, None], 12, 1).astype(np.float32), w.astype(np.float32)
+    A, B, net = flagged(500, 0), flagged(200, 1), ssm.seq_init(2, 1, hidden=8, state=2)
+    same = ssm.seq_fit(net, *A, *B, epochs=0)
+    assert same["best"] == 0 and len(same["val"]) == 1 and all(np.array_equal(same["net"]["p"][k], v) for k, v in net["p"].items())
+    fit = ssm.seq_fit(net, *A, *B, epochs=30, lr=0.02)
+    assert fit["val"].min() < 0.1 < 0.7 < B[1][:, -1].var()
+
+
+def test_statespace_seq_stream():
+    for kw in _SS_KINDS:
+        net, state, out = _seqnet(**kw), None, []
+        for t in range(5):
+            y, state = ssm.seq_stream(net, _SS_X[:, t], state)
+            out.append(y)
+        assert np.stack(out, 1) == approx(ssm.seq_forward(net, _SS_X))
+    net, state = _seqnet(kind="attention"), None
+    for t in range(5):
+        _, state = ssm.seq_stream(net, _SS_X[:, t], state, window=3)
+    assert state["h"][0][0].shape[2] == 3
+
+
+def test_statespace_seq_stored():
+    one = ssm.seq_init(1, 1, hidden=2, state=3, blocks=1)
+    assert ssm.seq_stored(one, 5) == ssm.seq_stored(one, 500) == 12
+    assert ssm.seq_stored(ssm.seq_init(1, 1, "attention", hidden=2, blocks=1, heads=1), 10) == 40
+    _, state = ssm.seq_stream(one, np.ones((1, 1), np.float32))
+    assert state["h"][0].size == 12

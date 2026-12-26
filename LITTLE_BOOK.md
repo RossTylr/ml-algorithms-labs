@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 171 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 172 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1856,6 +1856,14 @@ Think of the model as a colleague who reads an admission's record and says how l
 > 📈 *(central figure)*
 
 <sub>P2 · explain · `27_explainability/02_local/02_lime_anchors_counterfactuals.ipynb`</sub>
+
+### Grad-CAM, Integrated Gradients & Attention Viz
+
+A radiographer who calls a film abnormal can be asked to point at what they saw. These three methods ask a trained network the same thing, and each answer is drawn as a *heatmap*: a copy of the scan with the parts the method credits painted hot. **Grad-CAM** looks inside the network. Each of its pattern detectors makes a map of where its pattern is; Grad-CAM asks how much the lesion score would rise if each map were a little stronger, adds the maps up with those answers as weights, and keeps only the parts that pushed the score up. **Integrated gradients (IG)** works on the pixels. It fades the scan in from a blank *reference* scan, a little at a time, and at each step notes how much each pixel is pushing the score (its *gradient*, or slope: how far the score moves when that pixel brightens a hair). A pixel's credit is its average push times how far it moved from the reference, and with enough steps the credits add up to the score's whole change. **Attention** belongs to a transformer, a network that reads the scan as a row of small square pieces (*tokens*) the way it would read the words of a sentence. In each layer every token shares out its attention, shares that add up to one, over the tokens it reads from; the heatmap shows the shares paid by the one token the answer is read from. All three say where the score came from, not why: a finger on the lesion does not show the network understood it, and a heatmap nearly always has a hottest spot, lesion or not (Grad-CAM alone can come out blank). Here the generator tells us where every lesion truly is, so each map can be marked against the truth.
+
+> 📈 *Seed 42, {L.sum()} lesions: the hottest pixel lay in the lesion for {P[*
+
+<sub>P1 · explain · `27_explainability/03_deep/01_grad_cam_integrated_gradients_attention_viz.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 

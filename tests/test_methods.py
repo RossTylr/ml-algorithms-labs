@@ -13856,3 +13856,79 @@ def test_jepa_jepa_predict():
     assert r["loss"] == approx(jp.jepa_loss(r["pred"], r["key"], tgt)["per_patch"])
     p = jp.jepa_fit(X, "pixels", steps=0, hidden=5, dim=3)
     assert jp.jepa_predict(p, X, ctx, tgt)["key"] == approx(jp.to_tokens((X.reshape(6, -1) - p["mean"]) / p["scale"]))
+
+
+# ── attribution (27.03.01) ──────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import attribution as atb  # noqa: E402
+
+
+def test_attribution_cnn_backprop():
+    r = atb.cnn_backprop(_cv_hand_net(), [[[0, 1], [1, 1]]])
+    assert r["z"][0] == approx(0.5) and r["maps"][0][0, 0] == approx(np.array([[0, 0.5], [0.5, 0.5]]))
+    assert r["dmaps"][0][0, 0] == approx(np.ones((2, 2))) and r["dX"][0] == approx(np.array([[0, 1.0], [1, 1]]))
+    rng = np.random.default_rng(4)                                                       # two blocks with pooling, against numerical slopes
+    net = cv.cnn_init(((3, 3, 2), (2, 2, 1)), size=10, seed=5)
+    for c in net["c"]:
+        c += 0.05
+    X = rng.uniform(size=(3, 10, 10))
+    num = _numeric_grad(lambda: cv.cnn_forward(net, X)["z"].sum(), [X])[0]
+    assert np.allclose(atb.cnn_backprop(net, X)["dX"], num, atol=1e-6)
+
+
+def test_attribution_grad_cam():
+    net = _cv_hand_net()
+    assert atb.grad_cam(net, [[[0, 1], [1, 1]]])[0] == approx(np.array([[0, 0.5], [0.5, 0.5]]))
+    neg = dict(net, w=np.array([-4.0]))
+    assert atb.grad_cam(neg, [[[0, 1], [1, 1]]])[0] == approx(np.zeros((2, 2)))
+    assert atb.grad_cam(neg, [[[0, 1], [1, 1]]], relu=False)[0] == approx(np.array([[0, -0.5], [-0.5, -0.5]]))
+    two = cv.cnn_init(((3, 3, 2), (2, 2, 1)), size=10, seed=6)                           # last block: CAM / positions
+    X = np.random.default_rng(6).uniform(size=(2, 10, 10))
+    assert atb.grad_cam(two, X, relu=False) * 9 == approx(cv.class_activation_map(two, X))
+    assert atb.grad_cam(two, X, block=0).shape == (2, 10, 10) and (atb.grad_cam(two, X, block=0) >= 0).all()
+
+
+def test_attribution_integrated_gradients():
+    net = _cv_hand_net()
+    fn = lambda A: (lambda r: (r["z"], r["dX"]))(atb.cnn_backprop(net, A))
+    r4 = atb.integrated_gradients(fn, [[[0, 1], [1, 1]]], 0.0, steps=4)
+    assert r4["attr"][0] == approx(np.array([[0, 0.5], [0.5, 0.5]])) and r4["gap"][0] == approx(0) and r4["z0"][0] == approx(-1)
+    r3 = atb.integrated_gradients(fn, [[[0, 1], [1, 1]]], 0.0, steps=3)
+    assert r3["attr"][0, 0, 1] == approx(1 / 3) and r3["gap"][0] == approx(-0.5)
+
+
+def test_attribution_attention_map():
+    a = np.array([[[[0.5, 0.2, 0.3], [0, 1, 0], [0, 0, 1]]]])                             # (n, heads, T', T')
+    assert atb.attention_map([a], (1, 2))[0] == approx(np.array([[0.2, 0.3]]))
+    A1 = np.array([[[[0.5, 0.25, 0.25], [0, 1, 0], [0, 0, 1]]]])
+    A2 = np.array([[[[0, 1, 0], [0, 1, 0], [0, 0, 1]]]])
+    assert atb.attention_map([A1, A2], (1, 2), rollout=True)[0] == approx(np.array([[0.5625, 0.0625]]))
+    b = np.array([[[[0.5, 0.0, 0.5], [0, 1, 0], [0, 0, 1]]]])
+    assert atb.attention_map([np.concatenate([a, b], 1)], (1, 2))[0] == approx(np.array([[0.1, 0.4]]))   # heads averaged
+    assert atb.attention_map([a], (1, 3), extra=0)[0] == approx(np.array([[0.5 / 3, 1.2 / 3, 1.3 / 3]]))
+
+
+def test_attribution_upsample_tokens():
+    assert atb.upsample_tokens([[[1, 2]]], 2)[0].tolist() == [[1, 1, 2, 2], [1, 1, 2, 2]]
+
+
+def test_attribution_pixel_auc():
+    assert atb.pixel_auc([[[3, 1], [2, 2]]], [[[1, 0], [0, 1]]])[0] == approx(0.875)
+    out = atb.pixel_auc([[[1, 1], [1, 1]], [[1, 2], [3, 4]]], [[[1, 0], [0, 0]], [[0, 0], [0, 0]]])
+    assert out[0] == approx(0.5) and np.isnan(out[1])
+    rng = np.random.default_rng(7)                                                       # against evaluation.auc_midrank
+    M, Y = rng.integers(0, 4, (1, 5, 5)).astype(float), (rng.random((1, 5, 5)) < 0.3)
+    assert atb.pixel_auc(M, Y)[0] == approx(ev.auc_midrank(Y.ravel().astype(int), M.ravel()))
+
+
+def test_attribution_peak_in_mask():
+    assert atb.peak_in_mask([[[3, 1], [3, 2]]], [[[1, 0], [0, 0]]])[0] == approx(0.5)
+    assert atb.peak_in_mask([[[1, 1], [1, 1]]], [[[1, 0], [0, 0]]])[0] == approx(0.25)
+    assert atb.peak_in_mask([[[0, 5], [1, 2]]], [[[0, 1], [0, 0]]])[0] == approx(1)
+
+
+def test_attribution_top_pixels():
+    assert atb.top_pixels([[[3, 1], [2, 0]]], 2)[0].tolist() == [[True, False], [True, False]]
+    assert not atb.top_pixels([[[3, 1], [2, 0]]], 0).any()
+    T = atb.top_pixels(np.zeros((50, 2, 2)), 1)                                           # ties: one pixel each, chosen at random
+    assert (T.reshape(50, -1).sum(1) == 1).all() and len({tuple(t.ravel()) for t in T}) > 1
+    assert atb.top_pixels([[[1, 1], [0, 0]], [[0, 0], [5, 4]]], [1, 2]).reshape(2, -1).sum(1).tolist() == [1, 2]

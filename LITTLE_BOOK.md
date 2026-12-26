@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 171 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 172 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1912,6 +1912,24 @@ How we score. Each patient gets a chance of being urgent, and is *flagged* at 0.
 > 📈 *{b32[0]:,} bytes: {f(b32):.4f} above the true chances; rounded to 4 bits, {b4[0]:,} bytes: {f(b4):.4f};\na word-list model, {w[0]:,} bytes: {f(w):.4f}*
 
 <sub>P5 · decide · `28_specialised/05_llm/01_lora_qlora_quantisation.ipynb`</sub>
+
+### RAG & Agents
+
+**Retrieval-augmented generation (RAG)** is an open-book exam. A clerk who answers from memory is stuck with what was learnt last year. A clerk with the guideline on the desk looks up the page, reads the answer and can say where it stood.
+
+To make looking up quick, the guideline is cut into cards, called *passages* or *chunks*. The question is compared with every card, the best few are pulled (*K* is how many), and the answer is read from those. So two things can go wrong: the right card is not pulled, or it is pulled and misread. Scissors matter too: if the symptoms land on one card and the figure on another, neither card is enough.
+
+There are two ways to pull cards. *Word match* counts the words a card shares with the question, and rare words count for more. *Learned search* starts there and practises on past questions with known answers, called *pairs*, until it links words that never share a card. No one tells it which card was right, only whether the final answer was.
+
+An **agent** here is a clerk who works in turns: think, act, listen, think again. This pattern is called **ReAct** (reason and act). Our clerk faces a *gatekeeper*, who holds the patient's note and answers only questions of the form "does the patient have a cough?". After each answer the clerk updates a *belief*, a chance for each body system, picks the question expected to narrow the list most, and stops when one system is likely enough. Every question is a cost.
+
+There is no large language model in this notebook. The reader can only point at a number in the text, and the agent follows a rule. That lets us see each part fail by itself.
+
+*Flagged* means the figure read is 30 or more patients in a hundred. *Sensitivity* is the share of urgent patients flagged; *specificity* the share of routine patients left unflagged. We repeat everything on five separate sets of patients, called draws. Results are averages over them, and *SE*, the standard error, says how far such an average might wander by chance.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `28_specialised/05_llm/02_rag_agents.ipynb`</sub>
 
 ### Genetic Algorithms, CMA-ES & NEAT
 

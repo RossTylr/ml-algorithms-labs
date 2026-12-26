@@ -13851,3 +13851,120 @@ def test_lora_quantise_net():
     net = {"p": {"W": np.ones((64, 64), np.float32), "O": np.ones((64, 2), np.float32), "c": np.ones(3, np.float32)}}
     assert lora.quantise_net(net, 32)["bytes"] == 16384 + 512 + 12
     assert lora.quantise_net(net, 4)["bytes"] == 2304 + 512 + 12 and lora.quantise_net(net, 4)["net"]["p"]["W"] == approx(net["p"]["W"])
+
+
+# ── retrieval ───────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import retrieval as rt  # noqa: E402
+
+_RT_WORDS = "chest pain 70 per fell ankle pain 15 per 9 forms".split()
+_RT_VOCAB = {w: i for i, w in enumerate(sorted({w for w in _RT_WORDS if not w.isdigit()}))}
+
+
+def test_retrieval_tokens():
+    assert rt.tokens("Chest pain: 70 per hundred.") == ["chest", "pain", "70", "per", "hundred"] and rt.tokens("7/10") == ["7", "10"]
+
+
+def test_retrieval_chunk_words():
+    assert rt.chunk_words(10, 4) == [(0, 4), (4, 8), (8, 10)]
+    assert rt.chunk_words(10, 4, 2) == [(0, 4), (2, 6), (4, 8), (6, 10)]
+    assert rt.chunk_words(3, 9) == [(0, 3)]
+    for a in range(31 - 5):  # overlap 4: any run of 5 words is whole somewhere
+        assert any(s <= a and a + 5 <= e for s, e in rt.chunk_words(31, 9, 4))
+    with pytest.raises(ValueError):
+        rt.chunk_words(10, 4, 4)
+
+
+def test_retrieval_bm25_vectors():
+    D, idf = rt.bm25_vectors([["a", "b"], ["a", "c"]], {"a": 0, "b": 1, "c": 2})
+    lo_, hi = np.log(1.2), np.log(2)
+    assert idf == approx([lo_, hi, hi]) and D == approx(np.array([[lo_, hi, 0], [lo_, 0, hi]]))
+    long = rt.bm25_vectors([["b"], ["b"] + ["z"] * 9, ["c"]], {"b": 0, "c": 1})[0]
+    assert long[0, 0] > long[1, 0] > 0
+
+
+def test_retrieval_build_index():
+    ix = rt.build_index("chest pain 70 per".split(), [(0, 4)], {"chest": 0, "pain": 1, "per": 2}, window=1, half_life=1)
+    idf = np.log(1 + 0.5 / 1.5)
+    assert ix["num"].tolist() == [70] and ix["at"].tolist() == [2] and ix["C"][:, 0].tolist() == [0, 1, 0, 0, 0, 1]
+    assert ix["M"][:, 0] == approx([idf / 4, idf / 2, 0])
+    assert rt.build_index(_RT_WORDS, [(0, 2), (4, 7)], _RT_VOCAB)["C"].shape == (2 * len(_RT_VOCAB), 0)
+
+
+def test_retrieval_rag_init():
+    assert sum(v.size for v in rt.rag_init(3).values()) == 23 and rt.rag_init(3)["A"].tolist() == np.eye(3).tolist()
+
+
+def _rt_two(num=(70,), of=(0,)):
+    T = len(num)
+    return {"D": np.eye(2), "num": np.array(num), "at": np.arange(T), "of": np.array(of), "C": np.zeros((4, T)), "M": np.zeros((2, T)), "m": 2}
+
+
+def test_retrieval_rag_forward():
+    p, X, g = rt.rag_init(2), np.array([[1.0, 0]]), np.array([0])
+    r, pi, s = rt.rag_forward(p, X, g, _rt_two())
+    assert r == approx(np.array([[0.731059, 0.268941]]), abs=1e-6) and pi == approx(np.array([[0.5]])) and s.tolist() == [[1, 0]]
+    assert rt.rag_forward(p, X, g, _rt_two(), K=1)[0].tolist() == [[1, 0]]
+    ix = rt.build_index(_RT_WORDS, [(0, 4), (4, 11)], _RT_VOCAB)
+    X = np.random.default_rng(0).integers(0, 2, (5, len(_RT_VOCAB))).astype(float)
+    pi = rt.rag_forward(rt.rag_init(len(_RT_VOCAB)), X, np.zeros(5, int), ix)[1]
+    assert (pi[:, ix["of"] == 1].sum(1) < 1).all() and pi.min() > 0
+
+
+def test_retrieval_rag_loss_grad():
+    loss, G = rt.rag_loss_grad(rt.rag_init(2), np.zeros((1, 2)), np.array([0]), np.array([70]), _rt_two())
+    assert loss == approx(np.log(4), abs=1e-5)
+    r = np.random.default_rng(1)
+    ix = rt.build_index(_RT_WORDS, rt.chunk_words(len(_RT_WORDS), 5, 2), _RT_VOCAB)
+    V = len(_RT_VOCAB)
+    X, g, y = r.integers(0, 3, (7, V)).astype(float), r.integers(0, 2, 7), r.choice([70, 15, 9], 7)
+    p = {k: v + 0.3 * r.normal(size=v.shape) for k, v in rt.rag_init(V).items()}
+    G = rt.rag_loss_grad(p, X, g, y, ix)[1]
+    num = _numeric_grad(lambda: rt.rag_loss_grad(p, X, g, y, ix)[0], [p["A"], p["u"], p["v"], p["a"]])
+    assert all(np.allclose(G[k], n, atol=1e-6) for k, n in zip(("A", "u", "v", "a"), num))
+
+
+def _rt_task():
+    """Two passages per topic: the signs and the number are on different ones, joined only by the topic's name."""
+    words = rt.tokens("heart signs chest arm. leg signs fell ankle. heart figure 70 forms 9. leg figure 15 forms 9.")
+    spans, vocab = [(0, 4), (4, 8), (8, 13), (13, 18)], {w: i for i, w in enumerate(sorted({w for w in words if not w.isdigit()}))}
+    X = np.zeros((4, len(vocab)))
+    for i, w in enumerate(("chest", "arm", "fell", "ankle")):
+        X[i, vocab[w]] = 1
+    return X, np.zeros(4, int), np.array([70, 70, 15, 15]), rt.build_index(words, spans, vocab)
+
+
+def test_retrieval_rag_fit():
+    X, g, y, ix = _rt_task()
+    same = rt.rag_fit(X, g, y, X, g, y, ix, steps=0)
+    assert same["best"] == 0 and same["p"]["A"].tolist() == np.eye(X.shape[1]).tolist()
+    fixed, both = (rt.rag_fit(X, g, y, X, g, y, ix, learn_search=s, steps=200, lr=0.1) for s in (False, True))
+    assert fixed["p"]["A"].tolist() == np.eye(X.shape[1]).tolist()
+    assert (rt.rag_answer(both["p"], X, g, ix, K=1)["answer"] == y).all()
+    assert not (rt.rag_answer(fixed["p"], X, g, ix, K=1)["answer"] == y).all()
+
+
+def test_retrieval_rag_answer():
+    ix = _rt_two((70, 40), (0, 1))
+    p = {"A": np.eye(2), "u": np.zeros((1, 4)), "v": np.ones(1), "a": np.ones(1)}
+    ix["M"] = np.array([[0.0, np.log(9) / np.log(1.5)], [0, 0]])  # a question (ln 1.5, 0): r = (0.6, 0.4), pi = (0.5, 0.9)
+    out = rt.rag_answer(p, np.array([[np.log(1.5), 0]]), np.array([0]), ix, K=2)
+    assert out["answer"].tolist() == [40] and out["chance"] == approx([0.36]) and out["none"] == approx([0.34]) and out["source"].tolist() == [1]
+    assert rt.rag_answer(p, np.array([[np.log(1.5), 0]]), np.array([0]), ix, K=1)["answer"].tolist() == [70]
+
+
+def test_retrieval_question_gain():
+    assert rt.question_gain([0.5, 0.5], [[1, 0.5, 0.5], [0, 0.5, 0]]) == approx(np.array([[1, 0, 0.311278]]), abs=1e-6)
+    B = np.random.default_rng(0).dirichlet(np.ones(4), 6)
+    assert (rt.question_gain(B, np.random.default_rng(1).random((4, 5))) >= 0).all()
+
+
+def test_retrieval_ask_loop():
+    L = np.array([[0.6, 0], [0, 0.6]])
+    assert rt.question_gain([0.5, 0.5], L)[0] == approx([0.395816, 0.395816], abs=1e-6)
+    out = rt.ask_loop(L, [[1, 0], [0, 0]], sure=0.9, slip=0)
+    assert out["asked"].tolist() == [1, 2] and out["path"].tolist() == [[0, -1], [0, 1]]
+    assert out["belief"] == approx(np.array([[1, 0], [0.5, 0.5]]))
+    one = rt.ask_loop(L, [[0, 0]], sure=0.9, slip=0, budget=1)
+    assert one["belief"] == approx(np.array([[0.285714, 0.714286]]), abs=1e-6)
+    assert rt.ask_loop(L, [[1, 0]], order=[[1, 0]], sure=0.9, slip=0)["path"].tolist() == [[1, 0]]
+    assert rt.ask_loop(L, [[1, 0]], sure=0.4)["asked"].tolist() == [0]

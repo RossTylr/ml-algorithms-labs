@@ -991,3 +991,13 @@
 - Sat 26 Dec 16:23 — 28.05.01 skeptic round 2: REVISE, 1 standing (F1); review cell written; battery 37%; charging. Resume at: step 8, digest
 - Sat 26 Dec 16:23 — 28.05.01 digest entry added; lesson merged into the last bullet (25 kept); battery 37%; charging. Resume at: step 9, ledger
 - Sat 26 Dec 16:24 — 28.05.01 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 4546 s; tokens 5159273 subagents + 1041057 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 37%; charging. Resume at: step 1, next stub
+- Sat 26 Dec 16:24 — 28.05.02 started; builder launched (attempt 1); battery 37%; charging. Resume at: step 2, builder
+- Sat 26 Dec 17:09 — 28.05.02 built (builder attempt 1); gates with --execute running; battery 38%; discharging. Resume at: step 3, gates
+- Sat 26 Dec 19:14 — 28.05.02 resumed after an interruption; gates with --execute running again; battery 96%; charging. Resume at: step 3, gates
+- Sat 26 Dec 19:17 — 28.05.02 gates 13/13 pass, no W2; skeptic round 1 launched; battery 96%; charging. Resume at: step 4, skeptic round 1
+- Sat 26 Dec 19:19 — 28.05.02 skeptic round 1: REVISE, 6 findings; pre-revision copy saved; fresh builder launched for the revision (attempt 2); battery 96%; charging. Resume at: step 5, revision
+- Sat 26 Dec 19:30 — 28.05.02 revised (builder attempt 2); gates with --execute running; battery 96%; charging. Resume at: step 5, gates
+- Sat 26 Dec 19:34 — 28.05.02 revision gates 13/13 pass, no W2; skeptic round 2 launched; battery 97%; charging. Resume at: step 6, skeptic round 2
+- Sat 26 Dec 19:35 — 28.05.02 skeptic round 2: REVISE, 1 standing (F1); review cell written; battery 97%; charging. Resume at: step 8, digest
+- Sat 26 Dec 19:36 — 28.05.02 digest entry added; lesson merged into the confounding bullet (25 kept); battery 97%; charging. Resume at: step 9, ledger
+- Sat 26 Dec 19:36 — 28.05.02 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 11529 s, which includes the usage-limit gap; tokens 7405845 subagents + 1420289 main, summed over both sessions); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 97%; charging. Resume at: step 1, next stub

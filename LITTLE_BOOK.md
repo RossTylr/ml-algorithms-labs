@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 170 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 171 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1542,6 +1542,18 @@ Here a patch is a grid of tiles, each lit or dark, plus one switch for the diagn
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `19_generative/04_energy_flows/02_boltzmann_rbm_dbn.ipynb`</sub>
+
+### I-JEPA & V-JEPA
+
+Think of teaching a trainee with a card. You cover one square of a scan and ask what is under it. One way is to make the trainee draw every pixel under the card, grain and all, so the pixels are the model answer (this notebook calls it the *pixel key*). I-JEPA asks for a description instead: a short list of numbers for each small square of the picture, in the network's own shorthand (an *embedding*). Each small square is a *token* (the patch is cut into a 4 × 4 grid of them). The part that reads the uncovered tokens is the *encoder*; a second small network, the *predictor*, turns what it read into a guess at the description of the covered ones. I-JEPA's model answer (the *description key*) is written by a slow-learning copy of the encoder that sees the whole scan, uncovered (the *target encoder*). The copy follows the trainee a little at each step, so the answer does not jump about while the trainee aims at it. Nobody says which scans hold a lesion: there are no labels.
+
+The bet is that a trainee who can describe what is hidden has learnt what matters, so that a few labelled scans can then turn its description into a good lesion score. The risk is that it learns only what the surroundings foretell, and a lesion wholly under the card cannot be foretold from the tissue around it. One cheat must be watched for: *collapse*, where the trainee and the copy give every scan the same description, so the guess is always right and says nothing. V-JEPA does the same with video, holding the card over the same square for a run of frames.
+
+Words used later. *Lesion score*: a weighted sum of the description's numbers, turned into a chance of a lesion and fitted on the labelled patches (a logistic regression); it flags a patch when that chance is above a half. *AUC*: pick one patch with a lesion and one without; the AUC is the chance the score ranks the lesion patch higher (a half is a coin toss, one is perfect). *Sensitivity*: the share of lesion patches flagged. *Specificity*: the share of clear patches left unflagged. *SE*, standard error: roughly how far an average would move if the whole run were repeated.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `19_generative/05_jepa/01_i_jepa_v_jepa.ipynb`</sub>
 
 ## 20 — Graph Neural Networks
 

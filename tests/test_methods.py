@@ -13782,3 +13782,77 @@ def test_automl_ensemble_selection():
     r = aml.ensemble_selection(np.array([[0.9, 0.6], [0.2, 0.4]]), [1, 0], size=2)
     assert r["order"] == [0, 0] and r["loss"] == approx([0.164252, 0.164252], abs=1e-6) and r["weights"] == approx([1.0, 0.0])
     assert aml._logloss(np.array([1, 0]), np.array([0.75, 0.30])) == approx(0.322179, abs=1e-6)
+
+
+# ── jepa (19.05.01) ─────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import jepa as jp  # noqa: E402
+
+
+def test_jepa_block_masks():
+    ctx, tgt = jp.block_masks(1, grid=3, block=2, corner=[(1, 0)])
+    assert tgt[0].tolist() == [0, 0, 0, 1, 1, 0, 1, 1, 0] and ctx[0].tolist() == [1, 1, 1, 0, 0, 1, 0, 0, 1]
+    c, t = jp.block_masks(50, rng=np.random.default_rng(0))
+    assert (t.sum(1) == 4).all() and ((c + t) == 1).all()
+
+
+def test_jepa_pixel_mask():
+    assert jp.pixel_mask([[1, 0, 0, 0]], tok=2)[0].tolist() == [1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+
+def test_jepa_to_tokens():
+    T = jp.to_tokens(np.arange(16.0)[None], tok=2)[0]
+    assert T.tolist() == [[0, 1, 4, 5], [2, 3, 6, 7], [8, 9, 12, 13], [10, 11, 14, 15]]
+    m = np.array([[0, 1, 0, 0]])
+    assert (jp.to_tokens(jp.pixel_mask(m, tok=2), tok=2)[0] == m[0][:, None]).all()
+
+
+def test_jepa_layer_norm():
+    assert jp.layer_norm([[1.0, 3.0]])[0] == approx([-1, 1], abs=1e-5)
+    assert jp.layer_norm([[2.0, 2.0]])[0] == approx([0, 0])
+
+
+def test_jepa_jepa_loss():
+    r = jp.jepa_loss([[[1.0], [3.0]]], [[[0.0], [0.0]]], [[0, 1]])
+    assert r["loss"] == approx(9) and r["dP"][0].ravel().tolist() == approx([0, 6]) and r["per_patch"] == approx([9])
+
+
+def test_jepa_ema_update():
+    t, o = [np.array([1.0])], [np.array([3.0])]
+    jp.ema_update(t, o, 0.75)
+    assert t[0][0] == approx(1.5)
+    jp.ema_update(t, o, 0.75)
+    assert t[0][0] == approx(1.875)
+
+
+def test_jepa_jepa_fit():
+    X = np.random.default_rng(0).random((20, 8, 8))
+    m = jp.jepa_fit(X, steps=0, hidden=5, dim=3, batch=4)
+    assert [W.shape for W, _ in m["enc"]] == [(128, 5), (5, 12)] and [W.shape for W, _ in m["pred"]] == [(16, 5), (5, 12)]
+    assert all(np.array_equal(a[0], b[0]) for a, b in zip(m["tgt"], m["enc"]))
+    assert m["mean"] == approx(X.reshape(20, -1).mean(0)) and m["scale"] == approx(X.std())
+    m2 = jp.jepa_fit(X, steps=0, hidden=5, dim=3, batch=4)
+    assert all(np.array_equal(a[0], b[0]) for a, b in zip(m["enc"], m2["enc"]))
+    f = jp.jepa_fit(X, steps=5, hidden=5, dim=3, batch=4, block=1, snapshots=(0, 5))
+    p = jp.jepa_fit(X, "pixels", steps=5, hidden=5, dim=3, batch=4, block=1, snapshots=(0,))
+    assert len(f["hist"]["loss"]) == 5 and sorted(f["snap"]) == [0, 5] and "tgt" not in p
+    assert np.array_equal(f["snap"][0]["enc"][0][0], p["snap"][0]["enc"][0][0])                  # both arms start alike
+    assert not np.array_equal(f["snap"][5]["enc"][0][0], f["snap"][0]["enc"][0][0])
+
+
+def test_jepa_jepa_encode():
+    X = np.random.default_rng(1).random((6, 8, 8))
+    m = jp.jepa_fit(X, steps=0, hidden=5, dim=3)
+    full = jp.jepa_encode(m, X, pool=None)
+    assert full.shape == (6, 12) and jp.jepa_encode(m, X, which="enc", pool=None) == approx(full)
+    assert jp.jepa_encode(m, X) == approx(full.reshape(6, 4, 3).mean(1))
+
+
+def test_jepa_jepa_predict():
+    X = np.random.default_rng(2).random((6, 8, 8))
+    m = jp.jepa_fit(X, steps=0, hidden=5, dim=3)
+    ctx, tgt = jp.block_masks(6, grid=2, block=1, rng=np.random.default_rng(0))
+    r = jp.jepa_predict(m, X, ctx, tgt)
+    assert r["key"] == approx(jp.layer_norm(jp.jepa_encode(m, X, pool=None).reshape(6, 4, 3)))
+    assert r["loss"] == approx(jp.jepa_loss(r["pred"], r["key"], tgt)["per_patch"])
+    p = jp.jepa_fit(X, "pixels", steps=0, hidden=5, dim=3)
+    assert jp.jepa_predict(p, X, ctx, tgt)["key"] == approx(jp.to_tokens((X.reshape(6, -1) - p["mean"]) / p["scale"]))

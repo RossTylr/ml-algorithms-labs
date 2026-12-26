@@ -979,3 +979,12 @@
 - Sat 26 Dec 14:08 — 26.02.01 skeptic round 2 PASS; 0 standing, no review cell. pytest 1583 passed. Battery 23%; charging. Resume at: step 8 digest
 - Sat 26 Dec 14:08 — 26.02.01 step 8: digest entry added; LESSONS bullet 3 extended (measure agreement within one setting first), still 25. Battery 23%; charging. Resume at: step 9 ledger
 - Sat 26 Dec 14:08 — 26.02.01 ledger row written (BUILT, attempts 3: build, gate fix, revision; 13/13, skeptic PASS, 0 standing; 65936 s and main tokens include the overnight and battery pauses and both merges); status built. Battery 23%; charging. Resume at: step 11 commit
+- Sat 26 Dec 14:08 — lane A list now 19.05 27 (module 18 merged): 3 notebooks. 19.05.01 started; builder attempt 1 launched; battery 24%; charging. Resume at: step 2, builder
+- Sat 26 Dec 14:45 — 19.05.01 builder attempt 1 returned (its own validate PASS; V-JEPA a formal abstention, imaging has no time axis). Step 3 gates: validate --execute (gates1.txt). Battery 15%; discharging. Resume at: step 3 gates
+- Sat 26 Dec 14:47 — 19.05.01 step 3 ✓ 13/13 (gates1.txt, md5 424458d3… unchanged; no cached-file loads in the code); no W2; pytest running; skeptic round 1 launched. Battery 14%; discharging. Resume at: step 4, skeptic round 1 (round1.txt)
+- Sat 26 Dec 14:55 — 19.05.01 skeptic round 1: REVISE, F1–F2 (by file: round1.txt); pytest 1593 passed; pre-revision copy saved; revising builder (attempt 2) launched. Battery 16%; charging. Resume at: step 5, revising builder
+- Sat 26 Dec 15:07 — 19.05.01 revising builder returned: F1–F2 fixed (I-JEPA read from both its slow copy and its encoder; every quoted difference with SE and by-draw values); quiz Q4 aligned; its own validate PASS. Gates after revision: validate --execute (gates3.txt). Battery 20%; charging. Resume at: step 5 gates after revision
+- Sat 26 Dec 15:08 — 19.05.01 gates after revision ✓ 13/13 (gates3.txt, md5 1074934b… unchanged); no W2; pytest running; skeptic round 2 launched. Battery 20%; charging. Resume at: step 6, skeptic round 2 (round2.txt)
+- Sat 26 Dec 15:11 — 19.05.01 skeptic round 2 PASS; 0 standing, no review cell. pytest 1593 passed. Battery 21%; charging. Resume at: step 8 digest
+- Sat 26 Dec 15:11 — 19.05.01 step 8: digest entry added; LESSONS crediting bullet extended (which copy of the network is read), still 25. Battery 21%; charging. Resume at: step 9 ledger
+- Sat 26 Dec 15:11 — 19.05.01 ledger row written (BUILT, attempts 2, 13/13, skeptic PASS, 0 standing; 3766 s); status built. Battery 21%; charging. Resume at: step 11 commit

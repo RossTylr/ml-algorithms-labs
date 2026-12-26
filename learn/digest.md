@@ -2,6 +2,23 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 19.05.01
+
+BUILT; 0 standing (round 2 PASS after round 1's F1 I-JEPA read from its slow copy against the pixel key's encoder and F2 two gaps read as verdicts with no SE were fixed); I-JEPA trained from scratch on unlabelled lesion patches against a pixel-predicting twin, the untrained network and two simple readers, where training lowered all-token AUC below the untrained network's in 5 of 5 draws, the brightest-spot rule scored 1.000, and V-JEPA is a formal abstention (no time axis).
+
+Lesson: Read every compared arm from the same copy of the network: a lead measured from one arm's slow copy against the other's encoder credits the reader to the method.
+
+Round 2:
+VERDICT: PASS
+Checks run: round-1 F1 (DOMINGOS) fixed — cells 7–8 now read I-JEPA from its encoder beside its slow copy, cell 9 attributes +0.009 (SE 0.001) to the reader and gives encoder against encoder +0.015 (SE 0.013; above in 3, below in 1 of 5), cell 12's "must not conclude" uses the encoder-against-encoder gaps; round-1 F2 (AMRHEIN) fixed — the token-averaged gap is now +0.027 (SE 0.015; above in 3, below in 1) with no "beat", the 1,000-label gap +0.002 (SE 0.004) with no "order held", and cell 12 no longer says "opposite verdicts"; changed cells 6, 7, 8, 9, 12 checked under G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, 🔬, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, PROSPECTIVE; every number in cells 9 and 12 matched against the saved outputs of cells 7 and 8; "share the start, the batches and the blocks" confirmed in shared/methods/jepa.py (batches and blocks from default_rng(seed + 1) in both arms).
+ATTEMPTS: 1
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cells 6, 9, 12 — I-JEPA's lead over the pixel key is credited to the answer key, but the two arms are read from different networks: I-JEPA from its slow copy (the target encoder), the pixel key from its encoder. Part of the lead, and all of "in every draw", comes from the reader, not the key. — Cell 6 says "only the key differs". Cell 9 says "I-JEPA ended ahead of it by +0.024 (SE 0.012), in every draw". Cell 12 calls 0.024 the lead of predicting descriptions over predicting pixels. Cell 2's 💻 reads I-JEPA "from the target encoder", and cell 4 prints that copy far from the encoder after training: "slow copy 0.0233, encoder 0.0113". The choice of reader was itself one of the settings tried on draw 43 (cell 2, "the target encoder or the encoder"). Re-running the notebook's own fits and probe (100 labels, 3,000 steps; it reproduces 0.961, 0.927 and 0.902), I-JEPA's encoder gives AUC 0.918. Slow copy minus encoder is +0.009 (SE 0.001). I-JEPA's encoder minus the pixel key is +0.015 (SE 0.013); by draw [0.020 0.002 −0.010 0.000 0.064].
+F2: AMRHEIN — cells 8, 9, 12 — Two differences printed with no SE are read as verdicts, and the clinician's advice rests on one of them. — (a) The token-averaged reading. Cell 9 says "I-JEPA beat the untrained network (0.780 against 0.753, 4 of 5)". Cell 12 repeats "beat" and advises "all tokens and their average gave opposite verdicts". Cell 8 gives an SE for every other gap but none for this one. Re-run with the notebook's code: +0.027 (SE 0.015); by draw [0.043 −0.014 0.000 0.035 0.069]. One of the "4 of 5" is 0.771 against 0.771. (b) Cell 9 says "The order held at 20 and 1,000 labels … and above the pixel key". At 1,000 labels cell 8 prints only 0.978 against 0.976, with no paired difference. Re-run: +0.002 (SE 0.004); by draw [0.000 0.002 −0.003 −0.007 0.017], below in 2 of 5.
+ATTEMPTS: 1
+
 ## 26.02.01
 
 BUILT; 0 standing (round 2 PASS after round 1's F1 cross-rate ρ read as the rate's effect, F2 one-shot ranking judged against one start, F3 no trained/failed DARTS contrast, F4 'slope' undefined were fixed); U1 open (the setup cell's typed trial counts); architecture search over 64 small lesion-classifier designs from 100 labelled patches, where the start moved a copy's AUC more than its design did, evolution, its no-evolution control and random search all reached AUC 0.99 by evaluation 16, and an AutoML framework picked logistic regression in 5 of 5 replicates.

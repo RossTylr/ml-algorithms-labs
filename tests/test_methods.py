@@ -13768,3 +13768,86 @@ def test_deepforecast_stay_paths():
     assert np.array_equal(dfc.stay_paths([1], [3, 3, 3], [0, 0], draws=5), np.tile([1, 0], (5, 1)))
     P = dfc.stay_paths([], [1.0, 3.0], [2.0, 2.0, 2.0], draws=20000)      # stays over 0, 1 and 2 days: all, half, half
     assert P.mean(0) == approx([2, 3, 4], rel=0.02) and P.var(0) == approx([2, 3, 4], rel=0.05)
+
+
+# ── lora ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import lora  # noqa: E402
+
+
+def _lora_plus_one(n=300, seed=0):
+    X = np.random.default_rng(seed).integers(1, 6, (n, 4))
+    return X, X % 5 + 1
+
+
+def test_lora_lora_init():
+    net = {"p": {"W": np.zeros((64, 64), np.float32)}}
+    a = lora.lora_init(net, ["W"], 2)
+    assert sum(v.size for v in a.values()) == 256 and not a["W.up"].any() and a["W.down"].any()
+    assert lora.lora_init(net, ["W"], 0) == {}
+
+
+def test_lora_lora_merge():
+    net = {"p": {"W": np.eye(2), "O": np.zeros(2)}}
+    out = lora.lora_merge(net, {"W.down": np.array([[1.0], [2]]), "W.up": np.array([[3.0, 0]]), "O": np.ones(2)})
+    assert out["p"]["W"].tolist() == [[4, 0], [6, 1]] and out["p"]["O"].tolist() == [1, 1] and net["p"]["W"].tolist() == [[1, 0], [0, 1]]
+
+
+def test_lora_lora_fit():
+    from shared.methods import transformers as tf
+    X, Y = _lora_plus_one()
+    net, names = tf.transformer_init(5, 5, hidden=8, heads=2, blocks=1, seed=1), ["d0Q", "d0V", "d0F", "d0D"]
+    before = {k: v.copy() for k, v in net["p"].items()}
+    same = lora.lora_fit(net, X, Y, X, Y, names, 2, steps=0)
+    assert same["best"] == 0 and all(np.array_equal(same["net"]["p"][k], before[k]) for k in before)
+    head = lora.lora_fit(net, X, Y, X, Y, names, 0, steps=20, lr=0.05)
+    assert {k for k in before if not np.array_equal(head["net"]["p"][k], before[k])} == {"O", "o"}
+    fit = lora.lora_fit(net, X, Y, X, Y, names, 2, steps=150, lr=0.03)
+    assert fit["val"].min() < 0.3 * fit["val"][0] and all(np.array_equal(net["p"][k], before[k]) for k in before)
+    assert all(np.linalg.matrix_rank(fit["net"]["p"][n].astype(float) - before[n], tol=1e-4) <= 2 for n in names)
+    assert all(np.array_equal(fit["net"]["p"][k], before[k]) for k in before if k not in (*names, "O", "o"))
+
+
+def test_lora_lora_fit_slopes():
+    """The chain rule used inside lora_fit, G upᵀ and downᵀ G, against finite differences."""
+    from shared.methods import transformers as tf
+    X, Y = _lora_plus_one(6)
+    net = tf.transformer_init(5, 5, hidden=4, heads=2, blocks=1, seed=1, dtype=float)
+    a = lora.lora_init(net, ["d0Q"], 2)
+    a["d0Q.up"] = np.random.default_rng(2).normal(size=(2, 4))
+    f = lambda: tf.transformer_loss_grad(lora.lora_merge(net, a), X, Y)
+    G = f()["grads"]["d0Q"]
+    num = _numeric_grad(lambda: f()["loss"], [a["d0Q.down"], a["d0Q.up"]])
+    assert np.allclose(G @ a["d0Q.up"].T, num[0], atol=1e-6) and np.allclose(a["d0Q.down"].T @ G, num[1], atol=1e-6)
+
+
+def test_lora_grid_levels():
+    assert lora.grid_levels(3, "even") == approx(np.arange(-3, 4) / 3)
+    nf4 = [-1.0, -0.6961928009986877, -0.5250730514526367, -0.39491748809814453, -0.28444138169288635, -0.18477343022823334,
+           -0.09105003625154495, 0.0, 0.07958029955625534, 0.16093020141124725, 0.24611230194568634, 0.33791524171829224,
+           0.44070982933044434, 0.5626170039176941, 0.7229568362236023, 1.0]
+    assert lora.grid_levels(4) == approx(nf4, abs=1e-6)
+    assert [len(lora.grid_levels(b)) for b in (2, 3, 8)] == [4, 8, 256]
+    with pytest.raises(ValueError):
+        lora.grid_levels(1)
+
+
+def test_lora_quantise():
+    q = lora.quantise([0.9, -0.3, 0.1, 0], 3, "even")
+    assert q["bytes"] == 6 and q["packed"].nbytes == 2 and q["scale"] == approx([0.9])
+    assert lora.quantise(np.ones((64, 64)), 4)["bytes"] == 2304
+
+
+def test_lora_dequantise():
+    assert lora.dequantise(lora.quantise([0.9, -0.3, 0.1, 0], 3, "even")) == approx([0.9, -0.3, 0, 0])
+    W = np.random.default_rng(0).normal(size=(7, 9))
+    for bits, kind, block in itertools.product((2, 3, 4, 8), ("nf", "even"), (5, 64)):
+        back = lora.dequantise(lora.quantise(W, bits, kind, block))
+        gap = np.diff(lora.grid_levels(bits, kind)).max() / 2
+        assert (np.abs(back - W) <= gap * np.abs(W).max() + 1e-6).all()
+        assert lora.dequantise(lora.quantise(back, bits, kind, block)) == approx(back)
+
+
+def test_lora_quantise_net():
+    net = {"p": {"W": np.ones((64, 64), np.float32), "O": np.ones((64, 2), np.float32), "c": np.ones(3, np.float32)}}
+    assert lora.quantise_net(net, 32)["bytes"] == 16384 + 512 + 12
+    assert lora.quantise_net(net, 4)["bytes"] == 2304 + 512 + 12 and lora.quantise_net(net, 4)["net"]["p"]["W"] == approx(net["p"]["W"])

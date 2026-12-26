@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 170 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 171 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1896,6 +1896,22 @@ All three repeat what was prescribed before. None knows whether it did any good.
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `28_specialised/04_recommenders/01_recommender_systems_collaborative_filtering_to_two_tower.ipynb`</sub>
+
+### LoRA, QLoRA & Quantisation
+
+A language model is a network of stored numbers, its *weights*, laid out in tables. It is first *pre-trained*: it reads many notes and learns to name the next word. Then it is *adapted* to a job, here saying how likely a patient is to be urgent.
+
+Think of a thick printed manual that must be changed for one site. Reprinting every page is *full training*: every weight may move. **LoRA** (low-rank adaptation) leaves the pages alone and pins a small *correction slip* to each. A slip may only say a few simple things of the form "wherever you see this pattern, lean that way". How many such things it may say is its *rank*. A slip is far smaller than its page.
+
+**Quantisation** shrinks the manual itself. A weight normally takes 32 *bits* (a bit is one yes or no). For each short run of weights, note the largest, lay a ruler of that length beside them, and write down only the nearest mark. Four bits can name 16 marks. What is lost in rounding does not come back, and with 2 bits there are only 4 marks.
+
+**QLoRA** does both in order: round the manual first, then write the slips while reading the rounded pages, so the slips can make up for some of the rounding.
+
+How we score. Each patient gets a chance of being urgent, and is *flagged* at 0.2 or more. *Sensitivity* is the share of urgent patients flagged; *specificity* the share of routine patients left unflagged. A missed urgent patient is counted as costly as 4 false alarms, an assumption, and the *cost* is that total per 100 patients. *AUC* is how often a random urgent patient gets a higher chance than a random routine one: 0.5 is guessing, 1 is perfect. *Log loss* is the average surprise at what happened: 0 for certainty in the right answer, larger the less it was expected. We made the notes, so we know each patient's true chance and can say how far each model falls short of it.
+
+> 📈 *{b32[0]:,} bytes: {f(b32):.4f} above the true chances; rounded to 4 bits, {b4[0]:,} bytes: {f(b4):.4f};\na word-list model, {w[0]:,} bytes: {f(w):.4f}*
+
+<sub>P5 · decide · `28_specialised/05_llm/01_lora_qlora_quantisation.ipynb`</sub>
 
 ### Genetic Algorithms, CMA-ES & NEAT
 

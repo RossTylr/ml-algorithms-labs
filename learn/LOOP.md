@@ -1001,3 +1001,12 @@
 - Sat 26 Dec 19:35 — 28.05.02 skeptic round 2: REVISE, 1 standing (F1); review cell written; battery 97%; charging. Resume at: step 8, digest
 - Sat 26 Dec 19:36 — 28.05.02 digest entry added; lesson merged into the confounding bullet (25 kept); battery 97%; charging. Resume at: step 9, ledger
 - Sat 26 Dec 19:36 — 28.05.02 ledger row written (BUILT, attempts 2, 13/13, skeptic REVISE, 1 standing; 11529 s, which includes the usage-limit gap; tokens 7405845 subagents + 1420289 main, summed over both sessions); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 97%; charging. Resume at: step 1, next stub
+- Sat 26 Dec 19:38 — 28.06.01 started; builder launched; battery 97%; charging. Resume at: step 2, builder
+- Sat 26 Dec 20:00 — 28.06.01 built (builder attempt 1); gates with --execute run, output in session; battery 100%; charged. Resume at: step 3, gates
+- Sat 26 Dec 20:00 — 28.06.01 gates 13/13 pass, no W2; skeptic round 1 launched; battery 100%; charged. Resume at: step 4, skeptic round 1
+- Sat 26 Dec 20:03 — 28.06.01 skeptic round 1: REVISE, 6 findings; pre-revision copy saved; fresh builder launched to revise; battery 100%; charged. Resume at: step 5, revision
+- Sat 26 Dec 20:11 — 28.06.01 revised (builder attempt 2); gates with --execute running; battery 100%; charged. Resume at: step 5, gates
+- Sat 26 Dec 20:13 — 28.06.01 revision gates 13/13 pass, no W2; skeptic round 2 launched; battery 100%; charged. Resume at: step 6, skeptic round 2
+- Sat 26 Dec 20:13 — 28.06.01 skeptic round 2: PASS, 0 standing; no review cell; battery 100%; charged. Resume at: step 8, digest
+- Sat 26 Dec 20:13 — 28.06.01 digest entry added; lesson merged into the generator's-own-form bullet (25 kept); battery 100%; charged. Resume at: step 9, ledger
+- Sat 26 Dec 20:13 — 28.06.01 ledger row written (BUILT, attempts 2, 13/13, skeptic PASS, 0 standing; 2148 s; tokens 3350195 subagents + 775560 main); status built; little_book rebuilt; committing, scratch cleared after the commit; battery 100%; charged. Resume at: step 1, next stub

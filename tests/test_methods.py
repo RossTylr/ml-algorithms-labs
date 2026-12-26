@@ -13968,3 +13968,99 @@ def test_retrieval_ask_loop():
     assert one["belief"] == approx(np.array([[0.285714, 0.714286]]), abs=1e-6)
     assert rt.ask_loop(L, [[1, 0]], order=[[1, 0]], sure=0.9, slip=0)["path"].tolist() == [[1, 0]]
     assert rt.ask_loop(L, [[1, 0]], sure=0.4)["asked"].tolist() == [0]
+
+
+# ── crossmodal ──────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import crossmodal as xmod  # noqa: E402
+
+
+def _cx_slope(f, P, i, h=1e-6):
+    """Central difference of f() in entry i of the array P, which f reads."""
+    old = P[i]
+    P[i] = old + h
+    up = f()
+    P[i] = old - h
+    down = f()
+    P[i] = old
+    return (up - down) / (2 * h)
+
+
+def test_crossmodal_clip_loss_grad():
+    eye = lambda: [[np.eye(2), np.zeros(2)]]
+    out = xmod.clip_loss_grad(eye(), eye(), np.eye(2), np.eye(2), tau=1.0)
+    assert out["loss"] == approx(0.626523, abs=1e-6) and out["top1"] == 1
+    r = np.random.default_rng(0)
+    XA, XB = r.normal(size=(6, 3)), r.normal(size=(6, 5))
+    a = [[r.normal(size=(3, 4)), r.normal(size=4)], [r.normal(size=(4, 2)), r.normal(size=2)]]
+    b = [[r.normal(size=(5, 2)), r.normal(size=2)]]
+    g = xmod.clip_loss_grad(a, b, XA, XB, 0.5)
+    f = lambda: xmod.clip_loss_grad(a, b, XA, XB, 0.5)["loss"]
+    for enc, grads in ((a, g["grads_a"]), (b, g["grads_b"])):
+        for (W, c), (dW, dc) in zip(enc, grads):
+            assert _cx_slope(f, W, (1, 1)) == approx(dW[1, 1], abs=1e-6)
+            assert _cx_slope(f, c, (0,)) == approx(dc[0], abs=1e-6)
+
+
+def test_crossmodal_clip_fit():
+    r = np.random.default_rng(0)
+    m = xmod.clip_fit(r.normal(size=(8, 3)), r.normal(size=(8, 5)), dim=2, hidden=4, steps=0)
+    assert [W.shape for W, _ in m["a"] + m["b"]] == [(3, 4), (4, 2), (5, 2)] and m["loss"] == []
+    s = xmod.clip_fit([[0], [2]], [[0], [2]], steps=0)
+    assert s["mean_a"] == approx([1]) and s["scale_a"] == approx(1)
+    k = r.integers(0, 4, 400)
+    X, T = np.eye(4)[k] @ r.normal(size=(4, 6)) * 3 + r.normal(0, 0.1, (400, 6)), np.eye(4)[k]
+    m = xmod.clip_fit(X[:300], T[:300], dim=4, hidden=16, steps=300, batch=64, lr=0.01)
+    S = xmod.clip_encode(m, X[300:]) @ xmod.clip_encode(m, np.eye(4), "b").T
+    assert (S.argmax(1) == k[300:]).all()
+
+
+def test_crossmodal_clip_encode():
+    m = {"a": [[np.eye(2), np.zeros(2)]], "mean_a": np.zeros(2), "scale_a": 1.0}
+    assert xmod.clip_encode(m, [[3, 4]]) == approx(np.array([[0.6, 0.8]]))
+
+
+def test_crossmodal_spectrogram():
+    out = xmod.spectrogram([1, -1, 1, -1], 4, floor=0)
+    assert out.shape == (3, 1) and out[0, 0] < -30 and out[1:, 0] == approx([-0.693147, 0], abs=1e-6)
+    t = np.arange(800) / 800
+    S = xmod.spectrogram(np.array([np.sin(2 * np.pi * 100 * t), np.sin(2 * np.pi * 200 * t)]), 80)
+    assert S.shape == (2, 41, 19) and (S.argmax(1) == [[10], [20]]).all()  # pitch bins 10 Hz apart
+    with pytest.raises(ValueError):
+        xmod.spectrogram(np.zeros(3), 4)
+
+
+def test_crossmodal_kge_loss_grad():
+    out = xmod.kge_loss_grad([[0.0], [1.0]], [[1.0]], [[0, 0, 1]])
+    assert out["loss"] == approx(0.626523, abs=1e-6)
+    r = np.random.default_rng(0)
+    T = np.array([[0, 0, 1], [2, 1, 3], [0, 1, 3], [4, 0, 1]])
+    for kind in ("transe", "distmult"):
+        E, R = r.normal(size=(5, 3)), r.normal(size=(2, 3))
+        g = xmod.kge_loss_grad(E, R, T, kind)
+        f = lambda: xmod.kge_loss_grad(E, R, T, kind)["loss"]
+        for P, dP in ((E, g["dE"]), (R, g["dR"])):
+            for i in np.ndindex(P.shape):
+                assert _cx_slope(f, P, i) == approx(dP[i], abs=1e-6)
+
+
+def test_crossmodal_kge_fit():
+    m = xmod.kge_fit([[0, 0, 1]], 5, 2, dim=3, steps=0)
+    assert m["E"].shape == (5, 3) and m["R"].shape == (2, 3) and m["loss"] == []
+    T = [[i, 0, i + 5] for i in range(5)]
+    for kind in ("transe", "distmult"):
+        m = xmod.kge_fit(T, 10, 1, dim=8, kind=kind, steps=400, lr=0.05)
+        assert (xmod.kge_scores(m, range(5), 0, range(5, 10)).argmax(1) == np.arange(5)).all()
+
+
+def test_crossmodal_kge_scores():
+    m = {"E": np.array([[0.0], [1.0], [3.0]]), "R": np.array([[1.0]]), "kind": "transe"}
+    assert xmod.kge_scores(m, 0, 0) == approx(np.array([[-1, 0, -4]]))
+    assert xmod.kge_scores(m, 1, 0, side="head") == approx(np.array([[0, -1, -9]]))
+    with pytest.raises(ValueError):
+        xmod.kge_scores({**m, "kind": "other"}, 0, 0)
+
+
+def test_crossmodal_filtered_ranks():
+    S = [[5, 4, 3, 3]]
+    assert xmod.filtered_ranks(S, [2], [[True, False, False, False]]) == approx([2.5])
+    assert xmod.filtered_ranks(S, [2], np.zeros((1, 4), bool)) == approx([3.5])

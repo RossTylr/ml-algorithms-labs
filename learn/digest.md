@@ -2,6 +2,27 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 28.06.01
+
+BUILT; 0 standing (skeptic PASS in round 2; round 1's six findings all fixed); matches synthetic scans to reports, spoken words to their labels and drugs to diseases by one idea, that the true partner should outscore the other candidates, and shows what under-reported small lesions do to it
+
+Lesson: A caveat that the generator favours one method must name every arm it favours: the links that define the answer helped the embeddings trained on them, not only the simple rules
+
+Round 2:
+VERDICT: PASS
+Checks run on the seven changed cells (2, 6, 7, 13, 14, 15, 16): round-1 F1-F6 each fixed; G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, registers, FIGURES, ASA, AMRHEIN, BOX, DOMINGOS, PROSPECTIVE; nothing substantiated.
+ATTEMPTS: 2 (no ledger row for 28.06.01 yet; builder attempt 2 per learn/LOOP.md)
+
+Round 1:
+VERDICT: REVISE
+F1: AMRHEIN — cell 7, "The words added detail, not better detection" — at 4000 pairs, the size every headline number uses, full reports did detect better, and the prose quotes the 0.953 and 0.948 without the printed difference. The claim holds only at the smaller sizes, so the result is a dependence on the number of pairs, not "no better detection". — Cell 6 prints full reports minus yes/no only, AUC: -0.023 ± 0.005 (250), -0.005 ± 0.003 (1000), 0.004 ± 0.002 (4000). At 4000 it prints sensitivity 0.881 against 0.860 and specificity 0.910 against 0.901, both higher with full reports; pairing the draws (reviewer's re-run of cell 6) gives sensitivity +0.020 ± 0.005, specificity +0.010 ± 0.007.
+F2: DOMINGOS — cell 15, "The usual check hides it" — the check gives a smaller fall, it does not hide it. The prose quotes only the 80% arm and leaves out the same check with complete reports, which is the comparison needed. — Cell 14 prints sensitivity against the reporters' own reports 0.881 ± 0.005 (none missed), 0.802 ± 0.008 (small 40%), 0.771 ± 0.007 (small 80%), beside 0.881, 0.755, 0.613 against the truth. The usual check therefore falls by 0.110 where the truth falls by 0.268.
+F3: FIGURES — cell 6, the CENTRAL figure, left panel, titled "On average, unseen scans sit nearest their true report in 9 of 9 groups" — the 9 of 9 is a property of group-mean cosines and reads as near-perfect matching, while most individual small lesions do not get their true report. No sentence in the notebook uses the panel, so removing it changes no conclusion, and what it does show (small and large at the same place are confused: 0.5 against 0.4) is not in the title. — Cell 6 prints exact 0.556 for lesion patients; split by size at 4000 pairs (reviewer's re-run of the same model and draws) it is 0.420 ± 0.010 for small lesions and 0.686 ± 0.008 for large.
+F4: BOX — cell 16, "the size [was wrong] for 0.274", and cell 7, size "correct ... for 0.726" — neither cell says that "large" is an assumed hard cut at 20 pixels, so near-ties at an invented line read as the model misjudging size, and a clinical instruction rests on it. — The cut appears only in a code comment in cell 1 ("ASSUMED large = 20+ pixels") and, for small lesions, in cell 15. Reviewer's re-run at 4000 pairs: size error is 0.409 for lesions of 15-24 pixels and 0.201 for the rest; the 15-24 pixel lesions are 0.353 of those called but 0.527 of the size errors.
+F5: FORMULA — cell 16, "The generator made that the definition of 'treats', which favours the shared-gene rules" — the caveat discounts only the rules, but the same definition favours the embeddings trained on gene links, whose gain is the notebook's main link-prediction result. The second built-in help, drugs made in families with shared targets, is never told to the reader in prose. — Cell 12 sets truth = acts @ needs.T > 0 and comments "12 drug families share gene targets"; cell 13 omits the families. It prints TransE for new drugs at 0.617 on the whole graph and 0.115 on treats links only, a difference of 0.502 ± 0.019 that comes from adding the links that define the answer.
+F6: GOAL — cell 13, "For known drugs, the arrows beat each single simple rule ... DistMult 0.583" — DistMult has no arrow: it multiplies three lists of numbers, so the result is credited to a mechanism one of the two models does not have. — Cell 2, Developer: "DistMult score = sum(head * relation * tail)"; only TransE is "head + relation - tail". The Plain paragraph describes the arrow alone, so a plain reader meets DistMult first as an arrow model.
+ATTEMPTS: 1 (no ledger row for 28.06.01 yet; builder attempt 1 per learn/LOOP.md)
+
 ## 28.05.02
 
 BUILT; 1 standing (F1, from round 2); tests how cutting a guideline into passages, and asking questions one at a time, change whether a retrieval tool gives the right figure for a synthetic referral note

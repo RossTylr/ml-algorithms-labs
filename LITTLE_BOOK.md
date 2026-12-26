@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 172 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 173 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1930,6 +1930,20 @@ There is no large language model in this notebook. The reader can only point at 
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `28_specialised/05_llm/02_rag_agents.ipynb`</sub>
+
+### Vision-Language, Audio & Knowledge Graph Embeddings
+
+Picture a large pinboard. A trainee is handed a box of scans, each stapled to its report, and told one rule: pin every scan close to its own report and away from the other reports in the handful. Nobody tells them which marks on the scan matter. After thousands of handfuls, a scan the trainee has never seen can be pinned up too, and you read off the sentence nearest to it. An item's place on the board is its **embedding**: a short list of numbers, like a map reference.
+
+A recording needs one step first. Cut it into short slices and ask how loud each pitch is in each slice. Laid side by side, the slices make a picture, much like sheet music, with time running across and pitch running up. That picture is a **spectrogram**, and it can be pinned near the word that was spoken.
+
+A list of medical facts ("this drug treats that disease") can be pinned up as well. One method, TransE, makes each kind of link an arrow, the same length and direction wherever it is used. Start at a drug, follow the "treats" arrow, and look at which diseases are pinned nearby. Another, DistMult, has no arrow: it multiplies the drug's, the link's and the disease's numbers place by place and adds up the results, and the disease with the largest total is its best guess. Guessing a missing fact this way is **link prediction**.
+
+The trainee learns only what the staples and the lists say. If the reports leave something out, the board leaves it out too.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `28_specialised/06_multimodal/01_vision_language_audio_knowledge_graph_embeddings.ipynb`</sub>
 
 ### Genetic Algorithms, CMA-ES & NEAT
 

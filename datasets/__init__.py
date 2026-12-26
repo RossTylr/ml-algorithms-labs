@@ -410,6 +410,41 @@ def load_areas(n_side=7, n_facilities=3, seed=SEED, return_truth=False):
     return df, adj
 
 
+# ─────────────────────────── P4 ed_queue ───────────────────────────
+def load_ed_queue(n=5000, seed=SEED, return_truth=False):
+    """
+    An emergency department's attendance log: n patients in order of arrival, seen first come first served by three
+    clinicians. Arrivals are a Poisson process whose hourly rate follows the clock (quietest 04:00, busiest 16:00);
+    treatment times are exponential. The two come from separate random streams, and the department opens empty at
+    midnight, so the first hours are a warm-up. Minutes are not rounded, so the bookkeeping checks exactly.
+
+    Columns: patient_id, arrival_min (from opening), arrival_hour (0-23), wait_min, treatment_min, start_min,
+             departure_min, clinician (0-2)
+    Truth (return_truth=True): dict with clinicians, arrivals_per_hour (24 rates), treatment_mean_min, utilisation.
+    The rate varies, so queue_theory's steady-state waits do not apply to this log; use queue_streams for that check.
+    """
+    from shared.methods.simulation import queue_run
+    clinicians, treatment_mean = 3, 30.0
+    per_hour = 4.5 * (1 + 0.4 * np.cos(2 * np.pi * (np.arange(24) - 16) / 24))
+    door, room = (np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(2))
+    # a unit-rate Poisson process, read back through the cumulative hourly rate
+    work = np.cumsum(door.standard_exponential(n))
+    hours = np.arange(int(work[-1] / per_hour.sum() + 1) * 24 + 1) if n else np.arange(25)
+    expected = np.concatenate([[0.0], np.cumsum(per_hour[hours[:-1] % 24])])
+    arrival = np.interp(work, expected, hours * 60.0)
+    treatment = room.standard_exponential(n) * treatment_mean
+    run = queue_run(arrival, treatment, clinicians)
+    df = pd.DataFrame({
+        "patient_id": np.arange(n), "arrival_min": arrival, "arrival_hour": (arrival // 60).astype(int) % 24,
+        "wait_min": run["wait"], "treatment_min": treatment, "start_min": run["start"],
+        "departure_min": run["departure"], "clinician": run["server"],
+    })
+    if return_truth:
+        return df, {"clinicians": clinicians, "arrivals_per_hour": per_hour, "treatment_mean_min": treatment_mean,
+                    "utilisation": float(per_hour.mean() * treatment_mean / 60 / clinicians)}
+    return df
+
+
 # ─────────────────────────── P4 ledger (not synthetic, not a generator) ───────────────────────────
 def load_ledger(root=None):
     """

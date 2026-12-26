@@ -64,6 +64,7 @@ datasets:
   imaging:     {loader: load_imaging,     band: P1, domain: "synthetic 16×16 lesion patches, present/absent with shape and intensity variation", in_spirit_of: "patch-level lesion detection"}
   evac:        {loader: load_evac,        band: P5, domain: "casualty evacuation grid — point of injury → Role 1 → Role 2 under terrain, threat and clock", in_spirit_of: "medical evacuation planning"}
   areas:       {loader: load_areas,       band: P1, domain: "50 synthetic areas on a grid — population, expected counts, observed counts with spatial + unstructured risk; adjacency; facility sites", in_spirit_of: "BYM disease mapping; 2SFCA access"}
+  ed_queue:    {loader: load_ed_queue,    band: P4, domain: "emergency department attendance log — arrivals by hour, waits and treatment times for three clinicians; rates known", in_spirit_of: "M/M/c queueing; ED patient-flow simulation"}
   ledger:      {loader: "ledger.jsonl + learn/digest.md", band: P4, domain: "this repo's own build record", in_spirit_of: "Donoho GDS6"}
   synthetic:   {loader: datasets.synthetic, band: all, domain: "controlled generators with known ground truth"}
 
@@ -995,3 +996,171 @@ modules:
         title: Fairness
         notebooks:
           - {n: 1, title: "Demographic Parity, Equalised Odds & Calibration Across Groups", band: P1, goal: explain, gds: 6, subject: "A risk model audited by sex, age band and deprivation — in the spirit of Obermeyer et al. 2019 algorithmic bias in care management", dataset: cohort, refs: [rajpurkar2022], visuals: 5, experiments: ["metric tradeoffs", "mitigation"]}
+
+  # ═══════════════════════════ ADDED 24 DEC 26 — BUILT LAST (orders 401–427; 29.06.01 still last of all) ═══════════════════════════
+  - id: "30"
+    slug: simulation
+    title: Simulation for Health Operations
+    tier: 3
+    prereqs: ["02", "23"]
+    purpose: "Trying a rota on paper patients first — and knowing when the paper patients can be believed."
+    topics:
+      - slug: simulator_trust
+        title: Trusting a Simulator
+        order: 401
+        notebooks:
+          - {n: 1, title: "Queue Simulation — Can the Simulator Be Trusted?", band: P4, goal: predict, gds: 4, subject: "Does an emergency department queue model reproduce textbook waits before anyone plans staffing from it? The failure part runs it at utilisation 0.98, shown by a trace plot against the run mean", dataset: ed_queue, refs: [dekking2005, box1976], visuals: 5, experiments: ["engine against M/M/1 theory", "a conservation check catches a planted lost-patient bug", "exact-match against tolerance tests after a harmless refactor"]}
+      - slug: scenario_comparison
+        title: Comparing Scenarios
+        order: 402
+        notebooks:
+          - {n: 1, title: "Monte Carlo Scenario Comparison — Is the Difference Real?", band: P4, goal: decide, gds: 4, subject: "Does a fourth clinician on nights cut waits, or was it one lucky run? This is Monte Carlo (independent simulated runs), not MCMC", dataset: ed_queue, refs: [dekking2005, amrhein2019], visuals: 5, experiments: ["replications against interval width", "warm-up removal — steady state against a surge from empty", "shared against independent random streams"]}
+      - slug: sensitivity
+        title: Sensitivity Analysis
+        order: 403
+        notebooks:
+          - {n: 1, title: "Sensitivity Analysis — Which Input Deserves Better Data?", band: P4, goal: decide, gds: 4, subject: "Which input (arrival rate, treatment time, staff) most deserves better data, and where does the staffing decision flip?", dataset: ed_queue, refs: [box1976, kochenderfer2022], visuals: 5, experiments: ["one input at a time against all inputs together", "which input's uncertainty moves the wait most", "the threshold where the staffing decision flips"]}
+      - slug: posterior_simulation
+        title: Parameter Uncertainty
+        order: 404
+        notebooks:
+          - {n: 1, title: "Posterior Uncertainty into a Simulator", band: P5, goal: decide, gds: 4, subject: "How uncertain is the bed requirement once the casualty rate is itself an estimate? Second dataset: evac, for the evacuation setting", dataset: ed_queue, refs: [barber2015, kochenderfer2022], visuals: 5, experiments: ["a fixed casualty rate against posterior draws of it", "rate uncertainty against run-to-run chance", "bed requirement as days of casualty data accumulate"]}
+
+  - id: "31"
+    slug: deployment_trust
+    title: Evidence, Deployment and Trust
+    tier: 3
+    prereqs: ["05", "28", "29"]
+    purpose: "What has to be true before a model that worked once is allowed near a second patient."
+    topics:
+      - slug: conformal
+        title: Conformal Prediction
+        order: 405
+        notebooks:
+          - {n: 1, title: "Conformal Prediction", band: P1, goal: predict, gds: 6, subject: "Can a screening model say \"refer, unsure\" with a guaranteed error rate?", dataset: screening, refs: [murphy2023], visuals: 5, experiments: ["promised against observed error rate", "how often the answer is \"unsure\" as the guarantee tightens", "coverage overall against coverage in the diseased"]}
+      - slug: shift_monitoring
+        title: Dataset Shift
+        order: 406
+        notebooks:
+          - {n: 1, title: "Dataset Shift & Monitoring", band: P4, goal: decide, gds: 6, subject: "How soon would a deterioration alert show it has drifted after a change of monitor or case mix?", dataset: vitals, refs: [huyen2022, chen2022], visuals: 5, experiments: ["a planted monitor change against a planted case-mix change", "days to detection against false alarms", "input monitoring against outcome monitoring"]}
+      - slug: external_validation
+        title: External Validation
+        order: 407
+        notebooks:
+          - {n: 1, title: "External Validation & Transportability", band: P3, goal: predict, gds: 6, subject: "Does a readmission model built at one site hold at the next?", dataset: admissions, refs: [rajkomar2018, hardt2021], visuals: 5, experiments: ["internal against external discrimination and calibration", "a shift in case mix against a shift in the outcome mechanism", "recalibration against refitting at the new site"]}
+      - slug: imputation
+        title: Missing Data
+        order: 408
+        notebooks:
+          - {n: 1, title: "Imputation Compared", band: P1, goal: predict, gds: 1, subject: "When lab results are missing because nobody ordered them, which method distorts risk least?", dataset: admissions, refs: [esl2009, murphy2022], visuals: 5, experiments: ["the same values hidden at random, by observed severity and by the value itself", "single against multiple imputation — bias and interval coverage", "adding a \"test not ordered\" indicator"]}
+      - slug: federated_privacy
+        title: Federated & Private Learning
+        order: 409
+        notebooks:
+          - {n: 1, title: "Federated Learning & Differential Privacy", band: P4, goal: decide, gds: 3, subject: "Can three sites train one model without moving records, and what does the privacy cost in accuracy?", dataset: cohort, refs: [reddi2025], visuals: 5, experiments: ["one site alone against federated against pooled", "sites with alike against unlike patients", "accuracy against privacy budget"]}
+      - slug: active_learning
+        title: Active Learning
+        order: 410
+        notebooks:
+          - {n: 1, title: "Active Learning", band: P4, goal: decide, gds: 1, subject: "Which notes should a clinician label next to make best use of an hour?", dataset: notes, refs: [huyen2022, murphy2023], visuals: 5, experiments: ["uncertainty sampling against random labelling", "redundant picks — uncertainty against diversity", "a clinician who sometimes labels wrongly"]}
+      - slug: adversarial
+        title: Adversarial Robustness
+        order: 411
+        notebooks:
+          - {n: 1, title: "Adversarial Robustness", band: P1, goal: predict, gds: 6, subject: "How small a change to a lesion image flips the classification?", dataset: imaging, refs: [goodfellow2016, murphy2023], visuals: 5, experiments: ["smallest flipping change against random noise of the same size", "one-step against iterated attack", "adversarial training — robustness gained against clean accuracy lost"]}
+      - slug: serving_skew
+        title: Serving
+        order: 412
+        notebooks:
+          - {n: 1, title: "Serving & Training-Serving Skew", band: P4, goal: explain, gds: 3, subject: "Why does a model score differently in the live system than in validation?", dataset: admissions, refs: [huyen2022, lakshmanan2021], visuals: 5, experiments: ["a planted preprocessing mismatch between training and serving", "a field not yet known at the time of scoring", "a parity check on logged live inputs"]}
+      - slug: synthetic_privacy
+        title: Synthetic Data
+        order: 413
+        notebooks:
+          - {n: 1, title: "Synthetic Data & Its Privacy Risk", band: P3, goal: decide, gds: 6, subject: "Can a synthetic cohort stand in for the real one, and can a patient be re-identified from it?", dataset: cohort, refs: [murphy2023], visuals: 5, experiments: ["train on synthetic, test on held-out originals", "membership inference against the synthetic cohort", "fidelity against privacy as the generator memorises"]}
+      - slug: uplift
+        title: Heterogeneous Effects
+        order: 414
+        notebooks:
+          - {n: 1, title: "Uplift & Heterogeneous Treatment Effects", band: P2, goal: decide, gds: 4, subject: "Which patients benefit from the intervention, not just whether the average does?", dataset: trial, refs: [hardt2021, breiman2001], visuals: 5, experiments: ["estimated against true benefit by baseline severity", "T-learner against causal forest", "treat by predicted benefit against treat by predicted risk"]}
+      - slug: target_trial
+        title: Target Trial Emulation
+        order: 415
+        notebooks:
+          - {n: 1, title: "Target Trial Emulation", band: P3, goal: explain, gds: 4, subject: "Can routine prescribing data answer a question no trial has run?", dataset: prescribing, refs: [hardt2021], visuals: 5, experiments: ["the target trial written first, then emulated", "a naive comparison against one adjusted for confounding", "planted immortal time — aligned against misaligned time zero"]}
+
+  - id: "32"
+    slug: clinical_language
+    title: Clinical Language Models
+    tier: 3
+    prereqs: ["12", "18", "28"]
+    purpose: "Reading and answering from notes — and saying plainly when the answer is not there."
+    topics:
+      - slug: tokenisation
+        title: Tokenisation
+        order: 416
+        notebooks:
+          - {n: 1, title: "Subword Tokenisation — BPE", band: P4, goal: explain, gds: 2, subject: "What happens to drug names and abbreviations when a tokeniser has never seen them?", dataset: notes, refs: [jurafsky2018, radford2019], visuals: 5, experiments: ["merges learnt against vocabulary size", "pieces per drug name, seen against unseen", "abbreviations split — effect on triage classification"]}
+      - slug: in_context
+        title: In-Context Learning
+        order: 417
+        notebooks:
+          - {n: 1, title: "In-Context Learning", band: P1, goal: predict, gds: 4, subject: "Do three worked examples beat none when classifying triage urgency?", dataset: notes, refs: [brown2020], visuals: 5, experiments: ["no examples against three", "the same examples in a different order", "correct against shuffled labels in the examples"]}
+      - slug: retrieval_generation
+        title: Retrieval-Augmented Generation
+        order: 418
+        notebooks:
+          - {n: 1, title: "Retrieval-Augmented Generation — Retrieval & Faithfulness", band: P1, goal: predict, gds: 6, subject: "Given a triage note, is the right guideline paragraph retrieved, and is the answer faithful to it? Retrieval recall and answer faithfulness are measured separately", dataset: notes, refs: [lewis2021, gupta2025, manning2009], visuals: 5, experiments: ["retrieval recall — keyword against embedding search", "answer faithfulness when the right paragraph is supplied", "answer faithfulness when the wrong paragraph is supplied"]}
+      - slug: vector_search
+        title: Vector Search
+        order: 419
+        notebooks:
+          - {n: 1, title: "Vector Search — HNSW", band: P4, goal: decide, gds: 3, subject: "How much recall is lost searching a guideline index quickly?", dataset: notes, refs: [manning2009, muennighoff2023], visuals: 5, experiments: ["recall against distance computations, beside exact search", "graph links and search breadth", "recall as the index grows"]}
+      - slug: extraction
+        title: Structured Extraction
+        order: 420
+        notebooks:
+          - {n: 1, title: "Structured Extraction & LLM Evaluation", band: P1, goal: predict, gds: 6, subject: "Can a model extract what a clinician would from a note, and say when it cannot?", dataset: notes, refs: [kalai2025, jurafsky2018], visuals: 5, experiments: ["field-by-field agreement with the known note contents", "fields absent from the note — abstained against invented", "an automatic judge against the known answer"]}
+      - slug: distillation
+        title: Distillation
+        order: 421
+        notebooks:
+          - {n: 1, title: "Knowledge Distillation", band: P5, goal: decide, gds: 4, subject: "Can a small model that runs offline at a forward location keep most of the large one's accuracy?", dataset: notes, refs: [tunstall2022], visuals: 5, experiments: ["student from soft labels against student from hard labels", "accuracy against model size", "which of the teacher's errors the student inherits"]}
+      - slug: image_text
+        title: Image–Text Retrieval
+        order: 422
+        notebooks:
+          - {n: 1, title: "Vision-Language Retrieval — CLIP-Style", band: P1, goal: predict, gds: 4, subject: "Can a text description find the matching lesion image, and what shortcut does it learn? Second dataset: notes, for the text side", dataset: imaging, refs: [contrastive2025, huh2024], visuals: 5, experiments: ["text-to-image retrieval against chance", "a planted marker as the shortcut", "retrieval with the shortcut removed"]}
+
+  - id: "33"
+    slug: agents_foundation
+    title: Agents, Simulators and Foundation Models
+    tier: 3
+    prereqs: ["21", "22", "30"]
+    purpose: "Large, general tools held to the same small, specific test: do they beat what we already had?"
+    topics:
+      - slug: agent_evaluation
+        title: Agent Evaluation
+        order: 423
+        notebooks:
+          - {n: 1, title: "Agent Evaluation & Harness Design", band: P4, goal: decide, gds: 6, subject: "When is a decision-support agent safe to leave unattended, measured on this repo's own build record?", dataset: ledger, refs: [anthropic2024, dellacqua2023], visuals: 5, experiments: ["first-attempt pass rate against pass rate after revision", "what the gates pass and the reviewer still finds", "how many clean runs before leaving it unattended"]}
+      - slug: learned_simulators
+        title: Learned Simulators
+        order: 424
+        notebooks:
+          - {n: 1, title: "Learned Simulators Against a Hand-Built One", band: P5, goal: decide, gds: 4, subject: "Can a model learn the evacuation chain from event logs well enough to answer \"what if one more vehicle\"?", dataset: evac, refs: [kochenderfer2022, sutton2018], visuals: 5, experiments: ["one step ahead against whole-journey error", "one more vehicle — learned against hand-built answer", "accuracy as the event log grows"]}
+      - slug: tabular_foundation
+        title: Tabular Foundation Models
+        order: 425
+        notebooks:
+          - {n: 1, title: "Tabular Foundation Models Against Gradient Boosting", band: P1, goal: predict, gds: 4, subject: "On a small clinical table, does a pretrained model beat a tuned one?", dataset: screening, refs: [chen2016, esl2009], visuals: 5, experiments: ["pretrained against tuned boosting against logistic regression", "the gap as the number of patients grows", "calibration of each"]}
+      - slug: series_foundation
+        title: Time-Series Foundation Models
+        order: 426
+        notebooks:
+          - {n: 1, title: "Time-Series Foundation Models", band: P4, goal: predict, gds: 4, subject: "Does a pretrained forecaster beat a seasonal baseline on vital signs?", dataset: vitals, refs: [zeng2022, hyndman2021], visuals: 5, experiments: ["pretrained against seasonal baseline by forecast horizon", "stable patients against deteriorating ones", "interval coverage"]}
+      - slug: repo_science
+        title: Science About This Repo, Extended
+        order: 427
+        notebooks:
+          - {n: 1, title: "Science About This Repo, Extended — Builder Errors & Reviewer Agreement", band: P4, goal: explain, gds: 6, subject: "What did the builder get wrong, and how often did two reviewers agree?", dataset: ledger, refs: [donoho2017, kalai2025], visuals: 5, experiments: ["builder errors by type and by module", "agreement between two reviews of the same notebook, beyond chance", "findings fixed against findings left standing"]}

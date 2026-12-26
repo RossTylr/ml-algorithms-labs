@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 140 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 177 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1171,6 +1171,22 @@ The stencils' numbers are *learnt*: shown outlined patches, each number is nudge
 
 <sub>P1 · predict · `16_cnns/03_tasks/01_u_net_segmentation.ipynb`</sub>
 
+### Object Detection — YOLO, R-CNN family, FPN
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *AP50 against the NMS line*
+
+<sub>P1 · predict · `16_cnns/03_tasks/02_object_detection_yolo_r_cnn_family_fpn.ipynb`</sub>
+
+### ConvNeXt
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Lesions missed at specificity 0.99, each fit at the Adam step its held-back loss chose: {T1.loc[(400, RN[0]), *
+
+<sub>P1 · predict · `16_cnns/03_tasks/03_convnext.ipynb`</sub>
+
 ## 22 — Time Series & Forecasting
 
 ### Moving Averages & Exponential Smoothing
@@ -1224,6 +1240,14 @@ No forecast can foresee luck. Even if you knew the true average for a day, a few
 > 📈 *{size(k[0])}, {k[1]}: a year ahead, {FAR[k][0.001].mean():.1f} stiffest,\n{FAR[k][0.05].mean():.1f} at the default 0.05, {FAR[k][5].mean():.1f} loosest*
 
 <sub>P4 · predict · `22_time_series/03_decomposition/01_prophet_tbats_theta.ipynb`</sub>
+
+### Deep Forecasting — DeepAR, N-BEATS, TFT, PatchTST & Foundation Models
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *{m}: over all draws {COV[m].mean():.2f} of days fell inside, meant to be 0.80*
+
+<sub>P4 · predict · `22_time_series/04_deep/01_deep_forecasting_deepar_n_beats_tft_patchtst_foundation_models.ipynb`</sub>
 
 ### DTW, Matrix Profile & Changepoints
 
@@ -1332,6 +1356,243 @@ The patients are made up by a *generator*, a program that follows fixed, known r
 > 📈 *Moons: harmonic {MM.harm[0.05]:.3f} against vote {MM.vote[0.05]:.3f} at σ = 0.05*
 
 <sub>P1 · predict · `14_semi_supervised/02_graph_based/01_label_propagation_spreading.ipynb`</sub>
+
+### TSVM, MixMatch & FixMatch
+
+A *patch* is a small square cut from a scan, here 16 × 16 pixels, and a *lesion* is a bright blob in it. A patch is *labelled* when a radiologist has said *lesion* or *clear*, and *unlabelled* when nobody has. Labels cost a consultant's time; unlabelled patches are almost free. All three methods put the unlabelled patches to work, and each brings an assumption about them that it cannot check for itself.
+
+*TSVM.* A *support vector machine* (SVM) gives each patch a score, *f*, and draws the boundary between lesion and clear that leaves the widest empty strip on either side, the *corridor* (or *margin*). Think of laying a road between two villages when you have been shown only two houses: the road may run through the middle of a village. A map with every house on it, named or not, shows where the empty fields are. The *transductive SVM* (TSVM) guesses a label for every unlabelled patch, then moves the corridor towards the empty fields. Whenever a patch guessed clear scores higher than a patch guessed lesion, and both sit inside the corridor or beyond it, it swaps their two guesses and draws the boundary again. It must be told what share of the unlabelled patches are lesions. *C\** sets how much an unlabelled patch left inside the corridor counts against a boundary; C\* = 0 is the plain SVM. The assumption: a gap where few patches lie separates lesions from clear tissue.
+
+*FixMatch and MixMatch* train a *network*: a chain of weighted sums of the pixels whose weights are nudged, step by step, to make fewer mistakes. Its output is a score between 0 and 1, read as *lesion* above 0.5. It is often called a chance, but nothing in training here makes it behave like one: MixMatch ranked patches well yet, every time it was trained, put nearly all of them on the same side of 0.5, though about half hold a lesion (Where it breaks). The networks here are *dense*: every pixel has its own weights, so what one learns about a lesion in one corner does not carry over to the other corners. A *convolutional network* (CNN) instead slides the same small learnt stencils over every position. FixMatch and MixMatch both use *augmentation*: altered copies of a patch that a radiologist would read the same way, here turned or flipped, slid a pixel or two, or made grainier. *FixMatch*: when the network scores a lightly altered copy of an unlabelled patch very near 1 or very near 0 (0.95 or more either way), the call it implies becomes a *pseudo-label*, and the network is trained to give the same answer for a more heavily altered copy. *MixMatch*: average the network's answers over two altered copies, push the average towards the nearer of 0 and 1 (*sharpening*), blend patches and their answers in pairs (*mixup*), and train on the blends; *λ_U* sets how much the unlabelled blends count. The assumption: the answer survives the alteration. *Cutout*, blanking a square of the patch, can cover the lesion, and then it does not.
+
+*Measures.* A *draw* is one simulated clinic: 1,020 new patches, 20 of them (10 lesion, 10 clear) labelled at random. Every model is judged on the same 2,000 later patches. The *AUC* is the chance that a randomly chosen lesion patch scores above a randomly chosen clear one: 0.5 is a coin toss, 1 is perfect. A *cut* turns a score into a call: an SVM score above 0, or a network's score above 0.5, is called *lesion*. *Sensitivity* is the share of lesion patches called lesion; *specificity* is the share of clear patches called clear. An *SE* (standard error) is how far a mean over the draws would be expected to move if the draws were made again. The patches come from a *generator*, a program with fixed rules, so which patches hold a lesion, and each lesion's outline, are known exactly.
+
+> 📈 *Turns and shifts lifted the 20-label network from {A2[*
+
+<sub>P1 · predict · `14_semi_supervised/03_deep/01_tsvm_mixmatch_fixmatch.ipynb`</sub>
+
+### Contrastive Learning — SimCLR, BYOL, MoCo
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Same grain-only copies, clear patches only: twin ranked first\nin {u.top1_clear_g:.3f} untrained, {ts.top1_clear_g:.3f} turns and shifts, {gd.top1_clear_g:.3f} grain alone;\nsame-class AUC {ts.auc_class_g:.3f} turns and shifts, {gd.auc_class_g:.3f} grain alone*
+
+<sub>P1 · predict · `14_semi_supervised/03_deep/02_contrastive_learning_simclr_byol_moco.ipynb`</sub>
+
+## 17 — RNNs & Sequences
+
+### Recurrent Networks — RNN, LSTM, GRU & Bidirectional
+
+Picture a signaller taking down a long message with only a small slate. Each letter arrives, the signaller rubs out part of the slate, writes something new, and waits for the next letter. When the message ends, the decision is made from what is on the slate. A *recurrent network* works like that. Its slate, the *memory*, is a short list of numbers. The same rules for updating it, its *weights*, are used at every character, and at the end the memory is turned into a chance between 0 and 1 that the patient is urgent.
+
+A *plain recurrent network* (RNN) rewrites the whole slate at every letter, so what was written early tends to fade. An *LSTM* (long short-term memory) and a *GRU* (gated recurrent unit) add *gates*: numbers between 0 (shut) and 1 (open). In both, a *keep gate* says how much of the old memory stays; the LSTM also has an *input gate*, which says how much of the new letter goes in. A keep gate at 0.5 halves the memory at every letter; at 0.95 it loses a twentieth. The *keep bias* is a setting that decides how open that gate is before any learning: 0 is half open, 3 is nearly fully open. The first LSTM, of 1997, had no keep gate: it never let the old memory fade.
+
+The network *learns* from notes already labelled urgent or routine. After each handful, every weight is nudged to shrink the mistakes. The *slope* says which way to nudge and how strongly. It is worked out at the end of the note and passed back letter by letter, like blame going down a chain of command. If each step passes on only part of it, almost nothing reaches the early letters, and the network is hardly told what it should have remembered there. This is the *vanishing gradient* (gradient is another word for slope). One pass through all the notes is an *epoch*. Some labelled notes are *held back*, and the version kept is the one that did best on them.
+
+A network can read left to right (*forward*), right to left (*backward*), or be two readers, one each way, whose memories are joined at the end (*bidirectional*).
+
+To judge it: *AUC* is the chance that a random urgent patient scores above a random routine one; 0.5 is guessing, 1 is perfect. These notes are made by a program, so each patient's *true risk* is known, and AUC here is worked out from it. Even the true risk does not reach 1, since two patients with the same risk can turn out differently. *Sensitivity* is the share of urgent patients flagged; *specificity* is the share of routine patients not flagged. Everything is trained at 4 made-up departments, each with its own notes, and scored on the same later notes. *SE* (standard error) is how far an average would be expected to move if it were done again with new departments or, where stated, new later notes.
+
+> 📈 *At the last symptom {SX0[*
+
+<sub>P1 · predict · `17_sequences/01_rnn/01_recurrent_networks_rnn_lstm_gru_bidirectional.ipynb`</sub>
+
+### Bahdanau & Luong Attention
+
+A section commander has to report on a long radio message. One way is to listen to the end and report from memory. The other is to keep a jotting for every word, then go back over the jottings with one question in mind and lean on those that seem to answer it. *Attention* is the second way.
+
+The network first reads the note in both directions and keeps a *memory* for every word: a short list of numbers. That memory is not about the word alone. It also holds something of the words around it, as each jotting would if it were written with the rest of the message in mind. The *question* is the memory at the two ends of the reading. Each word's memory is *marked* for how well it fits the question, and the marks are turned into *shares* that add up to 1. The memories are mixed in those shares, and the mixture, the *context*, is turned into a chance between 0 and 1 that the patient is urgent. The shares, drawn over the words, are the *attention heatmap*.
+
+The two methods differ in how they mark. *Bahdanau's additive* score passes question and memory through a small learned layer. *Luong's dot* score multiplies them number by number and adds up, with nothing extra to learn; his *general* score puts a learned table of weights in between. Nobody tells the network which words matter. It is shown notes labelled urgent or routine, and its rules are nudged until its chances fit the labels. A share therefore says how much a word's memory went into the mixture, not that the word decided the answer.
+
+To judge the chances: *AUC* is the chance that a random urgent patient scores above a random routine one; 0.5 is guessing, 1 is perfect. These notes come from a program, the *generator*, so each patient's *true risk* is known, and AUC is worked out from it. Even the true risk falls short of 1, since two patients with the same risk can turn out differently. *Sensitivity* is the share of urgent patients flagged; *specificity* is the share of routine patients not flagged. Readers are trained at made-up *departments*, each with its own notes, and scored on the same later notes. *SE* (standard error) is how far an average would be expected to move with new departments or, where stated, new later notes.
+
+> 📈 *Department 1, four later notes. Over {K} departments the symptoms got {T[*
+
+<sub>P1 · predict · `17_sequences/02_attention/01_bahdanau_luong_attention.ipynb`</sub>
+
+### TCN & WaveNet
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Same six layers, spaced wider:\nerror {m[0]:.3f} seeing {f[0]} hours, {m[2]:.3f} seeing {f[2]}, {m[3]:.3f} seeing {f[3]} and {m[4]:.3f} seeing {f[4]}*
+
+<sub>P4 · predict · `17_sequences/03_convolutional_sequences/01_tcn_wavenet.ipynb`</sub>
+
+### Neural ODEs
+
+A swallowed tablet has to cross from the gut into the blood and then leave through the kidneys, so the level in the blood climbs for an hour or two and falls for the rest of the day. A *neural ODE* does not try to name the level at each hour. It learns the **rate of change** — how many milligrams per litre an hour the level is rising or falling at this instant — as a rule that reads the level now, how much is still waiting in the gut, and the patient's weight and kidney function. An *ODE*, an ordinary differential equation, is exactly that: a rule for a rate.
+
+A rate on its own is not a prediction. To get a level you put the patient at their starting point — nothing in the blood, the whole dose in the gut — and walk the rule forward in small steps of time, adding up the change as you go. The thing that does the walking is the *solver*, and the *step* is how far it walks before asking the rule again. *Euler* holds the current rate for the whole step, like reading a car's speedometer once a minute and assuming it held. *Runge–Kutta* asks four times inside each step and averages, which follows a bend far better. Because the walk can be stopped anywhere, the model has an answer between the hours as readily as on them — useful when blood samples arrive whenever the phlebotomist did.
+
+The familiar alternative is a stack of layers, one per hour, each adding its own correction. That is the same walk with the crudest step — a straight line held for a whole hour — and a different rule for each hour. It exists only at the hours it was built for; between them you must draw a straight line, and past the last layer it has nothing to say. Which of those two differences actually costs accuracy is Experiment 1. Throughout, accuracy is *RMSE*, the root mean squared error: square the gap between prediction and truth at every hour, average, take the square root. It is in mg/L.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `17_sequences/03_convolutional_sequences/02_neural_odes.ipynb`</sub>
+
+## 18 — Transformers
+
+### Self-Attention — Query, Key, Value, Heads & Positions
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *One note and its twin: swap *
+
+<sub>P1 · predict · `18_transformers/01_attention/01_self_attention_query_key_value_heads_positions.ipynb`</sub>
+
+### Swin, DeiT & CLIP
+
+A transformer cuts a scan into small squares, called *tokens*, and lets the squares gather information from one another in rounds, called *blocks*. The three names are three changes to that idea.
+
+**Swin: windows.** Letting every square talk to every other is slow on a large scan. So put the squares in small rooms, and let them talk only inside their room. That is quicker, but a room on the left never learns what a room on the right saw. The cure is to move the walls by half a room every second round, so that neighbours mix and news can travel.
+
+**DeiT: a teacher.** With few labelled scans, a transformer learns slowly. So a second network of another kind, the *teacher*, is trained on them first. The student then learns from two answers for each scan: the doctor's label and the teacher's opinion. This is *distillation*.
+
+**CLIP: scans and reports.** Nobody labels anything. Shuffle a pile of scans and their reports; the network must match them up again. It turns each scan and each report into an arrow, and learns to make partners point the same way. How closely two arrows agree is their *similarity* (the *cosine*: 1 for the same direction, 0 for unrelated, −1 for opposite). To read a new scan, offer it a list of possible reports and take the nearest.
+
+Its "chance" for a report is a share among the reports on that list. If the right one is not there, the shares still add up to 1.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `18_transformers/03_variants/01_swin_deit_clip.ipynb`</sub>
+
+### Mixture of Experts
+
+Picture a clinic with six specialists and a triage desk. The desk reads each arrival, gives every specialist a *share* (a number between 0 and 1, all six adding to 1) and calls only the one with the largest. That one's advice is then scaled by the share, so a hesitant desk passes on quieter advice. The clinic has the knowledge of six on its books, and each patient takes the time of one.
+
+A *mixture of experts* is this clinic inside a *neural network*: a program that turns words into numbers, passes them through layers of simple arithmetic, and adjusts that arithmetic, example by example, until its answers fit past patients. The specialists are small sets of learnt numbers called *experts*. The desk is the *gate*, also learnt. Nobody tells the desk who is the heart specialist: desk and experts start at random and learn together, from nothing but whether each patient turned out to be urgent. "Expert" is a name for a part. It is not a promise about what that part knows.
+
+Two choices matter. The desk may send a **whole note** to one expert, or send **each word** separately. And because a favoured expert gets more practice and may then be favoured more, some clinics add a small fine for crowding, called *balancing*.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `18_transformers/03_variants/02_mixture_of_experts.ipynb`</sub>
+
+### Flash Attention & Efficient Variants
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `18_transformers/03_variants/03_flash_attention_efficient_variants.ipynb`</sub>
+
+### State Space Models — S4, Mamba
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `18_transformers/03_variants/04_state_space_models_s4_mamba.ipynb`</sub>
+
+## 19 — Generative Models
+
+### Autoencoders — AE, VAE, β-VAE & VQ-VAE
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Width 8: error {m1.error[*
+
+<sub>P1 · predict · `19_generative/01_autoencoders/01_autoencoders_ae_vae_β_vae_vq_vae.ipynb`</sub>
+
+### Generative Adversarial Networks — GAN to CycleGAN
+
+A forger and an inspector train together. The forger (the *maker*) turns random numbers into pictures and is never shown a real one. The inspector (the *judge*) sees real and forged pictures mixed and says how likely each is to be real. After each verdict the judge learns to spot forgeries better, and the maker learns which change would have earned a better mark. If all goes well, the judge ends up tossing a coin.
+
+Two things can go wrong. Each player reacts to the other, so the game can go round in circles instead of settling. And the maker is marked on whether each picture is believable, not on whether its pictures cover every kind of patient, so it can win for a while by drawing one good forgery again and again. That is *mode collapse*.
+
+A *Wasserstein* judge gives a score for how far the forgeries are from the real thing, not a yes-or-no verdict. It must be kept from changing its mind too sharply over small differences between pictures. A *CycleGAN* uses two makers as translators between two scanners when no patient was scanned on both: each translation must fool the other scanner's judge, and translating back must return the original.
+
+> 📈 *% of lesions in each place*
+
+<sub>P1 · predict · `19_generative/02_gans/01_generative_adversarial_networks_gan_to_cyclegan.ipynb`</sub>
+
+### Diffusion & Flow Matching — DDPM, DDIM & Score-Based
+
+Bury a photograph in snow, a little more at each stop, until only snow is left. That needs no skill. Now show a trainee thousands of patients' pictures, each under a known depth of snow, and have them guess what lies beneath. Once they guess well at every depth, hand them pure snow. They guess, clear a little, look again, and guess again, until a picture stands there that belongs to no one. That is a *diffusion model*.
+
+In deep snow the best guess is a blur: the average of every patient it could be. Clear it all in one go and you get that blur. Small steps let the guess sharpen as the snow thins.
+
+A *schedule* is the timetable: how deep the snow is at each stop. *DDPM* scatters a little fresh snow after each clearing; *DDIM* does not, and so always turns the same snow into the same picture. *Flow matching* fades picture into snow along a straight line. The *score* is an arrow at every spot on a map of patients, pointing the way the crowd thickens fastest; knowing the best guess is the same as knowing the arrow.
+
+The danger: a trainee who has seen few patients can learn them by heart, and "invent" one of them.
+
+> 📈 *{deg}°: {100 * np.cos(a) ** 2:.0f}% patient*
+
+<sub>P1 · predict · `19_generative/03_diffusion/01_diffusion_flow_matching_ddpm_ddim_score_based.ipynb`</sub>
+
+### Normalising Flows
+
+Draw every past patient as a dot on a rubber sheet: age one way, length of stay the other. The dots make an awkward shape. A *normalising flow* learns to stretch and slide the sheet until the dots make one plain round heap, thickest in the middle: the *standard bell*.
+
+It does this in *coupling steps*. In each step you hold some readings still and move the others, and the readings held still decide how far. For a severe patient, slide the stay a long way; for a mild one, a little. Because the held readings have not moved, you can always work out what you did and undo it exactly. The next step swaps which readings are held.
+
+That gives two things. **A score.** To see how typical a patient is, find where they land on the heap, and correct for how much the sheet was stretched there: stretching thins the dots out. The result is a *density*, how thickly patients crowd around that spot. The average of its logarithm over patients is the *log-likelihood*. It is exact for the model, which is not to say the model is right. **New patients.** Pick a point on the heap at random and undo every step.
+
+The rubber cannot be torn, only stretched. Real records have hard edges (no severity score is above 10) and whole numbers (nobody has 1.4 conditions). A flow can only squeeze towards those.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `19_generative/04_energy_flows/01_normalising_flows.ipynb`</sub>
+
+### Boltzmann, RBM & DBN
+
+Picture a landscape of hills and valleys. Every possible patch, marked *clear* or *lesion*, has its own spot. Low ground means "I would expect to see this"; high ground means "I would be surprised". The height is called the *energy*. A machine that turns heights into chances, lower being likelier, is a *Boltzmann machine*.
+
+Here a patch is a grid of tiles, each lit or dark, plus one switch for the diagnosis. Behind them sit *hidden units*: a row of observers, each linked to every tile, who speak up when their favourite tiles are lit. In a *restricted Boltzmann machine* (RBM) tiles talk only to observers and observers only to tiles. So the tiles tell every observer what to say in one go, and the observers can redraw all the tiles in one go.
+
+**Asking for a diagnosis** is easy: enter the patch twice, once marked clear and once marked lesion, and compare the two heights.
+
+**Training** digs the ground lower under real patients and raises it under the pictures the machine itself expects. Finding what it expects means checking every possible picture. The shortcut, *contrastive divergence*, lets the machine redraw each real patient once or a few times and raises the ground there instead. It is like checking for faults in a map by walking only a few steps from the places you already know.
+
+**Stacking** treats the observers' answers as a new set of tiles and trains a second machine on those. Floors built this way make a *deep belief network* (DBN).
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `19_generative/04_energy_flows/02_boltzmann_rbm_dbn.ipynb`</sub>
+
+### I-JEPA & V-JEPA
+
+Think of teaching a trainee with a card. You cover one square of a scan and ask what is under it. One way is to make the trainee draw every pixel under the card, grain and all, so the pixels are the model answer (this notebook calls it the *pixel key*). I-JEPA asks for a description instead: a short list of numbers for each small square of the picture, in the network's own shorthand (an *embedding*). Each small square is a *token* (the patch is cut into a 4 × 4 grid of them). The part that reads the uncovered tokens is the *encoder*; a second small network, the *predictor*, turns what it read into a guess at the description of the covered ones. I-JEPA's model answer (the *description key*) is written by a slow-learning copy of the encoder that sees the whole scan, uncovered (the *target encoder*). The copy follows the trainee a little at each step, so the answer does not jump about while the trainee aims at it. Nobody says which scans hold a lesion: there are no labels.
+
+The bet is that a trainee who can describe what is hidden has learnt what matters, so that a few labelled scans can then turn its description into a good lesion score. The risk is that it learns only what the surroundings foretell, and a lesion wholly under the card cannot be foretold from the tissue around it. One cheat must be watched for: *collapse*, where the trainee and the copy give every scan the same description, so the guess is always right and says nothing. V-JEPA does the same with video, holding the card over the same square for a run of frames.
+
+Words used later. *Lesion score*: a weighted sum of the description's numbers, turned into a chance of a lesion and fitted on the labelled patches (a logistic regression); it flags a patch when that chance is above a half. *AUC*: pick one patch with a lesion and one without; the AUC is the chance the score ranks the lesion patch higher (a half is a coin toss, one is perfect). *Sensitivity*: the share of lesion patches flagged. *Specificity*: the share of clear patches left unflagged. *SE*, standard error: roughly how far an average would move if the whole run were repeated.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `19_generative/05_jepa/01_i_jepa_v_jepa.ipynb`</sub>
+
+## 20 — Graph Neural Networks
+
+### Message-Passing GNNs — GCN, GraphSAGE, GAT & GIN
+
+Picture a shift handover repeated round a hospital network. A *unit* is a clinic, ward or team; two units are *partners* if either has referred to the other, and that connection is a *link*. Each unit holds a short list of numbers, its notes. In one round every unit reads its partners' notes, blends them with its own, and rewrites its page. After one round a unit has heard from its partners; after two, from its partners' partners. Each round is a *layer*. After the last layer the page holds one score per possible answer, here one per hospital site, and the highest score is the guess.
+
+A *graph neural network* (GNN) learns the blending. Some units' sites are known. The network guesses, is corrected on those, and turns its dials (its *weights*) a little, a few hundred times. The four versions here differ in how a unit listens to its partners:
+
+- **GCN** adds the partners' notes to its own, turning each voice down according to how many links both ends have, so that a busy unit does not drown out the rest.
+- **GraphSAGE** takes the plain average of its partners' notes and keeps its own notes separate.
+- **GAT** learns whom to listen to: each partner gets a share of the unit's *attention*, and the shares add up to 1.
+- **GIN** takes the total, not the average, so four partners saying the same thing sound louder than two.
+
+*Over-smoothing* is what too many rounds of blending do: every page drifts towards the same text, until the notes say only how many links a unit has. Our *spread* gauge measures it: close to 1, units still differ in other ways; 0, that is all that is left. A *residual* link lets a unit staple its old page to the new one, so earlier notes are not lost.
+
+*Weisfeiler–Leman (WL) colouring* asks what listening can ever reveal. Everyone starts with the same badge; each round, a unit swaps it for one that records its own badge and all its partners' badges. Units that still share a badge cannot be told apart by any of these networks, if all units start with the same notes.
+
+*Accuracy* is the share of units whose site is named rightly; with five sites, guessing gets about 0.2.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `20_gnns/01_message_passing/01_message_passing_gnns_gcn_graphsage_gat_gin.ipynb`</sub>
+
+### TGN & Heterogeneous GNNs
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `20_gnns/02_advanced/01_tgn_heterogeneous_gnns.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 
@@ -1470,6 +1731,84 @@ _(plain paragraph not yet written — teach-back pending)_
 
 <sub>P5 · decide · `21_reinforcement_learning/02_tabular/01_mdps_dynamic_programming.ipynb`</sub>
 
+### Deep Q-Networks — DQN, Double, Dueling, PER & Rainbow
+
+Picture a new bed manager who learns only by doing. Every hour earns points: a few for a patient well placed, a loss for an urgent patient sent away. Beside each choice the manager keeps a **score**: the points it should bring from now on, with later hours counting a little less. After each hour the score is corrected towards *what I just got, plus the best score I give the next hour*. A **network** is an adjustable formula that works out these scores from the state of the unit (beds in use, time of day, who is asking), so that hours never met before still get a score. That is a **deep Q-network (DQN)**.
+
+Two habits steady the learning. **Replay**: write every hour in a logbook and revise from old pages picked at random, not just from the last shift. **Target copy**: mark your work against an older copy of yourself, refreshed now and then, so the answer sheet does not move with every correction. And sometimes try a choice at random, or you never learn what else would have worked.
+
+The rest are refinements. The highest of several shaky scores tends to be one that is too high; **double DQN** has the current network pick the choice and the older copy score it. **Dueling** learns "how good is this hour?" apart from "how much better is this choice?". **Prioritised replay** (PER) rereads surprising pages more often. **Rainbow** joins these three to three more: counting several hours of points before leaning on a score, predicting the whole spread of future points rather than the average, and exploring by shaking the network's own settings instead of tossing a coin.
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `21_reinforcement_learning/03_value_based/01_deep_q_networks_dqn_double_dueling_per_rainbow.ipynb`</sub>
+
+### Policy-Gradient Methods — REINFORCE to SAC
+
+Picture a new nurse adjusting tablets. In each situation (which visit, what pressure, what dose) the nurse has a leaning: so much chance of stepping down, holding, or stepping up. That set of leanings is a **policy**. The nurse treats some patients, looks back, and makes the changes that were followed by good results a little likelier. That is the **policy gradient**: nudge the chances towards what worked. The simplest version is called **REINFORCE**.
+
+Three habits improve it. **A baseline**: do not praise a dose change just because the patient did well; praise it if the patient did *better than expected*. The part that learns what to expect is the **critic**. **A clip**: patients are costly, so study each batch several times, but once a choice's chance has moved by about a fifth in the direction the batch suggested, that visit stops pushing. This is **PPO** (proximal policy optimisation). **Entropy**: this is a measure of indecision, zero when the next choice is certain. Paying a little for it keeps the nurse trying alternatives. **SAC** (soft actor-critic) builds that payment into everything it learns, and rereads old notes too.
+
+A policy learns only from the situations its own choices lead to. If it becomes sure too early, it stops seeing what else might have worked.
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `21_reinforcement_learning/04_policy_based/01_policy_gradient_methods_reinforce_to_sac.ipynb`</sub>
+
+### Model-Based RL — Dyna-Q, World Models, MuZero & Dreamer
+
+A crew that has run a route ten times can do more than remember which way felt best: it can keep notes. "From this square, going right: nine times we got through, once we were hit." The notes are the *model*, a home-made account of what each move does. *Model-based* learning means practising in the notes as well as on the ground. There are three ways to use them. **Dyna-Q** goes back over the notes between real moves: it picks an old move, looks up what happened, and corrects its score for that move again (the *score* is the points it expects from there to the end). **Tree search** (Monte Carlo tree search, MCTS) stops before each move and talks through many "what if we went right, then down" runs, spending most of them on the ways that keep going well. MuZero is built round this. **Imagination** makes no real moves at all: a plan is trained wholly on runs made up from the notes. World models and Dreamer work this way. All three share one weakness. The notes know only what has been tried, and a dangerous square that has not yet hit anyone looks safe in them.
+
+> 📈 *After 30 real runs, notes with 20 replays gave a plan worth {D[:, 2].mean():.2f} against {Q[:, 2].mean():.2f} without notes;\nafter 300, {D[:, -1].mean():.2f} against {Q[:, -1].mean():.2f}*
+
+<sub>P5 · decide · `21_reinforcement_learning/05_model_based/01_model_based_rl_dyna_q_world_models_muzero_dreamer.ipynb`</sub>
+
+### Hierarchical, Inverse & Multi-Agent RL
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *By order, one corner each: worth {SP[*
+
+<sub>P5 · decide · `21_reinforcement_learning/06_advanced_rl/01_hierarchical_inverse_multi_agent_rl.ipynb`</sub>
+
+### Offline RL
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `21_reinforcement_learning/06_advanced_rl/02_offline_rl.ipynb`</sub>
+
+### RLHF & DPO
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `21_reinforcement_learning/06_advanced_rl/03_rlhf_dpo.ipynb`</sub>
+
+## 25 — Meta-Learning
+
+### Siamese, Prototypical, Matching & Relation Networks
+
+A dermatology nurse who has seen thousands of common lesions has not memorised each one; she has learnt what to look at: how big, what shape, where it lies in the picture. Shown one photograph each of five rare kinds she has never met, she can place a new lesion beside the photograph it most resembles. These four methods teach a computer model (a *network*) the same habit. Its first part, the *encoder*, turns every image patch (a small square cut from a scan) into a short list of numbers, its *embedding*, like a description card. Here a lesion's *type* is not a diagnosis but a label built from what the patch shows: its size (small, medium or large), its shape (tall, round or wide) and which quarter of the patch its centre falls in (upper or lower, left or right), so there are 3 × 3 × 2 × 2 = 36 types; *position* means place in the patch, not on the body. The network practises on thousands of small quizzes (*episodes*) built from *common* types, the ones it may train on: one example of each of five types (the *support*), then fifteen more patches of each (the *queries*), and it is marked on how many queries it names correctly. A test is *5-way 1-shot* when it offers five types with one example each; guessing gets 1 in 5 right. *Accuracy* is the share of queries named correctly. Each experiment is repeated on five *draws*, each with its own random choice of which 10 of the 36 types count as *rare* (never trained on, only tested; the other 26 are common); results give the mean over draws and its *standard error* (SE), a guide to how far that mean would move on fresh draws.
+
+The four differ in how a card is compared. A *Siamese* network sees two patches at a time and is told only "same type" or "different": same-type cards are pulled together, different ones pushed apart until they reach a set gap (the *margin*). Then a new patch goes to the example whose card is nearest, *nearest* meaning the smallest *distance*: the straight-line gap between two cards (*Euclidean*; *squared Euclidean* is that gap times itself, which keeps the same order), the sum of the gaps in each number (*Manhattan*), or how far the two lists point in different directions, whatever their size (*cosine*). A *prototypical* network averages each type's examples into one typical card (the *prototype*) and sends a new patch to the nearest prototype; with one example, the prototype is that example. A *matching* network compares a new patch with every example and gives each a share of its vote that grows with their likeness (*attention*); a setting called the *temperature* τ fixes how sharply the vote favours the closest example (smaller τ, sharper vote). A *relation* network replaces the fixed ruler with a second small network that learns to judge likeness itself (a *learned distance*). In every case the rare types are never trained on: the network's only knowledge of them is the one example (or five). As a yardstick, the *reader's measures* are the area, elongation and position of the bright spot that a simple rule marks on the image, compared by the same distances.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `25_meta_learning/01_metric/01_siamese_prototypical_matching_relation_networks.ipynb`</sub>
+
+### MAML & Reptile
+
+A locum radiographer moves from hospital to hospital. Each hospital's scanner draws the same tissue a little differently: lighter or darker overall (*brightness*), with light and dark pulled further apart or squeezed together (*contrast*), speckled with random dots (*grain*) or softened (*blur*). Someone who has only learnt what a lesion looks like on average across past hospitals is thrown by each new scanner; a better habit is to look at five confirmed images on arrival and make a few quick corrections. MAML (*model-agnostic meta-learning*: *meta-learning* is learning how to learn from a few examples, and *model-agnostic* means the recipe suits any model that learns by repeated small corrections, not only the one used here) trains a computer model for that habit. The model here reads five numbers from each *patch* (a 16 × 16 square of pixels cut from a scan): its mean brightness; its *SD*, how far its pixels typically sit from that mean; its *skewness*, whether its unusual pixels lean bright or dark; its *kurtosis*, how much of its spread comes from a few extreme pixels; and how far its brightest pixel sits above its middle value (*peak above median*). It multiplies each number by a *weight*, adds them up and turns the total into a *chance* between 0 and 1 that the patch holds a lesion (a *logistic model*); a patch is *called* lesion when its chance is 0.5 or more. The usual approach, the *pooled model*, fits one set of weights to every patch from every training site at once. MAML instead learns a *starting point*: weights meant to be corrected, not used as they stand. The correction, the *inner loop*, takes a few small *steps*, each nudging the weights towards what the new site's five *labelled* patches (patches whose answer is known) say. In training, the *outer loop*, MAML repeatedly takes a training site, corrects the start on five of its patches, checks the corrected model on ten others, and moves the start so that the check would go better. *First-order MAML* does the same but leaves out one costly part of the calculation: how moving the start changes the corrections themselves. *Reptile* has no check: it lets the model correct itself on a site's patches and moves the start part of the way towards where the corrections ended.
+
+Four measures are taken on 200 other patches of each new site. *Log loss* is how badly the chances fit the truth: a confident wrong answer costs most, saying 0.5 to every patch scores 0.693, and lower is better. *AUC* is the chance that a randomly chosen patch with a lesion gets a higher chance than a randomly chosen clear one: 0.5 is a coin toss, 1 a perfect ranking. *Sensitivity* is the share of patches with a lesion that are called lesion; *specificity*, the share of clear patches called clear. Each experiment is repeated on five *draws*, each with its own 30 training sites and 100 new ones; results give the mean over draws and its *standard error* (SE), a guide to how far that mean would move on fresh draws.
+
+> 📈 *MAML 10\*
+
+<sub>P1 · predict · `25_meta_learning/02_optimisation/01_maml_reptile.ipynb`</sub>
+
 ## 26 — AutoML & NAS
 
 ### Hyperparameter Optimisation — Grid, Random, Bayesian & Hyperband
@@ -1479,6 +1818,18 @@ The model here predicts readmission by adding up many small decision trees — f
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `26_automl/01_hpo/01_hyperparameter_optimisation_grid_random_bayesian_hyperband.ipynb`</sub>
+
+### NAS, DARTS & AutoML Frameworks
+
+The lesion classifier here is a small *neural network*: layers that each pass a scan patch through a simple operation and hand the result on, the last giving the chance that the patch holds a lesion. Someone must choose the layers before any learning: the network's *architecture*, or *design*. *Neural architecture search* (NAS) lets a computer choose. Think of a ward kitchen planning a three-course meal with four dishes on offer for each course. Each course is an *edge* of the network; the four dishes are its candidate *operations*: a small square of weights slid over the patch (a 3 × 3 *convolution*, conv3), a wider one (5 × 5, conv5), keeping the brightest value in each small neighbourhood (pool3), or passing the patch on untouched (skip). *Training* nudges the weights, a little at a time, to shrink the network's mistakes on *training patches*. A weight's *slope* is how much the mistakes change when that weight is turned up a touch; its sign says which way to nudge. The *learning rate* sets the size of each nudge (*Adam*, the rule used here, also scales each weight's nudge by how steady its slope has been), and the *start* is the random weights it begins from. One trained network is a *copy*; the copy kept is the one that did best on *validation patches* it never learnt from.
+
+Three ways to search, each allowed the same number of tries. *Evolution* keeps a record of every meal tried and its score, takes a good recent one, changes one dish and tries that. *No evolution* changes one dish of the starting meal every time, so nothing learnt is built on. *Random search* draws meals at random. *DARTS* (differentiable architecture search) cooks all four dishes on every course at once and serves a blend, with a *share* for each dish; the shares come from a score per dish, α, turned into shares that add to one. The shares are learnt alongside the weights, judged on the validation patches, and at the end each course keeps its dish with the largest share. One network holding every design, the *supernet*, costs several training runs rather than one per design (Experiment 2 times both), but every design then uses the same *shared weights*; a design scored with them, never trained on its own, gets a *one-shot* score. An *AutoML framework* does the same for ordinary prediction models: it tries model families (logistic regression, forests of decision trees, boosting, nearest neighbours) and their settings, then seats the best on a panel, an *ensemble*, whose averaged answer it gives.
+
+Every model is scored by the *AUC*: the chance that a patient with the condition is ranked above one without it, where a coin toss scores one half and a perfect ranking scores one. A *cut-off* on the chance turns it into a yes or no: *sensitivity* is the share of patients with the condition who are flagged, *specificity* the share without it who are cleared. The *standard deviation* (SD) is a typical distance of values from their average; the *standard error* (SE) of an estimate is how far it would typically move if the study were rerun. A search picks its winner on validation patients, so the winner's validation score can flatter it, like the best of several readings; the honest score, the *fresh* AUC, comes from new patients the search never saw.
+
+> 📈 *Design ranks agreed little: ρ = {rho:.2f} between the rates; 2 starts against 3,\nmedian ρ {np.median(HALF[0]):.2f} within {RATES[0]}, {np.median(HALF[1]):.2f} within {RATES[1]}, {np.median(HALF[2]):.2f} across. SD over a\ndesign*
+
+<sub>P1 · predict · `26_automl/02_nas/01_nas_darts_automl_frameworks.ipynb`</sub>
 
 ## 27 — Explainability
 
@@ -1513,6 +1864,22 @@ Think of the model as a colleague who reads an admission's record and says how l
 > 📈 *(central figure)*
 
 <sub>P2 · explain · `27_explainability/02_local/02_lime_anchors_counterfactuals.ipynb`</sub>
+
+### Grad-CAM, Integrated Gradients & Attention Viz
+
+A radiographer who calls a film abnormal can be asked to point at what they saw. These three methods ask a trained network the same thing, and each answer is drawn as a *heatmap*: a copy of the scan with the parts the method credits painted hot. **Grad-CAM** looks inside the network. Each of its pattern detectors makes a map of where its pattern is; Grad-CAM asks how much the lesion score would rise if each map were a little stronger, adds the maps up with those answers as weights, and keeps only the parts that pushed the score up. **Integrated gradients (IG)** works on the pixels. It fades the scan in from a blank *reference* scan, a little at a time, and at each step notes how much each pixel is pushing the score (its *gradient*, or slope: how far the score moves when that pixel brightens a hair). A pixel's credit is its average push times how far it moved from the reference, and with enough steps the credits add up to the score's whole change. **Attention** belongs to a transformer, a network that reads the scan as a row of small square pieces (*tokens*) the way it would read the words of a sentence. In each layer every token shares out its attention, shares that add up to one, over the tokens it reads from; the heatmap shows the shares paid by the one token the answer is read from. All three say where the score came from, not why: a finger on the lesion does not show the network understood it, and a heatmap nearly always has a hottest spot, lesion or not (Grad-CAM alone can come out blank). Here the generator tells us where every lesion truly is, so each map can be marked against the truth.
+
+> 📈 *Seed 42, {L.sum()} lesions: the hottest pixel lay in the lesion for {P[*
+
+<sub>P1 · explain · `27_explainability/03_deep/01_grad_cam_integrated_gradients_attention_viz.ipynb`</sub>
+
+### Mechanistic Interpretability
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Start {BEST}: its four neurons face within {FD[BEST].max():.1f} deg of a diagonal (two sums, two differences), none nearer than {45 - FD[BEST].max():.1f} deg to an axis*
+
+<sub>P1 · explain · `27_explainability/03_deep/02_mechanistic_interpretability.ipynb`</sub>
 
 ## 28 — Specialised & Emerging
 
@@ -1569,3 +1936,59 @@ All three repeat what was prescribed before. None knows whether it did any good.
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `28_specialised/04_recommenders/01_recommender_systems_collaborative_filtering_to_two_tower.ipynb`</sub>
+
+### LoRA, QLoRA & Quantisation
+
+A language model is a network of stored numbers, its *weights*, laid out in tables. It is first *pre-trained*: it reads many notes and learns to name the next word. Then it is *adapted* to a job, here saying how likely a patient is to be urgent.
+
+Think of a thick printed manual that must be changed for one site. Reprinting every page is *full training*: every weight may move. **LoRA** (low-rank adaptation) leaves the pages alone and pins a small *correction slip* to each. A slip may only say a few simple things of the form "wherever you see this pattern, lean that way". How many such things it may say is its *rank*. A slip is far smaller than its page.
+
+**Quantisation** shrinks the manual itself. A weight normally takes 32 *bits* (a bit is one yes or no). For each short run of weights, note the largest, lay a ruler of that length beside them, and write down only the nearest mark. Four bits can name 16 marks. What is lost in rounding does not come back, and with 2 bits there are only 4 marks.
+
+**QLoRA** does both in order: round the manual first, then write the slips while reading the rounded pages, so the slips can make up for some of the rounding.
+
+How we score. Each patient gets a chance of being urgent, and is *flagged* at 0.2 or more. *Sensitivity* is the share of urgent patients flagged; *specificity* the share of routine patients left unflagged. A missed urgent patient is counted as costly as 4 false alarms, an assumption, and the *cost* is that total per 100 patients. *AUC* is how often a random urgent patient gets a higher chance than a random routine one: 0.5 is guessing, 1 is perfect. *Log loss* is the average surprise at what happened: 0 for certainty in the right answer, larger the less it was expected. We made the notes, so we know each patient's true chance and can say how far each model falls short of it.
+
+> 📈 *{b32[0]:,} bytes: {f(b32):.4f} above the true chances; rounded to 4 bits, {b4[0]:,} bytes: {f(b4):.4f};\na word-list model, {w[0]:,} bytes: {f(w):.4f}*
+
+<sub>P5 · decide · `28_specialised/05_llm/01_lora_qlora_quantisation.ipynb`</sub>
+
+### RAG & Agents
+
+**Retrieval-augmented generation (RAG)** is an open-book exam. A clerk who answers from memory is stuck with what was learnt last year. A clerk with the guideline on the desk looks up the page, reads the answer and can say where it stood.
+
+To make looking up quick, the guideline is cut into cards, called *passages* or *chunks*. The question is compared with every card, the best few are pulled (*K* is how many), and the answer is read from those. So two things can go wrong: the right card is not pulled, or it is pulled and misread. Scissors matter too: if the symptoms land on one card and the figure on another, neither card is enough.
+
+There are two ways to pull cards. *Word match* counts the words a card shares with the question, and rare words count for more. *Learned search* starts there and practises on past questions with known answers, called *pairs*, until it links words that never share a card. No one tells it which card was right, only whether the final answer was.
+
+An **agent** here is a clerk who works in turns: think, act, listen, think again. This pattern is called **ReAct** (reason and act). Our clerk faces a *gatekeeper*, who holds the patient's note and answers only questions of the form "does the patient have a cough?". After each answer the clerk updates a *belief*, a chance for each body system, picks the question expected to narrow the list most, and stops when one system is likely enough. Every question is a cost.
+
+There is no large language model in this notebook. The reader can only point at a number in the text, and the agent follows a rule. That lets us see each part fail by itself.
+
+*Flagged* means the figure read is 30 or more patients in a hundred. *Sensitivity* is the share of urgent patients flagged; *specificity* the share of routine patients left unflagged. We repeat everything on five separate sets of patients, called draws. Results are averages over them, and *SE*, the standard error, says how far such an average might wander by chance.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `28_specialised/05_llm/02_rag_agents.ipynb`</sub>
+
+### Vision-Language, Audio & Knowledge Graph Embeddings
+
+Picture a large pinboard. A trainee is handed a box of scans, each stapled to its report, and told one rule: pin every scan close to its own report and away from the other reports in the handful. Nobody tells them which marks on the scan matter. After thousands of handfuls, a scan the trainee has never seen can be pinned up too, and you read off the sentence nearest to it. An item's place on the board is its **embedding**: a short list of numbers, like a map reference.
+
+A recording needs one step first. Cut it into short slices and ask how loud each pitch is in each slice. Laid side by side, the slices make a picture, much like sheet music, with time running across and pitch running up. That picture is a **spectrogram**, and it can be pinned near the word that was spoken.
+
+A list of medical facts ("this drug treats that disease") can be pinned up as well. One method, TransE, makes each kind of link an arrow, the same length and direction wherever it is used. Start at a drug, follow the "treats" arrow, and look at which diseases are pinned nearby. Another, DistMult, has no arrow: it multiplies the drug's, the link's and the disease's numbers place by place and adds up the results, and the disease with the largest total is its best guess. Guessing a missing fact this way is **link prediction**.
+
+The trainee learns only what the staples and the lists say. If the reports leave something out, the board leaves it out too.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `28_specialised/06_multimodal/01_vision_language_audio_knowledge_graph_embeddings.ipynb`</sub>
+
+### Genetic Algorithms, CMA-ES & NEAT
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `28_specialised/07_evolutionary/01_genetic_algorithms_cma_es_neat.ipynb`</sub>

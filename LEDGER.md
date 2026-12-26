@@ -2,16 +2,54 @@
 
 Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four usage fields (input, output, cache read, cache creation).
 
-**Built** 144 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 278 · **Median tokens/built** 19246949 (builders and reviewers) · **Median main-session tokens/built** 3427304 (9 of 144 BUILT rows carry it) · **Median seconds/built** 3500
+**Built** 182 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 327 · **Median tokens/built** 18047927 (builders and reviewers) · **Median main-session tokens/built** 1420289 (47 of 182 BUILT rows carry it) · **Median seconds/built** 3712
 
-**pass^1** 9/144 (6%) — BUILT at the first attempt, over notebooks with any row  
-**pass@3** 144/144 (100%) — BUILT within three attempts, over the same notebooks  
-**Median usd/built** — (0 of 144 BUILT rows carry usd)
+**pass^1** 9/182 (5%) — BUILT at the first attempt, over notebooks with any row  
+**pass@3** 182/182 (100%) — BUILT within three attempts, over the same notebooks  
+**Median usd/built** — (0 of 182 BUILT rows carry usd)
 
 **Halts cleared** 1 — last 2026-12-01T19:42, by a person: verdict contract changed V9–V11; 00.01.03 reset; loop may build
 
 | ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-26T20:13 | 28.06.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 3350195 |  | 2148 |  |
+| 2026-12-26T19:36 | 28.05.02 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 7405845 |  | 11529 |  |
+| 2026-12-26T16:24 | 28.05.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 5159273 |  | 4546 |  |
+| 2026-12-26T15:08 | 22.04.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 7479064 |  | 5646 |  |
+| 2026-12-26T19:39 | 27.03.02 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 27904059 |  | 10405 |  |
+| 2026-12-26T16:45 | 27.03.01 | 2 | **BUILT** | 13/13 pass | REVISE | 2 | 0 | 0 | 27157271 |  | 5608 |  |
+| 2026-12-26T15:11 | 19.05.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 15234498 |  | 3766 |  |
+| 2026-12-26T14:08 | 26.02.01 | 3 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 40044372 |  | 65936 |  |
+| 2026-12-26T13:27 | 18.03.04 | 3 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 10429055 |  | 68487 |  |
+| 2026-12-25T18:25 | 18.03.03 | 3 | **BUILT** | 13/13 pass | REVISE | 3 | 0 | 0 | 8404367 |  | 9914 |  |
+| 2026-12-25T15:40 | 18.03.02 | 2 | **BUILT** | 13/13 pass | REVISE | 2 | 0 | 0 | 3365312 |  | 2757 |  |
+| 2026-12-25T14:54 | 18.03.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 6377967 |  | 8665 |  |
+| 2026-12-25T12:29 | 18.02.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 6668529 |  | 10086 |  |
+| 2026-12-24T19:32 | 18.01.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 4510254 |  | 8738 |  |
+| 2026-12-26T13:16 | 20.02.01 | 2 | **BUILT** | 14/14 pass | REVISE | 2 | 0 | 0 | 4891987 |  | 7994 |  |
+| 2026-12-26T11:03 | 19.04.02 | 2 | **BUILT** | 14/14 pass | REVISE | 1 | 0 | 0 | 4242452 |  | 53534 |  |
+| 2026-12-25T20:10 | 19.04.01 | 2 | **BUILT** | 14/14 pass | REVISE | 1 | 0 | 0 | 3009966 |  | 2611 |  |
+| 2026-12-25T19:27 | 19.03.01 | 2 | **BUILT** | 15/15 pass | REVISE | 3 | 0 | 0 | 9932730 |  | 9945 |  |
+| 2026-12-25T16:41 | 19.02.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 5531011 |  | 6803 |  |
+| 2026-12-25T14:47 | 19.01.01 | 2 | **BUILT** | 14/14 pass | REVISE | 2 | 0 | 0 | 5131683 |  | 4839 |  |
+| 2026-12-25T19:48 | 25.02.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 23670658 |  | 6787 |  |
+| 2026-12-25T17:55 | 25.01.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 19609878 |  | 6471 |  |
+| 2026-12-25T16:00 | 14.03.02 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 36554670 |  | 10347 |  |
+| 2026-12-24T16:31 | 21.06.03 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 3250260 |  | 1983 |  |
+| 2026-12-24T15:58 | 21.06.02 | 2 | **BUILT** | 13/13 pass | REVISE | 2 | 0 | 0 | 4338296 |  | 1604 |  |
+| 2026-12-24T15:31 | 21.06.01 | 2 | **BUILT** | 13/13 pass | REVISE | 3 | 0 | 0 | 6542742 |  | 7643 |  |
+| 2026-12-24T13:23 | 21.05.01 | 2 | **BUILT** | 13/13 pass | REVISE | 2 | 2 | 0 | 7344864 |  | 9547 |  |
+| 2026-12-24T10:44 | 21.04.01 | 2 | **BUILT** | 13/13 pass | REVISE | 2 | 0 | 0 | 7534878 |  | 41751 |  |
+| 2026-12-23T23:08 | 21.03.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 5677445 |  | 4541 |  |
+| 2026-12-23T21:52 | 20.01.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 4903188 |  | 2767 |  |
+| 2026-12-23T21:05 | 28.07.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 3637316 |  | 4999 |  |
+| 2026-12-25T13:04 | 14.03.01 | 2 | **BUILT** | 13/13 pass | REVISE | 2 | 0 | 0 | 33940446 |  | 10416 |  |
+| 2026-12-25T10:09 | 16.03.03 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 41363063 |  | 61188 |  |
+| 2026-12-24T17:02 | 17.03.02 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 15409634 |  | 3552 |  |
+| 2026-12-24T16:03 | 17.03.01 | 3 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 9257455 |  | 6383 |  |
+| 2026-12-24T14:16 | 17.02.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 3632440 |  | 2741 |  |
+| 2026-12-24T13:30 | 17.01.01 | 3 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 9269398 |  | 39483 |  |
+| 2026-12-24T17:04 | 16.03.02 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 37686157 |  | 6496 |  |
 | 2026-12-24T15:16 | 16.03.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 34609888 |  | 9285 |  |
 | 2026-12-24T12:41 | 16.02.01 | 2 | **BUILT** | 13/13 pass | REVISE | 3 | 0 | 0 | 32789913 |  | 47115 |  |
 | 2026-12-23T23:35 | 16.01.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 32459262 |  | 5996 |  |

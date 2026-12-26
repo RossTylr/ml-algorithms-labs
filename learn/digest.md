@@ -2,6 +2,27 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 20.02.01
+
+BUILT; 2 standing (round 2 F1: the gain from 200 rounds of spreading is credited to reach alone, though about half came from repeated averaging nearby; F2: the clinical cell joins an accuracy measured at 600 units to a time measured at 9,600 without saying so); temporal graph networks and typed graph layers on networks of clinical units, compared with simply re-reading the whole network, and broken when units swap places
+
+Lesson: A claim about scale needs accuracy and cost at the same size: do not join an accuracy measured on small networks to a time measured on large ones without giving both sizes, and do not credit a gain to 'reach alone' when more rounds also repeat the averaging nearby.
+
+Round 2:
+VERDICT: REVISE
+F1: DOMINGOS (a gain credited to one cause when two changed) — cell 10, "0.777 after 200, a gain of 0.030 (SE 0.004) from reach alone" — 200 rounds of spreading differ from two rounds in more than reach: units inside two steps also average each other's scores again and again, along the links between them. Run by the reviewer with the notebook's own functions, 200 rounds confined to the units within two steps of each unit (radiology's links left out) scored 0.763 (SE 0.007): 0.016 (SE 0.004) above two rounds with no extra reach, and 0.014 (SE 0.005) below the whole network. About half the gain is therefore not reach. The notebook tests only the number of rounds (cell 9, `rounds=k` for 200 and 2), so "alone" and the heading "Reading further helped" claim more than it measured.
+F2: GOAL — cell 13, "It was more accurate at all four points checked and took 71 milliseconds at 9,600 units" — the sentence joins an accuracy measured only on 600-unit networks to a time measured at 9,600, and does not say so. Cell 6's size loop times both methods and scores neither, so the answer to "at scale" rests on speed alone. The reviewer's run of the re-read on three networks of 9,600 units gave 0.936, 0.935 and 0.939, so its accuracy does not collapse; whether it still beats the TGN at that size was not tested by the notebook or the reviewer.
+ATTEMPTS: 0 (no ledger entry for 20.02.01 yet)
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS (a gain credited to the wrong cause) — cell 13, Results "simply dropping radiology's links did better (0.777 against 0.738)", and cell 10 "A simple rule did better still" — the two figures differ in two things at once: 0.777 drops radiology's links AND spreads sites over the whole network for 200 rounds, while 0.738 weights types AND reads two steps only. The notebook never drops radiology's links inside the two-step layer. Run by the reviewer with the notebook's own functions (one weight for all, three starts), that layer scores 0.738 (SE 0.008) with regional radiology: the same as a weight per type. So dropping the links did not beat weighting; the extra 0.039 goes with the whole-network re-read, which also leads the layer as drawn (0.932 against 0.905).
+F2: GOAL — cell 13, "It was more accurate at all four points checked and took 6 milliseconds" — the clinical cell poses "Can the system run safely, at scale, in real time?" but gives only the favourable, small-network cost of the rule it recommends. Cell 6 printed 38 milliseconds at 2,400 units against 69 microseconds for one TGN update (6 milliseconds against 59 microseconds at 600). The re-read's cost rose about sixfold for four times the units while the TGN's hardly moved; that trade-off is the TGN's one measured advantage when nobody moves, and it is missing from both the Results and the advice, so the "at scale" part goes unanswered.
+F3: LOTTERY — cell 7, "Memory did most of the work" and "So did passing notes on" (gaps 0.500 and 0.161) — the TGN is the mean of three starts, but each ablated network was trained from one start (cell 6: `for s in (0, 1, 2)` against `(a, kw, 0)`). Neither the prose nor the figure says so, and the SEs quoted cover test networks only, not starts. The gaps are far wider than the TGN's own range over starts (0.903 to 0.907), so the direction is not in doubt; the undisclosed unequal treatment is.
+F4: FIGURES — cell 6, second figure (unit 11), read in cell 7 — it is one unit, from one of the three starts, taken because it was the first with eight links in the table's first column. It shows the true site at 0.10 after one link and 0.12 after eight, the opposite of the experiment's result (0.52 rising to 0.97), and cell 7 does not say it is an exception or how often such units occur. No conclusion in cell 7 or cell 13 rests on it; removing it changes nothing.
+F5: TRUTH — cell 12, "119 units per network swapped places" — the code swaps 60 pairs, 120 units, and the figure's own axis in cell 11 says "120 units per network moved". The printed 119 counts only moved units that appear in a link after link 900 (`np.unique(q["E"][q["moved"]])`), not units that swapped.
+ATTEMPTS: 0 (no ledger entry for 20.02.01 yet)
+
 ## 19.04.02
 
 BUILT; 1 standing (round 2 F1: the clinical cell recommends one floor taught on unlabelled patches when labels are few, without saying that the block rule, which needs no labels and reads the same tiles, scored higher at 40 labels); Boltzmann machines, RBMs and stacked RBMs on lit/dark tiles of scan patches, trained by contrastive divergence and exactly, then stacked to save labels, and broken by rare lesions

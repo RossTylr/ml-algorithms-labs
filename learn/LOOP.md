@@ -856,3 +856,13 @@
 - Sat 26 Dec 11:00 — 19.04.02 gates after revision: 14 ✓, 0 ✗, no W2; skeptic round 2 launched. Battery 45%; discharging. Resume at: step 6, skeptic round 2.
 - Sat 26 Dec 11:01 — 19.04.02 skeptic round 2: REVISE — F1 DOMINGOS (by file: scratch/19.04.02/round2.txt). Review cell written. Standing 1. Battery 45%; discharging. Resume at: step 8, digest.
 - Sat 26 Dec 11:03 — 19.04.02 BUILT attempts=2 skeptic=REVISE standing=1; ledger row written (53534 s wall clock, including the overnight interruption; tokens 4242452 subagents + 909919 main, summed over both sessions); final gates 14 ✓; status built; committing. Battery 44%; discharging. Resume at: step 0, next stub.
+- Sat 26 Dec 11:03 — 20.02.01 started: builder launched (attempt 1, teachback=true). Battery 44%; discharging. Resume at: step 2, builder.
+- Sat 26 Dec 11:45 — 20.02.01 builder done (attempt 1); gates running. Battery 19%; discharging. Resume at: step 3, gates.
+- Sat 26 Dec 11:47 — 20.02.01 gates: 14 ✓, 0 ✗, no W2; skeptic round 1 launched. Battery 18%; discharging. Resume at: step 4, skeptic round 1.
+- Sat 26 Dec 11:51 — 20.02.01 skeptic round 1: REVISE — F1 DOMINGOS, F2 GOAL, F3 LOTTERY, F4 FIGURES, F5 TRUTH (by file: scratch/20.02.01/round1.txt). Pre-revision copy saved. Battery 16%; discharging. Resume at: step 5, launch the revision builder.
+- Sat 26 Dec 11:51 — 20.02.01 fresh builder launched for the revision. Battery 16%; discharging. Resume at: step 5, revision.
+- Sat 26 Dec 11:58 — 20.02.01 revision done (attempt 2, code and prose); gates after revision to run. Battery 12%; discharging. Resume at: step 5, gates after revision.
+- Sat 26 Dec 13:11 — 20.02.01 resumed after interruption; gates after revision running. Battery 8%; charging. Resume at: step 5, gates after revision.
+- Sat 26 Dec 13:14 — 20.02.01 gates after revision: all ✓, 0 ✗, no W2; skeptic round 2 launched. Battery 8%; charging. Resume at: step 6, skeptic round 2.
+- Sat 26 Dec 13:16 — 20.02.01 skeptic round 2: REVISE — F1 DOMINGOS,F2 GOAL (by file: scratch/20.02.01/round2.txt). Review cell written. Battery 8%; charging. Resume at: step 8, digest.
+- Sat 26 Dec 13:16 — 20.02.01 BUILT attempts=2 skeptic=REVISE standing=2; ledger row written (7994 s wall clock, including the interruption; tokens 4891987 subagents + 1359675 main, summed over both sessions); final gates 14 ✓; status built; committing. Battery 8%; charging. Resume at: step 0, next stub.

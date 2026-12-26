@@ -12660,3 +12660,116 @@ def test_boltzmann_network_tune():
     assert f["loss"][-1] < 0.1 and f["best"] == 300 and np.all(L[1][0] == 0)
     top = bz.network_tune(L, X, y, lr=0.05, n_sweeps=50, top_only=True)["layers"]
     assert top[0][0] == approx(L[0][0]) and top[1][0].any()
+
+
+# ─────────────────────────── dyngraph (20.02.01) ───────────────────────────
+from shared.methods import dyngraph as dyg  # noqa: E402
+
+
+def _dyn_case(S=2, n=5, T=7, C=3, K=2, H=4):
+    r = np.random.default_rng(0)
+    stream = np.array([[r.choice(n, 2, replace=False) for _ in range(T)] for _ in range(S)])
+    y = r.integers(C, size=(S, n))
+    known = np.eye(C)[y] * (np.arange(n) < 2)[None, :, None]
+    target = np.where(stream < 2, -1, np.take_along_axis(y[:, None, :], stream.reshape(S, 1, -1), 2).reshape(S, T, 2))
+    return stream, known, np.eye(K)[r.integers(K, size=(S, n))], target, dyg.tgn_init(K, C, H, seed=1)
+
+
+def _dyn_numeric(f, p, grads):
+    for k, a in p.items():
+        for ix in list(np.ndindex(a.shape))[::max(a.size // 12, 1)]:
+            keep = a[ix]
+            a[ix] = keep + 1e-5; hi = f()
+            a[ix] = keep - 1e-5; lo = f()
+            a[ix] = keep
+            assert grads[k][ix] == approx((hi - lo) / 2e-5, abs=1e-6)
+
+
+def test_dyngraph_tgn_init():
+    p = dyg.tgn_init(2, 3, 4)
+    assert p["W"].shape == (9, 12) and sum(v.size for v in p.values()) == 183
+
+
+def test_dyngraph_tgn_run():
+    p = {"W": np.zeros((5, 6)), "U": np.zeros((2, 6)), "b": np.zeros(6), "V": np.eye(2), "c": np.zeros(2)}
+    p["W"][:2, 4:], p["W"][2:4, 4:] = np.eye(2), np.eye(2)
+    stream, known, types = np.array([[1, 0], [2, 1]]), np.array([[1.0, 0], [0, 0], [0, 0]]), np.ones((3, 1))
+    o = dyg.tgn_run(stream, known, types, p)
+    m1 = math.tanh(1) / 2
+    assert o["logits"][0, 0] == approx([m1, 0]) and m1 == approx(0.380797, abs=1e-6)
+    assert o["M"][2] == approx([math.tanh(m1) / 2, 0]) and o["M"][2, 0] == approx(0.181700, abs=1e-6)
+    assert dyg.tgn_run(stream, known, types, p, relay=False)["M"][2] == approx([0, 0])
+    assert dyg.tgn_run(stream, known, types, p, memory=False)["M"][1] == approx([0, 0])   # its last partner, unit 2, has no known class
+    s, k, ty, _, q = _dyn_case()
+    both = dyg.tgn_run(s, k, ty, q)["logits"]
+    assert both[1] == approx(dyg.tgn_run(s[1], k[1], ty[1], q)["logits"])
+
+
+@pytest.mark.parametrize("memory,relay", [(True, True), (True, False), (False, True)])
+def test_dyngraph_tgn_loss_grad(memory, relay):
+    s, k, ty, y, p = _dyn_case()
+    f = lambda: dyg.tgn_loss_grad(s, k, ty, y, p, memory, relay)["loss"]
+    _dyn_numeric(f, p, dyg.tgn_loss_grad(s, k, ty, y, p, memory, relay)["grads"])
+    zero = {q: 0 * v for q, v in dyg.tgn_init(2, 5, 4).items()}
+    known5 = np.concatenate([k, np.zeros(k.shape[:2] + (2,))], 2)
+    assert dyg.tgn_loss_grad(s, known5, ty, y, zero)["loss"] == approx(math.log(5))
+
+
+def test_dyngraph_tgn_fit():
+    s, k, ty, y, _ = _dyn_case(S=8)
+    f = dyg.tgn_fit(s, k, ty, y, hidden=4, epochs=0, seed=1)
+    assert all(f["params"][q] == approx(v) for q, v in dyg.tgn_init(2, 3, 4, 1).items())
+    f = dyg.tgn_fit(s, k, ty, y, hidden=4, epochs=80, lr=0.05)
+    assert f["loss"][-1] < math.log(3) and len(f["loss"]) == 80
+
+
+def test_dyngraph_stream_filter():
+    known = np.zeros((3, 5)); known[0, 2] = 1
+    o = dyg.stream_filter([[1, 0], [2, 1]], known)
+    assert o["proba"][0, 0] == approx([.05, .05, .8, .05, .05]) and o["proba"][1, 0, 2] == approx(0.65)
+    assert o["final"][0] == approx(known[0])
+    assert dyg.stream_filter([[1, 0], [2, 1]], known, relay=False)["final"][2] == approx(np.full(5, 0.2))
+    assert dyg.stream_filter([[1, 0], [1, 2]], known, move=1.0)["final"][1] == approx(np.full(5, 0.2))
+
+
+def test_dyngraph_path_tables():
+    links, types = [(0, 2), (1, 2), (1, 3)], [0, 0, 1, 0]
+    a, b = (P.toarray() for P in dyg.path_tables(links, types, 2))
+    want = np.zeros((4, 4)); want[0, 1] = want[1, 0] = 1
+    assert b == approx(want)
+    want = np.zeros((4, 4)); want[2, 3] = want[3, 2] = 1
+    assert a == approx(want)
+    assert dyg.path_tables(links, types, 2, typed=False)[0].toarray() == approx(a + b)
+    one = dyg.path_tables(links, types, 2, steps=1)
+    assert one[1].toarray()[:, 2] == approx([1, 1, 0, 0]) and one[1].toarray().sum() == 2
+
+
+def test_dyngraph_rgcn_init():
+    assert dyg.rgcn_init(6, 5, 5, 16)["W"].size == 480
+    p = dyg.rgcn_init(6, 5, 5, 16, bases=1)
+    assert p["B"].size + p["a"].size == 86 and np.all(p["a"] == 1)
+
+
+def test_dyngraph_rgcn_forward():
+    p = {"B": np.ones((1, 2, 1)), "a": np.array([[1.0], [3]]), "b": np.zeros(1), "V": np.array([[1.0, -1]]), "c": np.zeros(2)}
+    o = dyg.rgcn_forward([[[1, 0]], [[0, 1]]], p)
+    assert o["H"] == approx(np.array([[4.0]])) and o["out"] == approx(np.array([[4.0, -4]]))
+
+
+@pytest.mark.parametrize("bases", [None, 1, 2])
+def test_dyngraph_rgcn_loss_grad(bases):
+    r = np.random.default_rng(0)
+    F, y, p = r.normal(size=(3, 8, 4)), r.integers(3, size=8), dyg.rgcn_init(3, 4, 3, 5, bases)
+    _dyn_numeric(lambda: dyg.rgcn_loss_grad(F, y, p, 0.1)["loss"], p, dyg.rgcn_loss_grad(F, y, p, 0.1)["grads"])
+    p["V"][:] = 0
+    assert dyg.rgcn_loss_grad(F, y, p)["loss"] == approx(math.log(3))
+
+
+def test_dyngraph_rgcn_fit():
+    r = np.random.default_rng(0)
+    y = r.integers(3, size=90)
+    F = np.stack([np.eye(3)[y], np.eye(3)[r.integers(3, size=90)]])
+    f = dyg.rgcn_fit(F, y, bases=1, epochs=300)
+    a = np.abs(f["params"]["a"]).ravel()
+    assert a[0] > a[1] and f["loss"][-1] < 0.2
+    assert dyg.rgcn_fit(F, y, epochs=0)["params"]["W"] == approx(dyg.rgcn_init(2, 3, 3)["W"])

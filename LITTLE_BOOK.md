@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 160 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 161 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -1503,6 +1503,14 @@ A *graph neural network* (GNN) learns the blending. Some units' sites are known.
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `20_gnns/01_message_passing/01_message_passing_gnns_gcn_graphsage_gat_gin.ipynb`</sub>
+
+### TGN & Heterogeneous GNNs
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · predict · `20_gnns/02_advanced/01_tgn_heterogeneous_gnns.ipynb`</sub>
 
 ## 23 — Bayesian Methods
 

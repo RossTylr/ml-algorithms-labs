@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 184 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 185 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2054,3 +2054,11 @@ A deterioration alert reads each patient's vital signs every hour (heart rate, b
 > 📈 *Probe: median ring on day {np.median(D3[*
 
 <sub>P4 · decide · `31_deployment_trust/02_shift_monitoring/01_dataset_shift_monitoring.ipynb`</sub>
+
+### External Validation & Transportability
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Case mix moved expected AUC with observed ({mc.AUC[1.0]:.3f}, {mc.expected[1.0]:.3f} at s = 1);\nthe mechanism left expected at {mm.expected[1.0]:.3f} as observed fell to {mm.AUC[1.0]:.3f}*
+
+<sub>P3 · predict · `31_deployment_trust/03_external_validation/01_external_validation_transportability.ipynb`</sub>

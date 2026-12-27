@@ -16,7 +16,8 @@ from __future__ import annotations
 from itertools import combinations
 
 import numpy as np
-from scipy.stats import norm, t as student
+from scipy.stats import norm
+from scipy.stats import t as student
 
 __all__ = ["propensity_scores", "propensity_weights", "weighted_effect", "standardised_difference", "effective_n", "iv_estimate",
            "instrument_check", "diff_in_diff", "event_study", "trend_gap", "d_separated", "backdoor_sets", "refute", "cross_fit",

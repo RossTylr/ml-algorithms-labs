@@ -85,7 +85,7 @@ def responsibility(S, A) -> np.ndarray:
     R = [[−3, 3, −8], [3, −3, −3], [−5, 0, 0]].
     """
     S, A = np.asarray(S, float), np.asarray(A, float)
-    n, ind = len(S), np.arange(len(S))
+    ind = np.arange(len(S))
     T = A + S
     j = T.argmax(1)
     first = T[ind, j]

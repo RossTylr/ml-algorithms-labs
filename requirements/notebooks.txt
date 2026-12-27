@@ -1,0 +1,11 @@
+# Everything the built notebooks import, and no more. When a notebook imports something new, add it here.
+-r dev.txt
+xgboost>=2.0
+lightgbm>=4.0
+optuna>=3.3
+pymc>=5.6
+numpyro>=0.12
+prophet>=1.1
+shap>=0.42
+# not imported by a notebook: shared/methods compiles its slowest loops with it, and without it 23.03.02 runs past G12's limit
+numba>=0.59

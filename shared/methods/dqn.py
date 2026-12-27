@@ -478,7 +478,7 @@ def dqn_fit(model: dict, seeds=range(10), hours: int = 20_000, replay: int = 10_
     env, row = _Unit(model, R), np.arange(R)[:, None]
     S, A, Rw = np.zeros((R, hours + 1), int), np.zeros((R, hours), int), np.zeros((R, hours), np.float32)
     tree, top = (_Tree(R, hours), np.ones((R, 1))) if priority else (None, None)
-    disc, marks, Qs, losses = g ** np.arange(n_step), [], [], []
+    disc, marks, Qs = g ** np.arange(n_step), [], []
 
     def table():
         return mean(net.forward(np.broadcast_to(X, (R,) + X.shape))[0]) * scale
@@ -520,7 +520,7 @@ def dqn_fit(model: dict, seeds=range(10), hours: int = 20_000, replay: int = 10_
             pick = np.where(legal[nx], pick, -np.inf).argmax(-1)
             nxt = np.take_along_axis(y2, pick[..., None, None], -2)[..., 0, :]
             y = rn + g ** n_step * nxt[..., 0] if atoms == 1 else categorical_projection(rn, _softmax(nxt), z, g ** n_step)
-            out = dqn_loss_grad(net, X[S[row, i]], A[row, i], y.astype(np.float32), w, eps := net.noise(rng))
+            out = dqn_loss_grad(net, X[S[row, i]], A[row, i], y.astype(np.float32), w, net.noise(rng))
             adam_step(net.P, out["grads"], opt, lr=lr, eps=1e-6)
             if priority:
                 p = (out["size"] + 1e-3) ** alpha

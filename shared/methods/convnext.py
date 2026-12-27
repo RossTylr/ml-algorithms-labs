@@ -301,7 +301,7 @@ def _layer_back(spec, d, c_, dZ):
         return dX, {"K": dK, "c": dc}
     if kind == "dw":
         Xp, k = c_, spec[1]
-        p, (n, H, W, C) = k // 2, dZ.shape
+        p, (_, H, W, _) = k // 2, dZ.shape
         dK, dXp = np.zeros_like(d["K"]), np.zeros_like(Xp)
         for a in range(k):
             for b in range(k):

@@ -14599,3 +14599,63 @@ def test_metascience_chance_in_order():
     assert r["dist"] == approx([5 / 12, 1 / 2, 1 / 12]) and r["p_ge"] == approx(7 / 12) and r["p_le"] == approx(11 / 12)
     assert msc.chance_in_order([[4, 4, 7]])["p"] == approx([1 / 3])
     assert msc.chance_in_order([[0, 1, 2, 3]])["p"] == approx([1 / 24]) and "p_ge" not in msc.chance_in_order([[0, 1]])
+
+
+# ── sensitivity ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_sensitivity_one_at_a_time():
+    r = M.sensitivity.one_at_a_time(lambda x: x[0] + 2 * x[1] ** 2, [0, 0], [-1, -1], [1, 1], n=3)
+    assert r["base"] == 0 and r["out"][0].tolist() == [-1, 0, 1] and r["out"][1].tolist() == [2, 0, 2]
+    assert r["swing"].tolist() == [2, 2] and r["grid"][1].tolist() == [-1, 0, 1]
+    with pytest.raises(ValueError):
+        M.sensitivity.one_at_a_time(lambda x: 0, [0], [0, 0], [1, 1])
+    with pytest.raises(ValueError):
+        M.sensitivity.one_at_a_time(lambda x: 0, [0], [1], [0])
+
+
+def test_sensitivity_oat_additive():
+    f = lambda x: x[0] + x[1] + x[0] * x[1]
+    oat = M.sensitivity.one_at_a_time(f, [0, 0], [0, 0], [1, 1])
+    assert M.sensitivity.oat_additive(oat, [[1, 1], [0.5, 0]]).tolist() == [2, 0.5] and f([1, 1]) == 3
+    with pytest.raises(ValueError):
+        M.sensitivity.oat_additive(oat, [[1, 1, 1]])
+
+
+def test_sensitivity_pick_freeze():
+    AB = M.sensitivity.pick_freeze([[1, 2], [3, 4]], [[5, 6], [7, 8]])
+    assert AB.shape == (2, 2, 2) and AB[0].tolist() == [[5, 2], [7, 4]] and AB[1].tolist() == [[1, 6], [3, 8]]
+    with pytest.raises(ValueError):
+        M.sensitivity.pick_freeze([[1, 2]], [[1, 2, 3]])
+
+
+def test_sensitivity_sobol_indices():
+    r = M.sensitivity.sobol_indices([1, 3], [2, 4], [[1, 4]], n_boot=10)
+    assert r["var"] == approx(1.25) and r["first"] == approx([0.6]) and r["total"] == approx([0.2])
+    rng = np.random.default_rng(0)
+    for f, lo, first, total in ((lambda X: X[..., 0] + 2 * X[..., 1], 0, [0.2, 0.8], [0.2, 0.8]),
+                                (lambda X: X[..., 0] * X[..., 1], -1, [0, 0], [1, 1])):
+        A, B = lo + (1 - lo) * rng.random((20_000, 2)), lo + (1 - lo) * rng.random((20_000, 2))
+        r = M.sensitivity.sobol_indices(f(A), f(B), f(M.sensitivity.pick_freeze(A, B)), n_boot=200)
+        assert r["first"] == approx(first, abs=0.03) and r["total"] == approx(total, abs=0.03)
+        assert (r["first_lo"] <= r["first"]).all() and (r["first"] <= r["first_hi"]).all() and r["boot_first"].shape == (200, 2)
+    with pytest.raises(ValueError):
+        M.sensitivity.sobol_indices([1, 2], [1, 2, 3], [[1, 2]])
+
+
+def test_sensitivity_sobol_exact():
+    r = M.sensitivity.sobol_exact([[0, 1], [1, 3]])
+    assert r["mean"] == approx(5 / 4) and r["var"] == approx(19 / 16)
+    assert r["first"] == approx([9 / 19, 9 / 19]) and r["total"] == approx([10 / 19, 10 / 19])
+    g = np.linspace(0, 1, 201)                                      # Y = X1 + 2 X2 on a fine grid: 0.2 and 0.8
+    r = M.sensitivity.sobol_exact(g[:, None] + 2 * g[None, :])
+    assert r["first"] == approx([0.2, 0.8], abs=1e-3) and r["total"] == approx(r["first"])
+    with pytest.raises(ValueError):
+        M.sensitivity.sobol_exact([[1, 1], [1, 1]])
+
+
+def test_sensitivity_flip_point():
+    assert M.sensitivity.flip_point([0, 1, 2], [0, 10, 20], 15) == approx(1.5)
+    assert np.isnan(M.sensitivity.flip_point([0, 1, 2], [0, 10, 20], 25))
+    assert M.sensitivity.flip_point([0, 1, 2], [20, 10, 0], 15) == approx(0.5)
+    assert M.sensitivity.flip_point([0, 1, 2], [0, 15, 30], 15) == 1
+    with pytest.raises(ValueError):
+        M.sensitivity.flip_point([0, 0, 1], [0, 1, 2], 1)

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 180 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 181 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2020,3 +2020,11 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Independent streams: one pair of runs put the cut anywhere from {one.min():.1f} to {one.max():.1f} min; {R} runs each, {ivs[-1][*
 
 <sub>P4 · decide · `30_simulation/02_scenario_comparison/01_monte_carlo_scenario_comparison_is_the_difference_real.ipynb`</sub>
+
+### Sensitivity Analysis — Which Input Deserves Better Data?
+
+A ward manager planning winter cover has three guesses: how many patients will come (the arrival rate), how long each takes (the treatment time), and how often a shift will run one clinician short. Sensitivity analysis asks which guess, if wrong, would move the answer most. The quick way turns one guess up and down while the others stay put, like testing one dial at a time on a monitor. The thorough way lets all three guesses wobble together across their plausible ranges, thousands of times in a simulator (a computer model that sends made-up patients through the department), and then asks: if this one guess were known exactly, how much of the spread in the week's average wait would disappear? Each simulated week gives one number, the average wait of that week's patients; the spread is the variance of those numbers across all the simulated weeks, the average squared distance of each week's average from their overall mean. The share that would disappear is the guess's first-order share; add the spread it causes only in combination with the others (a slow treatment hurts most on a busy day) and you have its total share. The week's own luck (which patients arrive together, how long each needs, which shifts fall short) is treated as a fourth guess, so its share shows too, and no better data removes it. Average many weeks at each set of guesses and luck drops out: the same split, applied to that average (the expected wait), says how much of its spread each guess would remove. Last, when a decision hangs on a bar, such as rostering a fourth clinician if the expected wait is over an hour, the useful question is where each guess would have to land to flip the decision, and how much of its plausible range lies beyond that point.
+
+> 📈 *(central figure)*
+
+<sub>P4 · decide · `30_simulation/03_sensitivity/01_sensitivity_analysis_which_input_deserves_better_data.ipynb`</sub>

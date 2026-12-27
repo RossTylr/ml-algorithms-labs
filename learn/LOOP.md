@@ -1166,3 +1166,8 @@
 - Sun 27 Dec 17:46 — 31.06.01 skeptic round 2 REVISE (1 standing); review cell written, validate ✓; battery 44%; discharging. Resume at: step 8, digest
 - Sun 27 Dec 17:47 — 31.06.01 digest added; lesson merged into LESSONS bullet 30 (25 bullets); battery 44%; discharging. Resume at: step 9, ledger
 - Sun 27 Dec 17:47 — 31.06.01 ledger row added; status built; little book rebuilt; committing, then pulling origin main (PR 1 merge) before push; battery 44%; discharging. Resume at: step 11, commit + pull + push
+- Sun 27 Dec 17:49 — 31.06.01 committed (11b5d66); merged origin/main (PR 1, ac05b5e) cleanly; pytest 1725 passed and validate --all --built-only 193/193 on the merged tree; pushed; battery 43%; discharging. Resume at: step 1, next notebook
+- Sun 27 Dec 17:49 — 31.07.01 started (Adversarial Robustness, P1, teachback=false); builder launched; battery 43%; discharging. Resume at: step 2, builder
+- Sun 27 Dec 18:46 — 31.07.01 builder done (attempt 1); gates with --execute running; battery 24%; discharging. Resume at: step 3, gates
+- Sun 27 Dec 18:51 — 31.07.01 gates ✓ (13/13, exit 0, md5 unchanged; slowest cell 209 s); skeptic round 1 launched; battery 21%; discharging. Resume at: step 4, skeptic round 1
+- Sun 27 Dec 19:03 — PAUSED: battery 15%; discharging unplugged (0:30 left); 31.07.01 skeptic round 1 REVISE (4 findings) saved in scratch/31.07.01/round1.txt; notebook, shared/methods/robustness.py, tests and quiz uncommitted (gates ✓, pytest 1733 passed). Paused before the revision, which retrains Experiment 3's networks (assumption: clean boundary over the 6% line). Resume at: step 5, cp pre-revision then revising builder for 31.07.01, on "carry on"

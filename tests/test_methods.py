@@ -14733,3 +14733,89 @@ def test_sensitivity_flip_point():
     assert M.sensitivity.flip_point([0, 1, 2], [0, 15, 30], 15) == 1
     with pytest.raises(ValueError):
         M.sensitivity.flip_point([0, 0, 1], [0, 1, 2], 1)
+
+
+def test_conformal_lac_scores():
+    assert M.conformal.lac_scores([0.9, 0.2, 0.6], [1, 0, 0]) == approx([0.1, 0.2, 0.6])
+    assert M.conformal.lac_scores([[0.1, 0.9], [0.8, 0.2]], [1, 1]) == approx([0.1, 0.8])
+    with pytest.raises(ValueError):
+        M.conformal.lac_scores([0.5, 0.5], [1, 2])
+
+
+def test_conformal_conformal_quantile():
+    s = np.arange(1, 10) / 10
+    assert M.conformal.conformal_quantile(s, 0.2) == approx(0.8)
+    assert M.conformal.conformal_quantile(s, 0.05) == np.inf
+    q = M.conformal.conformal_quantile(np.vstack([s, s[::-1] + 1]), np.array([0.2, 0.05]))
+    assert q.shape == (2, 2) and q[0] == approx([0.8, np.inf]) and q[1] == approx([1.8, np.inf])
+    rng = np.random.default_rng(0)                                  # marginal coverage k/(n + 1) over many draws
+    cal, new = rng.random((20_000, 19)), rng.random(20_000)
+    hit = new <= M.conformal.conformal_quantile(cal, 0.1)
+    assert hit.mean() == approx(18 / 20, abs=0.01)
+    with pytest.raises(ValueError):
+        M.conformal.conformal_quantile(s, 1.0)
+
+
+def test_conformal_prediction_sets():
+    S = M.conformal.prediction_sets([0.05, 0.5, 0.95], 0.6)
+    assert S.tolist() == [[True, False], [True, True], [False, True]]
+    assert M.conformal.prediction_sets([0.05, 0.5, 0.95], 0.3).tolist() == [[True, False], [False, False], [False, True]]
+    assert M.conformal.prediction_sets([0.5], (0.4, 0.6)).tolist() == [[False, True]]
+
+
+def test_conformal_split_conformal():
+    r = M.conformal.split_conformal([0.1, 0.2, 0.3, 0.8, 0.6], [0, 0, 0, 1, 1], [0.25, 0.75], 0.4)
+    assert r["scores"] == approx([0.1, 0.2, 0.3, 0.2, 0.4]) and r["qhat"] == approx(0.3)
+    assert r["sets"].tolist() == [[True, False], [False, True]]
+    r = M.conformal.split_conformal([0.1, 0.2, 0.3, 0.8, 0.6], [0, 0, 0, 1, 1], [0.25, 0.75], 0.4, by_class=True)
+    assert r["qhat"] == approx((0.3, 0.4))
+    with pytest.raises(ValueError):
+        M.conformal.split_conformal([0.1, 0.2], [0, 0], [0.5], 0.4, by_class=True)
+
+
+def test_conformal_plugin_quantile():
+    assert M.conformal.plugin_quantile([0.1, 0.5, 0.8], 0.2) == approx(0.5)
+    assert M.conformal.plugin_quantile([0.1, 0.5, 0.8], 0.05) == approx(0.8)
+    assert M.conformal.plugin_quantile([[0.1, 0.5, 0.8], [0.1, 0.5, 0.8]], 0.2) == approx([0.5, 0.5])
+    rng = np.random.default_rng(2)                                  # honest chances: the plug-in cut misses about alpha
+    p = rng.beta(0.5, 2, 100_000); y = (rng.random(100_000) < p).astype(int)
+    miss = M.conformal.exceed_rate(M.conformal.lac_scores(p, y), M.conformal.plugin_quantile(p, 0.05))
+    assert miss == approx(0.05, abs=0.003)
+    with pytest.raises(ValueError):
+        M.conformal.plugin_quantile([0.5, 1.2], 0.1)
+
+
+def test_conformal_set_shares():
+    r = M.conformal.set_shares([0.05, 0.5, 0.95, 0.6], 0.6)
+    assert (r["clear"], r["refer"], r["unsure"], r["empty"]) == approx((0.25, 0.25, 0.5, 0))
+    r = M.conformal.set_shares([0.05, 0.5, 0.95, 0.6], np.array([0.6, 0.3]))
+    assert r["empty"] == approx([0, 0.5]) and r["refer"] == approx([0.25, 0.25])
+    r = M.conformal.set_shares([0.5], (0.4, 0.6))                    # by-class cuts: label 1 only
+    assert r["refer"] == 1 and r["unsure"] == 0
+    p = np.random.default_rng(3).random(500)                         # agrees with set_summary's counts
+    s = M.conformal.set_summary(M.conformal.prediction_sets(p, 0.7), np.zeros(500, int))
+    r = M.conformal.set_shares(p, 0.7)
+    assert all(r[k] == approx(s[k]) for k in ("clear", "refer", "unsure", "empty"))
+
+
+def test_conformal_set_summary():
+    S = np.array([[1, 0], [1, 1], [0, 1], [0, 0]], bool)
+    r = M.conformal.set_summary(S, [0, 1, 0, 1])
+    assert (r["coverage"], r["coverage_0"], r["coverage_1"]) == approx((0.5, 0.5, 0.5))
+    assert (r["clear"], r["refer"], r["unsure"], r["empty"]) == approx((0.25, 0.25, 0.25, 0.25))
+    assert (r["sensitivity"], r["specificity"], r["n"], r["n_1"]) == approx((1.0, 0.5, 4, 2))
+
+
+def test_conformal_coverage_distribution():
+    r = M.conformal.coverage_distribution(9, 0.2)
+    assert (r["k"], r["a"], r["b"], r["mean"]) == approx((8, 8, 2, 0.8)) and r["sd"] == approx(0.12060454)
+    assert r["dist"].mean() == approx(0.8) and M.conformal.coverage_distribution(9, 0.05)["dist"] is None
+
+
+def test_conformal_exceed_rate():
+    assert M.conformal.exceed_rate([0.1, 0.2, 0.3, 0.4], 0.25) == approx(0.5)
+    assert M.conformal.exceed_rate([0.1, 0.2, 0.3, 0.4], [0.1, 0.4, np.inf]) == approx([0.75, 0, 0])
+    rng = np.random.default_rng(1)                                  # one set's coverage follows Beta(k, n + 1 - k)
+    cov = 1 - M.conformal.exceed_rate(rng.random(200_000), M.conformal.conformal_quantile(rng.random((4000, 49)), 0.1))
+    d = M.conformal.coverage_distribution(49, 0.1)
+    assert cov.mean() == approx(d["mean"], abs=0.003) and cov.std() == approx(d["sd"], abs=0.003)

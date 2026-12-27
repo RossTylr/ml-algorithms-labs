@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 182 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 183 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2036,3 +2036,13 @@ A quartermaster has counted the casualties who reached the department on its fir
 > 📈 *This log after 1 day: plan {b_fix} from the fixed rate,\n{b_post} from posterior draws; the true 95% plan is {B_TRUE}*
 
 <sub>P5 · decide · `30_simulation/04_posterior_simulation/01_posterior_uncertainty_into_a_simulator.ipynb`</sub>
+
+## 31 — Evidence, Deployment and Trust
+
+### Conformal Prediction
+
+A screening model gives each patient a chance of disease between 0 and 1, but a clinic acts on an answer: clear, refer, or "refer, unsure". Conformal prediction turns the chance into one of those answers and attaches a promised error rate, called α (alpha): how often, on average, the answer may leave out the patient's true status. Think of a new triage nurse whose calls are audited before she works alone. Her supervisor takes a calibration set (past patients she never learned from, whose true status is known) and scores how far off each call was. For a model the score is one minus the chance it gave the status the patient really had: a healthy patient given a chance of disease of 0.233 scores 0.233; a diseased patient given 0.358 scores 0.642. Line the scores up and pick the cut that all but a share α of them sit at or below. For a new patient, each status, "no disease" and "disease", stays in the answer unless believing it would surprise the model more than the cut. Only "no disease" left: clear. Only "disease": refer. Both: unsure. Neither, which can happen when the promise is loose: an empty answer. Coverage is the share of patients whose answer contains their true status, and the promise is that coverage is at least 1 − α. It holds whether or not the model's chances are honest, as an audit judges the nurse by her results, not by how sure she felt. Three limits travel with it. It is an average over all patients, so it can hold overall and fail the diseased, a small minority; making the cut separately among the diseased and among the healthy (by-class cuts) gives each group its own promise. It is an average over the calibration sets a clinic might have drawn, and one clinic's set fixes one cut, which may be strict or loose. And new patients must arrive like the calibration patients, so that shuffling the two groups together would change nothing (exchangeable). Sensitivity is the share of diseased patients not cleared; specificity is the share of healthy patients cleared.
+
+> 📈 *Promise 0.05: conformal {ERR[*
+
+<sub>P1 · predict · `31_deployment_trust/01_conformal/01_conformal_prediction.ipynb`</sub>

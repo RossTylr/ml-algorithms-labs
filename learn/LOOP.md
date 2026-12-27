@@ -1114,3 +1114,9 @@
 - Sun 27 Dec 08:50 — 31.01.01 gates ✓ (13/13, exit 0, md5 unchanged); skeptic round 1 launched; battery 20%; charging. Resume at: step 4, skeptic round 1
 - Sun 27 Dec 08:54 — "come to pause": letting 31.01.01 skeptic round 1 finish, then pausing before the revision; battery 21%; discharging. Resume at: step 4, skeptic round 1 (running)
 - Sun 27 Dec 08:56 — PAUSED on "come to pause": 31.01.01 skeptic round 1 REVISE (4 findings) saved in scratch/31.01.01/round1.txt; notebook, shared/methods/conformal.py, tests and quiz uncommitted (gates ✓, pytest 1700 passed); battery 20%; discharging. Resume at: step 5, cp pre-revision then revising builder for 31.01.01, on "carry on"
+- Sun 27 Dec 12:25 — resumed on "carry on" (AC power); 31.01.01 pre-revision copy saved; revising builder launched (4 round-1 findings); battery 31%; charging. Resume at: step 5, revision
+- Sun 27 Dec 12:30 — 31.01.01 revision done (attempt 2; markdown only, cells 2, 15, 16); gates with --execute running; battery 33%; charging. Resume at: step 6, gates after revision
+- Sun 27 Dec 12:31 — 31.01.01 gates after revision ✓ (13/13, exit 0); skeptic round 2 launched; battery 33%; charging. Resume at: step 6, skeptic round 2
+- Sun 27 Dec 12:34 — 31.01.01 skeptic round 2 REVISE (2 standing); review cell written, validate ✓; battery 34%; charging. Resume at: step 8, digest
+- Sun 27 Dec 12:35 — 31.01.01 digest added; lesson merged into LESSONS bullet 13 (25 bullets); battery 34%; charging. Resume at: step 9, ledger
+- Sun 27 Dec 12:35 — 31.01.01 ledger row added (seconds include the 08:56–12:25 pause); status built; little book rebuilt; committing; battery 34%; charging. Resume at: step 11, commit

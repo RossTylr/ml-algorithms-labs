@@ -1,6 +1,6 @@
 # ml-algorithms-labs
 
-A curriculum of machine-learning algorithms, each taught through a clinical problem. Thirty modules, 183 notebooks — one per method — each in seven parts, every number in its prose traced to an output, and gated by a validator rather than by opinion.
+A curriculum of machine-learning algorithms, each taught through a clinical problem. Thirty-four modules, 210 notebooks — one per method — each in seven parts, every number in its prose traced to an output, and gated by a validator rather than by opinion.
 
 Built and maintained by Ross Taylor as a working health-data-science reference and a structured route through the field. Synthetic data throughout; nothing here is, or derives from, a real patient record.
 
@@ -44,6 +44,7 @@ Where a notebook recreates a known study it says so, as "in the spirit of", on s
 | Unsupervised | 07 clustering, 08 dimensionality reduction, 09 association, 10 anomaly, 11 density, 12 text, 13 graphs, 14 semi-supervised | Tier 2–3 |
 | Deep learning | 15 foundations, 16 CNNs, 17 sequences, 18 transformers, 19 generative, 20 GNNs | Tier 2–3 |
 | Advanced | 21 reinforcement learning, 22 time series, 23 Bayesian, 24 graphical models, 25 meta-learning, 26 AutoML, 27 explainability, 28 specialised | Tier 2–3 |
+| Evidence and deployment | 30 simulation, 31 evidence, deployment and trust, 32 clinical language models, 33 agents, simulators and foundation models | Tier 3 |
 
 The full table is in [INDEX.md](INDEX.md). Tier 1 is built first.
 
@@ -64,6 +65,7 @@ All synthetic, seeded, and generated from a known mechanism in `datasets/`. Ever
 | `imaging` | vision | small lesion patches with ground-truth masks |
 | `evac` | military thread | casualty-evacuation grid with terrain, threat lanes and a clock |
 | `areas` | spatial | small-area counts with spatial and unstructured risk; facility sites |
+| `ed_queue` | operations | emergency department attendance log; arrivals by hour, waits and treatment times for three clinicians |
 
 `datasets.baselines` provides rule-based clinician proxies so that "better than a clinician" has a number.
 
@@ -94,12 +96,13 @@ With Claude Code, `/build-next` runs the loop end to end: a builder fills the ne
 git clone https://github.com/RossTylr/ml-algorithms-labs.git
 cd ml-algorithms-labs
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements/base.txt
+pip install -r requirements/dev.txt
+python -m ipykernel install --user --name ml-algorithms-labs
 pytest -q
 python scripts/next.py
 ```
 
-Tier 1 needs no further dependencies. Optional extras for later modules are listed in `requirements/`. Step-by-step instructions for the first session, including Claude Code in Cursor, are in [GETTING_STARTED.md](GETTING_STARTED.md).
+That is enough for the tests and the gates. To run every built notebook, use Python 3.12 or later and install `requirements/notebooks.txt` (on a Mac, LightGBM also needs `brew install libomp`); optional extras by topic are also in `requirements/`. Step-by-step instructions for the first session, including Claude Code in Cursor, are in [GETTING_STARTED.md](GETTING_STARTED.md).
 
 ## Layout
 

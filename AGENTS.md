@@ -1,7 +1,7 @@
 # AGENTS.md — ml-algorithms-labs (Health Data Science edition)
 
 ## What this repo is
-A 30-module, 183-notebook curriculum teaching every major ML algorithm through clinical problems.
+A 34-module, 210-notebook curriculum teaching every major ML algorithm through clinical problems.
 Every notebook: one method, one clinical question, seven parts, every number traced to an output, gated.
 
 ## The one rule
@@ -81,14 +81,14 @@ P1 Diagnostics · P2 Treatment · P3 Efficacy · P4 Health tech / operations · 
 The band is in the hook. The clinical cell answers the band's question.
 
 ## Datasets (all synthetic, `datasets/__init__.py`)
-screening · admissions · trial · vitals · prescribing · cohort · notes · referrals · imaging · evac · areas · synthetic.*
+screening · admissions · trial · vitals · prescribing · cohort · notes · referrals · imaging · evac · areas · ed_queue · synthetic.*
 Each has a known generating mechanism. Use `return_truth=True` where offered to check the method against truth.
 `datasets.baselines.clinician_baseline(name, df)` gives the rule-based human yardstick for the error-analysis experiment.
 
 ## Layout
 ```
 curriculum/curriculum.yaml   manifest
-curriculum/MERGES.md         what was merged and cut on 30 Nov 26, and why the count is 183
+curriculum/MERGES.md         what was merged and cut on 30 Nov 26, and why that left 183
 scripts/contract.py          the seven parts, their tags, the clinical headings, the stub placeholders
 scripts/scaffold.py          manifest → tree + seven-part stubs + READMEs + INDEX.md
 scripts/execute.py           run a notebook in place with nbclient; print every output; save figures
@@ -104,7 +104,7 @@ scripts/library.py           library/curated.yaml + listing.txt → INDEX.md; ch
 scripts/enrich_manifest.py   one-off, idempotent: goal/gds/study/refs/error-analysis
 shared/methods/              from-scratch implementations, one module per Tier-1 family, hand-derived tests
 shared/                      plotting · evaluation · explanation · experiment · rl
-datasets/                    ten clinical generators + synthetic/
+datasets/                    twelve clinical generators + synthetic/
 NN_module/MM_topic/KK_notebook.ipynb
 tests/                       generators, shared, methods, gates, harness
 ```

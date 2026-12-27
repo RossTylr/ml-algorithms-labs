@@ -1,11 +1,12 @@
 """
-datasets — ten synthetic clinical companion datasets. All deterministic under SEED=42.
+datasets — twelve synthetic clinical companion datasets. All deterministic under SEED=42.
 
 Every generator builds its outcome from a KNOWN mechanism, so notebooks can check an algorithm against
 the truth. Nothing here is real patient data. Reference studies in curriculum.yaml are "in the spirit of".
 
     from datasets import load_screening, load_admissions, load_trial, load_vitals, load_prescribing,
-                         load_cohort, load_notes, load_referrals, load_imaging, load_evac
+                         load_cohort, load_notes, load_referrals, load_imaging, load_evac,
+                         load_areas, load_ed_queue
     from datasets import synthetic
     from datasets import load_ledger        # not a generator: this repo's own build record (29.06.01)
 """

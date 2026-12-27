@@ -245,7 +245,6 @@ def adjoint_grad(net: dict, y0, u, ts, Y, w, steps: int = 1, method: str = "rk4"
     ts = np.broadcast_to(ts, (len(Yh), ts.shape[-1])) if ts.ndim == 1 else ts
     grads = [{k: np.zeros_like(P[k]) for k in KEYS} for P in net["blocks"]]
     y, a = Yh[:, -1].copy(), np.zeros((len(Yh), Yh.shape[2]))
-    n_sub = (ts.shape[1] - 1) * steps
 
     def deriv(yy, aa, b, scale):
         """dy/dt, da/dt and the parameter increment (−h·coeff)·aᵀ∂f/∂θ, scaled per patient before summing."""

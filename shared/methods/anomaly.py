@@ -19,7 +19,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
-from scipy.stats import chi2, norm, t as t_law
+from scipy.stats import chi2, norm
+from scipy.stats import t as t_law
 
 from .classification import _svm_step, svm_kernel
 from .manifold import rp_matrix, rp_transform

@@ -5,7 +5,7 @@ synthetic data; a notebook that quotes one is quoting an assumption, not a clini
 
 One row per numeric parameter, transcribed from the generator code: `datasets/__init__.py` (`load_screening`,
 `load_admissions`, `load_trial`, `load_vitals`, `load_prescribing`, `load_cohort`, `load_notes`, `load_referrals`,
-`load_imaging`, `load_evac`, `load_areas`) and `datasets/synthetic/__init__.py` (`dose_response`, `regression_variants`,
+`load_imaging`, `load_evac`, `load_areas`, `load_ed_queue`) and `datasets/synthetic/__init__.py` (`dose_response`, `regression_variants`,
 `classification_variants`, `clustering_variants`, `time_series_variants`, `manifold_variants`, `bandit_arms`).
 Values are the defaults; a notebook may override the keyword arguments. Not listed, because they are not generators:
 `datasets/baselines.py` (rule-based clinician proxies) and `load_ledger` (this repo's own build record).

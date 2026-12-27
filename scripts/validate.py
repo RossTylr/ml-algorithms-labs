@@ -43,6 +43,7 @@ Abstention format, in a markdown cell where the figure/finding would have been:
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -295,7 +296,7 @@ def gate_results(nb, path: Path, gates: dict, execute: bool) -> list[tuple[str, 
         with tempfile.TemporaryDirectory() as tmp:
             r = subprocess.run(
                 [sys.executable, "-m", "jupyter", "nbconvert", "--to", "notebook", "--execute",
-                 "--ExecutePreprocessor.timeout=600", "--output-dir", tmp, "--output", "executed", str(path)],
+                 f"--ExecutePreprocessor.timeout={os.environ.get('G12_CELL_SECONDS', '600')}", "--output-dir", tmp, "--output", "executed", str(path)],
                 capture_output=True, text=True, cwd=ROOT,
             )
         ok = r.returncode == 0

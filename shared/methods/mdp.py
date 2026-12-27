@@ -361,7 +361,7 @@ def follow(model: dict, cells, fill) -> np.ndarray:
     Hand-derived: the 2 × 3 grid, cells (0, 0), (1, 0), (1, 1), (1, 2) with fill all up: down at state 0, right at 3
     and at 4, up elsewhere.
     """
-    plan, cols = np.asarray(fill, int).copy(), model["shape"][1]
+    plan = np.asarray(fill, int).copy()
     s = model["start"]
     for (r, c), (r2, c2) in zip(cells[:-1], cells[1:]):
         a = ACTIONS.index((r2 - r, c2 - c))

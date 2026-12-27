@@ -1147,3 +1147,12 @@
 - Sun 27 Dec 15:39 — 31.04.01 skeptic round 2 REVISE (1 standing); review cell written, validate ✓; battery 94%; discharging. Resume at: step 8, digest
 - Sun 27 Dec 15:39 — 31.04.01 digest added; lesson merged into LESSONS bullet 26 (25 bullets); battery 94%; discharging. Resume at: step 9, ledger
 - Sun 27 Dec 15:39 — 31.04.01 ledger row added; status built; little book rebuilt; committing; battery 94%; discharging. Resume at: step 11, commit
+- Sun 27 Dec 15:40 — 31.05.01 started (Federated Learning & Differential Privacy, P4, teachback=false); builder launched; battery 94%; discharging. Resume at: step 2, builder
+- Sun 27 Dec 16:13 — 31.05.01 builder done (attempt 1); gates with --execute running; battery 80%; discharging. Resume at: step 3, gates
+- Sun 27 Dec 16:14 — 31.05.01 gates ✓ (13/13, exit 0, md5 unchanged); skeptic round 1 launched; battery 79%; discharging. Resume at: step 4, skeptic round 1
+- Sun 27 Dec 16:23 — 31.05.01 skeptic round 1 REVISE (5 findings); pre-revision copy saved; revising builder launched; battery 77%; discharging. Resume at: step 5, revision
+- Sun 27 Dec 16:41 — 31.05.01 revision done (attempt 2; sensitivity 2C, federated.py gains sensitivity arg); gates with --execute running; battery 71%; discharging. Resume at: step 6, gates after revision
+- Sun 27 Dec 16:42 — 31.05.01 gates after revision ✓ (13/13, exit 0); skeptic round 2 launched; battery 70%; discharging. Resume at: step 6, skeptic round 2
+- Sun 27 Dec 16:47 — 31.05.01 skeptic round 2 REVISE (1 standing); review cell written, validate ✓; battery 69%; discharging. Resume at: step 8, digest
+- Sun 27 Dec 16:48 — 31.05.01 digest added; lesson merged into LESSONS bullet 19 (25 bullets); battery 69%; discharging. Resume at: step 9, ledger
+- Sun 27 Dec 16:48 — 31.05.01 ledger row added; status built; little book rebuilt; committing; battery 69%; discharging. Resume at: step 11, commit

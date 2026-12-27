@@ -14908,3 +14908,70 @@ def test_monitoring_first_alarm():
 def test_monitoring_alarm_rate():
     assert mo.alarm_rate(np.r_[np.ones(2, bool), np.zeros(728, bool)]) == approx(1.0)
     assert mo.alarm_rate(np.zeros((3, 10), bool)).tolist() == [0, 0, 0]
+
+
+# ── federated (31.05.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import federated as fdl  # noqa: E402
+
+
+def test_federated_clip_rows():
+    assert fdl.clip_rows([[3, 4], [0.3, 0.4]], 1) == approx(np.array([[0.6, 0.8], [0.3, 0.4]]))
+    assert fdl.clip_rows([[0, 0]], 1).tolist() == [[0, 0]]                       # a zero push is left alone
+    assert np.linalg.norm(fdl.clip_rows(np.random.default_rng(0).normal(0, 5, (50, 4)), 2), axis=1).max() <= 2 + 1e-12
+    with pytest.raises(ValueError):
+        fdl.clip_rows([[1, 1]], 0)
+
+
+def test_federated_site_gradient():
+    assert fdl.site_gradient([0, 0], [0, 1], [0, 1]) == approx([0, -0.25])
+    assert fdl.site_gradient([0, 0], [0, 1], [0, 1], clip=0.5) == approx([0.0732233, -0.1767767])
+    assert (fdl.site_gradient([0, 2], [0, 1], [0, 1], l2=1) - fdl.site_gradient([0, 2], [0, 1], [0, 1])) == approx([0, 2])
+    assert fdl.site_gradient([0.3, -0.2], [0.5, 1], [0, 1]) == approx(cl.log_loss_gradient([0.5, 1], [0, 1], [0.3, -0.2]))
+    g = np.array([fdl.site_gradient([0, 0], [0, 1], [0, 1], clip=0.5, sigma=2.0, rng=np.random.default_rng(s)) for s in range(4000)])
+    assert g.mean(0) == approx([0.0732233, -0.1767767], abs=0.03) and g.std(0) == approx([0.5, 0.5], rel=0.05)   # noise SD σC/n = 2·0.5/2
+    with pytest.raises(ValueError):
+        fdl.site_gradient([0, 0], [0, 1], [0, 1], sigma=1.0)
+
+
+def test_federated_local_train():
+    assert fdl.local_train([0, 0], [0, 1], [0, 1], 1, 1.0) == approx([0, 0.25])
+    assert fdl.local_train([0, 0], [0, 1], [0, 1], 2, 1.0) == approx([-0.0310883, 0.4689117], abs=1e-6)
+
+
+def test_federated_fedavg():
+    sites = [([0], [0]), ([1], [1])]
+    assert fdl.fedavg(sites, 1, 1, 1.0) == approx(fdl.local_train([0, 0], [0, 1], [0, 1], 1, 1.0))   # one step a round = pooled step
+    assert fdl.fedavg(sites, 1, 2, 1.0) == approx([-0.0542996, 0.3844707], abs=1e-6)
+    w, path = fdl.fedavg(sites, 3, 1, 1.0, history=True)
+    assert path.shape == (4, 2) and path[0].tolist() == [0, 0] and path[-1] == approx(w)
+    rng = np.random.default_rng(0); X = rng.normal(size=(60, 2)); y = (X[:, 0] + rng.normal(size=60) > 0).astype(float)
+    split = [(X[:20], y[:20]), (X[20:], y[20:])]
+    assert fdl.fedavg(split, 400, 1, 1.0, l2=0.1) == approx(fdl.ridge_logistic(X, y, 0.1), abs=1e-4)   # E = 1 reaches the pooled optimum
+
+
+def test_federated_ridge_logistic():
+    x, y = [0, 0, 0, 0, 1, 1, 1, 1], [0, 0, 0, 1, 0, 1, 1, 1]
+    assert fdl.ridge_logistic(x, y) == approx([-math.log(3), 2 * math.log(3)])
+    w = fdl.ridge_logistic(x, y, 0.1)
+    assert 0 < w[1] < 2 * math.log(3)
+    assert fdl.site_gradient(w, x, y, l2=0.1) == approx([0, 0], abs=1e-9)                 # the gradient vanishes there
+
+
+def test_federated_zcdp_epsilon():
+    assert fdl.zcdp_epsilon(10, 50, 1e-5) == approx(0.25 + 2 * math.sqrt(0.25 * math.log(1e5)))
+    assert fdl.zcdp_epsilon(10, 50, 1e-5) == approx(3.6431, abs=1e-4)
+    assert fdl.zcdp_epsilon(0, 50, 1e-5) == math.inf
+    assert fdl.zcdp_epsilon(5, 50, 1e-5) > fdl.zcdp_epsilon(10, 50, 1e-5)                # less noise spends more
+
+
+def test_federated_noise_multiplier():
+    assert fdl.noise_multiplier(fdl.zcdp_epsilon(10, 50, 1e-5), 50, 1e-5) == approx(10)
+    assert fdl.noise_multiplier(math.inf, 50, 1e-5) == 0
+    assert fdl.zcdp_epsilon(fdl.noise_multiplier(1.0, 100, 1e-5), 100, 1e-5) == approx(1.0)
+
+
+def test_federated_sensitivity():
+    assert fdl.zcdp_epsilon(20, 50, 1e-5, sensitivity=2) == approx(3.6431, abs=1e-4)           # Δ = 2 at σ = 20 is Δ = 1 at σ = 10
+    assert fdl.noise_multiplier(3.6431, 50, 1e-5, sensitivity=2) == approx(20, abs=1e-3)
+    assert fdl.noise_multiplier(1.0, 100, 1e-5, 2) == approx(2 * fdl.noise_multiplier(1.0, 100, 1e-5))
+    assert fdl.zcdp_epsilon(10, 50, 1e-5, sensitivity=2) > fdl.zcdp_epsilon(10, 50, 1e-5)      # replace-one spends more at the same σ

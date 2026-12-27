@@ -203,9 +203,9 @@ def tsne(X, perplexity: float = 30.0, n_iter: int = 1000, exaggeration: float = 
 
     Hand-derived: two patients always end with Q = P (two points have one pairwise distance, and q normalises it to
     ½ = p), so the final KL is 0 whatever the start. Four patients, a tight pair at (0, 0), (0, 0.1) and another at
-    (10, 0), (10, 0.1), with perplexity 1.5 and learning rate 1, finish with each pair closer on the map than either
-    is to the other pair. (At learning rate 50, the floor of the default, four patients overshoot: the default is
-    built for hundreds.)
+    (10, 0), (10, 0.1), with perplexity 1.5 and learning rate 0.3, finish with each pair closer on the map than either
+    is to the other pair. (At learning rate 1 rounding decides whether they do, and at 50, the floor of the default,
+    four patients overshoot: the default is built for hundreds.)
     """
     X = np.asarray(X, float)
     X = X[:, None] if X.ndim == 1 else X

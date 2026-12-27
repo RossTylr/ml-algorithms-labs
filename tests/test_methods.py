@@ -4800,7 +4800,7 @@ def test_manifold_tsne_gradient():
 
 def test_manifold_tsne():
     assert mf.tsne([0, 1], perplexity=1.0, n_iter=100)["kl"] == approx(0, abs=1e-9)
-    t = mf.tsne(_PAIRS, perplexity=1.5, n_iter=500, learning_rate=1)
+    t = mf.tsne(_PAIRS, perplexity=1.5, n_iter=500, learning_rate=0.3)     # at 1, rounding alone decides whether the pairs hold
     assert _pairs_kept(t["Y"]) and t["kl"] < 0.01
     from sklearn.manifold import TSNE                              # final KL within 5% of scikit-learn's exact t-SNE
     X = np.random.default_rng(1).normal(size=(300, 10))
@@ -4889,10 +4889,12 @@ def test_manifold_classical_mds():
     f = mf.classical_mds([[0, 1, 3], [1, 0, 2], [3, 2, 0]], 1)
     assert f["values"][0] == approx(42 / 9) and f["values"][1:] == approx([0, 0], abs=1e-12)
     assert np.abs(f["Y"].ravel()) == approx([4 / 3, 1 / 3, 5 / 3]) and _absr(f["Y"], [0, 1, 3])[0] == approx(1)
-    from sklearn.manifold import ClassicalMDS                             # the same map as scikit-learn's, up to sign
+    from sklearn import manifold                                          # the same map as scikit-learn's, up to sign
+    if not hasattr(manifold, "ClassicalMDS"):
+        pytest.skip("this scikit-learn has no ClassicalMDS")
     X = np.random.default_rng(0).normal(size=(80, 4))
     f = mf.classical_mds(np.linalg.norm(X[:, None] - X[None], axis=2), 2)
-    assert np.abs(np.abs(f["Y"]) - np.abs(ClassicalMDS(2).fit_transform(X))).max() < 1e-8
+    assert np.abs(np.abs(f["Y"]) - np.abs(manifold.ClassicalMDS(2).fit_transform(X))).max() < 1e-8
 
 
 def test_manifold_mds_place():

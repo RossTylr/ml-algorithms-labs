@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 179 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 180 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2012,3 +2012,11 @@ A queue simulator is a pretend shift: it takes a list of arrival times and treat
 > 📈 *At cap 20 the theory check passed while a median {med2[CAPS.index(20)]:.0f} patients per run went missing; the head count flagged {lost[-1]} on the log*
 
 <sub>P4 · predict · `30_simulation/01_simulator_trust/01_queue_simulation_can_the_simulator_be_trusted.ipynb`</sub>
+
+### Monte Carlo Scenario Comparison — Is the Difference Real?
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Independent streams: one pair of runs put the cut anywhere from {one.min():.1f} to {one.max():.1f} min; {R} runs each, {ivs[-1][*
+
+<sub>P4 · decide · `30_simulation/02_scenario_comparison/01_monte_carlo_scenario_comparison_is_the_difference_real.ipynb`</sub>

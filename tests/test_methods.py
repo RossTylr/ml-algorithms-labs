@@ -10754,6 +10754,69 @@ def test_simulation_queue_balance():
     assert (all_day["lost"] == 0).all() and all_day["in_treatment"].max() == 3 and all_day["departed"][-1] == 2_000
 
 
+
+def test_simulation_queue_rota():
+    two = M.simulation.queue_rota([0, 1, 2], [3, 3, 3], [1, 1, 2], slot=1)
+    assert two["start"].tolist() == [0, 2, 3] and two["wait"].tolist() == [0, 1, 1] and two["server"].tolist() == [0, 1, 0]
+    assert two["departure"][1] == 5                                                 # finishes past the end of its shift
+    assert M.simulation.queue_rota([0, 1, 2], [3, 3, 3], [1, 1, 1], slot=1)["start"].tolist() == [0, 3, 6]
+    x = M.simulation.queue_streams(3_000, 2.5, 1.0, seed=3)                         # a constant rota is queue_run
+    for c in (1, 3):
+        a, b = M.simulation.queue_rota(x["arrival"], x["service"], [c] * 24, slot=0.5), M.simulation.queue_run(**x, servers=c)
+        assert np.array_equal(a["start"], b["start"]) and np.array_equal(a["server"], b["server"])
+    rota = [3] * 12 + [4] * 12                                                      # an extra clinician for half of each day
+    more = M.simulation.queue_rota(x["arrival"], x["service"], rota, slot=0.25)
+    assert (more["wait"] <= M.simulation.queue_run(**x, servers=3)["wait"] + 1e-9).all()
+    hour = (more["start"] // 0.25).astype(int) % 24
+    assert (hour[more["server"] == 3] >= 12).all() and (np.diff(more["start"]) >= 0).all()
+    for bad in (([1, 0], [1, 1], [1]), ([0], [1], [0, 1]), ([-1], [1], [1]), ([0], [1], [])):
+        with pytest.raises(ValueError):
+            M.simulation.queue_rota(*bad)
+
+
+def test_simulation_queue_forward():
+    tiny = M.simulation.queue_forward([1.0], 1.0, 1, slot=1, days=1, cap=1)
+    assert tiny["wait"][0, 0] == approx(0.5 - (1 - math.exp(-2)) / 4, abs=1e-4)
+    for rate, c, wq in ((0.5, 1, 1.0), (1.0, 2, 1 / 3), (2.1, 3, M.simulation.queue_theory(2.1, 1.0, 3)["mean_wait"])):
+        out = M.simulation.queue_forward([rate] * 4, 1.0, c, slot=1, days=60, cap=150)
+        assert out["day_mean"][-1] == approx(wq, rel=1e-6) and out["tail"] < 1e-10
+    rates = 4.5 * (1 + 0.4 * np.cos(2 * np.pi * (np.arange(24) - 16) / 24))       # load_ed_queue's clock
+    out = M.simulation.queue_forward(rates, 30.0, 3, days=4)
+    assert out["wait"][0, 0] < out["wait"][1, 0] and abs(out["day_mean"][3] - out["day_mean"][2]) < 0.01
+    sw, cnt = np.zeros(24), np.zeros(24)                                            # day 0 against simulation from empty
+    from datasets import load_ed_queue
+    for s in range(400):
+        log = load_ed_queue(n=200, seed=s)
+        day0 = log[log.arrival_min < 1440]
+        np.add.at(sw, day0.arrival_hour.values, day0.wait_min.values); np.add.at(cnt, day0.arrival_hour.values, 1)
+    assert (sw.sum() / cnt.sum()) == approx(out["day_mean"][0], rel=0.08)
+    with pytest.raises(ValueError):
+        M.simulation.queue_forward([1.0], 1.0, 1, steps=3)
+
+
+def test_simulation_replication_interval():
+    one = M.simulation.replication_interval([1, 2, 3])
+    assert (one["est"], one["se"], one["df"], one["half"]) == approx((2, 1 / math.sqrt(3), 2, 2.48413771))
+    pair = M.simulation.replication_interval([3, 5, 4], [1, 2, 3], paired=True)
+    assert (pair["est"], pair["half"], pair["lo"]) == approx((2, 2.48413771, 2 - 2.48413771))
+    ind = M.simulation.replication_interval([3, 5, 4], [1, 2, 3])
+    assert (ind["est"], ind["se"], ind["df"], ind["half"]) == approx((2, 0.81649658, 4, 2.26695794))
+    w = M.statistics.welch_test([3, 5, 4.5, 7], [1, 2, 3])
+    other = M.simulation.replication_interval([3, 5, 4.5, 7], [1, 2, 3])
+    assert (other["lo"], other["hi"], other["df"]) == approx((w["lo"], w["hi"], w["df"]))
+    with pytest.raises(ValueError):
+        M.simulation.replication_interval([1])
+
+
+def test_simulation_replications_needed():
+    assert M.simulation.replications_needed(1, 1) == 7
+    r = M.simulation.replications_needed(17.0, 2.5)
+    from scipy.special import stdtrit
+    assert stdtrit(r - 1, 0.975) * 17 / math.sqrt(r) <= 2.5 < stdtrit(r - 2, 0.975) * 17 / math.sqrt(r - 1)
+    assert M.simulation.replications_needed(0, 1) == 2
+    with pytest.raises(ValueError):
+        M.simulation.replications_needed(1, 0)
+
 # ── detection ───────────────────────────────────────────────────────────────────────────────────────────────────────
 from shared.methods import detection as dtc  # noqa: E402
 

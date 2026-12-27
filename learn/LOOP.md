@@ -1081,3 +1081,12 @@
 - Sun 27 Dec 00:14 — 30.01.01 skeptic round 2 REVISE (3 standing); review cell written; G16 checked; battery 40%; discharging. Resume at: step 8, digest
 - Sun 27 Dec 00:14 — 30.01.01 digest added; lesson merged (25 bullets); battery 40%; discharging. Resume at: step 9, ledger
 - Sun 27 Dec 00:14 — 30.01.01 ledger added; status built; battery 40%; discharging. Resume at: step 11, commit
+- Sun 27 Dec 00:14 — 30.01.01 committed (3c5f104), BUILT attempts=2 skeptic=REVISE standing=3; 30.02.01 started; builder launched (attempt 1); battery 40%; discharging. Resume at: step 2, builder
+- Sun 27 Dec 00:49 — 30.02.01 builder done (attempt 1); gates with --execute running; battery 38%; discharging. Resume at: step 3, gates
+- Sun 27 Dec 00:50 — 30.02.01 gates ✓ (all pass, no W2); skeptic round 1 launched; battery 38%; discharging. Resume at: step 4, skeptic round 1
+- Sun 27 Dec 00:55 — 30.02.01 skeptic round 1 REVISE (6 findings); pre-revision copy saved; revising builder launched; battery 38%; discharging. Resume at: step 5, revision
+- Sun 27 Dec 01:07 — 30.02.01 revision done (attempt 2); gates with --execute running; battery 37%; discharging. Resume at: step 6, gates after revision
+- Sun 27 Dec 01:07 — 30.02.01 gates after revision ✓; skeptic round 2 launched; battery 37%; discharging. Resume at: step 6, skeptic round 2
+- Sun 27 Dec 01:13 — 30.02.01 skeptic round 2 REVISE (2 standing, 1 unknown); review cell written; G16 checked; battery 37%; discharging. Resume at: step 8, digest
+- Sun 27 Dec 01:13 — 30.02.01 digest added; lesson merged (25 bullets); battery 37%; discharging. Resume at: step 9, ledger
+- Sun 27 Dec 01:13 — 30.02.01 ledger added; status built; battery 37%; discharging. Resume at: step 11, commit

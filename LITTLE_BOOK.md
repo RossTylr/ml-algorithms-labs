@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 183 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 184 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2046,3 +2046,11 @@ A screening model gives each patient a chance of disease between 0 and 1, but a 
 > 📈 *Promise 0.05: conformal {ERR[*
 
 <sub>P1 · predict · `31_deployment_trust/01_conformal/01_conformal_prediction.ipynb`</sub>
+
+### Dataset Shift & Monitoring
+
+A deterioration alert reads each patient's vital signs every hour (heart rate, breathing rate, oxygen saturation or SpO2, systolic blood pressure and temperature) and rings when its chance that the patient is deteriorating passes a cut-off. It learned what deterioration looks like from one ward's records. Dataset shift is any change after go-live that makes today's records unlike those: here, new oximeter probes that read SpO2 two points high (a monitor change), or a ward that starts taking sicker patients (a case-mix change). Monitoring means checking every day whether something has shifted, and it works like a fluid balance chart. Each day gives a figure, say the ward's average SpO2. It is scored against a reference period of ordinary days as a z-score: how many usual day-to-day wobbles (standard deviations, SD) it sits above or below the usual level. Each day the score, less a small allowance, is added to a running total that may never fall below zero: ordinary days score under the allowance and drain it, a run of high days fills it. When the total reaches a line, the monitor rings and someone investigates; the running total is called a CUSUM (cumulative sum). A low line rings soon after a real change but also rings more often when nothing has changed (a false alarm); a high line does the reverse. Days to detection counts the days from a change to the first ring. Input monitoring keeps these totals for the vital signs themselves, for rises and falls, and has each day's figure that evening. Outcome monitoring keeps them, for rises only, for the alert's record: misses, the share of deteriorating hours it did not ring for (one minus sensitivity, sensitivity being the share it did ring for), and false alerts, the share of other hours it rang for (one minus specificity, specificity being the share of other hours left quiet). Those need to know who deteriorated, which is clear only days later. The vital signs can move while the alert works as well as before, and the alert can miss more while they barely move; only the outcome figures count its misses.
+
+> 📈 *Probe: median ring on day {np.median(D3[*
+
+<sub>P4 · decide · `31_deployment_trust/02_shift_monitoring/01_dataset_shift_monitoring.ipynb`</sub>

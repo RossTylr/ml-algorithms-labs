@@ -1120,3 +1120,12 @@
 - Sun 27 Dec 12:34 — 31.01.01 skeptic round 2 REVISE (2 standing); review cell written, validate ✓; battery 34%; charging. Resume at: step 8, digest
 - Sun 27 Dec 12:35 — 31.01.01 digest added; lesson merged into LESSONS bullet 13 (25 bullets); battery 34%; charging. Resume at: step 9, ledger
 - Sun 27 Dec 12:35 — 31.01.01 ledger row added (seconds include the 08:56–12:25 pause); status built; little book rebuilt; committing; battery 34%; charging. Resume at: step 11, commit
+- Sun 27 Dec 12:35 — 31.02.01 started (Dataset Shift & Monitoring, P4, teachback=false); builder launched; battery 34%; charging. Resume at: step 2, builder
+- Sun 27 Dec 13:15 — 31.02.01 builder done (attempt 1); gates with --execute running; battery 49%; charging. Resume at: step 3, gates
+- Sun 27 Dec 13:15 — 31.02.01 gates ✓ (13/13, exit 0, md5 unchanged); skeptic round 1 launched; battery 50%; charging. Resume at: step 4, skeptic round 1
+- Sun 27 Dec 13:23 — 31.02.01 skeptic round 1 REVISE (4 findings); pre-revision copy saved; revising builder launched; battery 54%; charging. Resume at: step 5, revision
+- Sun 27 Dec 13:34 — 31.02.01 revision done (attempt 2; cusum_alarms now returns rise/fall); gates with --execute running; battery 60%; charging. Resume at: step 6, gates after revision
+- Sun 27 Dec 13:34 — 31.02.01 gates after revision ✓ (13/13, exit 0); skeptic round 2 launched; battery 60%; charging. Resume at: step 6, skeptic round 2
+- Sun 27 Dec 13:39 — 31.02.01 skeptic round 2 REVISE (1 standing); review cell written, validate ✓; battery 62%; charging. Resume at: step 8, digest
+- Sun 27 Dec 13:39 — 31.02.01 digest added; lesson merged into LESSONS bullet 19 (25 bullets); battery 63%; charging. Resume at: step 9, ledger
+- Sun 27 Dec 13:40 — 31.02.01 ledger row added; status built; little book rebuilt; committing; battery 63%; charging. Resume at: step 11, commit

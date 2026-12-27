@@ -14819,3 +14819,73 @@ def test_conformal_exceed_rate():
     cov = 1 - M.conformal.exceed_rate(rng.random(200_000), M.conformal.conformal_quantile(rng.random((4000, 49)), 0.1))
     d = M.conformal.coverage_distribution(49, 0.1)
     assert cov.mean() == approx(d["mean"], abs=0.003) and cov.std() == approx(d["sd"], abs=0.003)
+
+
+# ── monitoring (31.02.01) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import monitoring as mo  # noqa: E402
+
+
+def test_monitoring_patient_table():
+    T = mo.patient_table([0, 0, 1], [[1], [np.nan], [5]], [1, 0, 0], [1, 1, 0])
+    assert T.tolist() == [[1, 1, 1, 1, 1, 1], [5, 1, 0, 0, 1, 0]]
+    with pytest.raises(ValueError):
+        mo.patient_table([0, 1], [[1], [2], [3]], [0, 0, 0], [0, 0, 0])
+
+
+def test_monitoring_day_stats():
+    assert mo.day_stats(np.array([6, 2, 1, 1, 2, 1.])) == approx([3, 0, 0.5])
+    r = mo.day_stats(np.array([[6, 2, 0, 0, 2, 1.]]))
+    assert r[0, 0] == 3 and np.isnan(r[0, 1]) and r[0, 2] == 0.5
+    T = mo.patient_table([0, 0, 1], [[1], [np.nan], [5]], [1, 0, 0], [1, 1, 0])   # agrees with the table's own sums
+    assert mo.day_stats(T.sum(0)) == approx([3, 0, 0.5])
+
+
+def test_monitoring_ward_days():
+    idx = mo.ward_days(np.random.default_rng(0), [7], [3], [0, 1], 2, 1)
+    assert idx.tolist() == [[[3, 3], [7, 7]]]
+    idx = mo.ward_days(np.random.default_rng(1), np.arange(10), np.arange(10, 20), np.full(200, 0.25), 30, 20)
+    assert idx.shape == (20, 200, 30) and (idx < 10).mean() == approx(0.25, abs=0.01)
+
+
+def test_monitoring_day_sums():
+    assert mo.day_sums([[1, 0], [0, 1], [2, 2]], [[0, 2], [1, 1]]).tolist() == [[3, 2], [0, 2]]
+    rng = np.random.default_rng(2)
+    T, idx = rng.random((50, 3)), rng.integers(0, 50, (4, 7, 5))
+    assert mo.day_sums(T, idx, chunk=3) == approx(T[idx].sum(-2))
+
+
+def test_monitoring_reference_z():
+    assert mo.reference_z([1, 3, 5, 7], 2) == approx([3 / math.sqrt(2), 5 / math.sqrt(2)])
+    z = mo.reference_z(np.array([[[1, 0], [3, 2], [5, 4]]], float), 2)       # one stream, two statistics
+    assert z.shape == (1, 1, 2) and z[0, 0] == approx([3 / math.sqrt(2)] * 2)
+    with pytest.raises(ValueError):
+        mo.reference_z([1, 2, 3], 3)
+
+
+def test_monitoring_cusum_alarms():
+    assert mo.cusum_alarms([3, 3, 0], 0.5, 2, "up")["alarm"].tolist() == [True, True, False]
+    assert mo.cusum_alarms([3, 3, 0], 0.5, 2, "up", restart=False)["alarm"].tolist() == [True, True, True]
+    assert mo.cusum_alarms([0, 1, 2, -3], 0.5, 2)["alarm"].tolist() == [False, False, True, True]
+    assert mo.cusum_alarms([0, 1, 2, -3], 0.5, 2, "up")["alarm"].tolist() == [False, False, True, False]
+    assert mo.cusum_alarms([3, np.nan, 3], 0.5, 5, "up")["alarm"].tolist() == [False, False, True]   # a missing day adds nothing
+    up, lo = pt.cusum(np.array([0, 1, 2, -3.]), 0.5)                        # matches the plain CUSUM without restart
+    r = mo.cusum_alarms(np.array([0, 1, 2, -3.]), 0.5, 2, restart=False)
+    assert r["alarm"].tolist() == ((up >= 2) | (lo >= 2)).tolist()
+    r = mo.cusum_alarms(np.array([[0, 3], [0, 3]], float), 0.5, 2, ["both", "down"])
+    assert r["over"].tolist() == [[False, False], [False, False]]
+    r = mo.cusum_alarms([0, 1, 2, -3], 0.5, 2)                              # which sum rang: S+ on day 3, S- on day 4
+    assert r["rise"][:, 0].tolist() == [False, False, True, False]
+    assert r["fall"][:, 0].tolist() == [False, False, False, True]
+    assert (r["over"] == (r["rise"] | r["fall"])).all()
+
+
+def test_monitoring_first_alarm():
+    assert mo.first_alarm([False, False, True, True]) == 3
+    assert mo.first_alarm([False, False, True, True], 2) == 5
+    assert mo.first_alarm([False, False]) == np.inf
+    assert mo.first_alarm([[True, False], [False, False]]).tolist() == [1, np.inf]
+
+
+def test_monitoring_alarm_rate():
+    assert mo.alarm_rate(np.r_[np.ones(2, bool), np.zeros(728, bool)]) == approx(1.0)
+    assert mo.alarm_rate(np.zeros((3, 10), bool)).tolist() == [0, 0, 0]

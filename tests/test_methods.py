@@ -14975,3 +14975,44 @@ def test_federated_sensitivity():
     assert fdl.noise_multiplier(3.6431, 50, 1e-5, sensitivity=2) == approx(20, abs=1e-3)
     assert fdl.noise_multiplier(1.0, 100, 1e-5, 2) == approx(2 * fdl.noise_multiplier(1.0, 100, 1e-5))
     assert fdl.zcdp_epsilon(10, 50, 1e-5, sensitivity=2) > fdl.zcdp_epsilon(10, 50, 1e-5)      # replace-one spends more at the same σ
+
+
+# ── active (31.06.01) ───────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import active as act  # noqa: E402
+
+
+def test_active_uncertainty():
+    assert act.uncertainty([0.1, 0.5, 0.8]) == approx([0.1, 0.5, 0.2])
+    p = np.linspace(0.01, 0.99, 50)
+    ent = -(p * np.log(p) + (1 - p) * np.log(1 - p))
+    assert (np.argsort(-act.uncertainty(p), kind="stable") == np.argsort(-ent, kind="stable")).all()   # entropy ranks alike
+
+
+def test_active_pick_uncertain():
+    assert act.pick_uncertain([0.1, 0.5, 0.8, 0.45], 2).tolist() == [1, 3]
+    assert act.pick_uncertain([0.1, 0.5, 0.8, 0.45], 1, available=[0, 2]).tolist() == [2]
+    assert act.pick_uncertain([0.1, 0.5, 0.8, 0.45], 1, available=np.array([True, False, True, False])).tolist() == [2]
+    assert act.pick_uncertain([0.1, 0.5, 0.8, 0.45], 2, line=0.2).tolist() == [0, 3]
+    assert act.pick_uncertain([0.4, 0.6], 1).tolist() == [0]                                   # a tie goes to the lower index
+
+
+def test_active_pick_diverse():
+    X, p = [[0], [0.1], [5], [0.2]], [0.5, 0.49, 0.3, 0.48]
+    assert act.pick_diverse(X, p, 2, shortlist=2).tolist() == [0, 2]
+    assert act.pick_diverse(X, p, 2, shortlist=1).tolist() == act.pick_uncertain(p, 2).tolist()   # shortlist 1 = top-k
+    assert act.pick_diverse(X, p, 1).tolist() == [0]
+    assert act.pick_diverse(X, p, 2, available=[1, 2, 3], shortlist=2).tolist() == [1, 2]
+
+
+def test_active_active_loop():
+    out = act.active_loop([0, 1, 2, 3], [0, 1, 0, 1], [0, 1], 3, 1, "uncertainty", 1.0)
+    assert out["order"].tolist() == [0, 1, 2] and out["n"].tolist() == [2, 3] and out["weights"].shape == (2, 2)
+    w0 = out["weights"][0]
+    assert w0[0] == approx(-0.5 * w0[1]) and w0[1] > 0                                          # p̂ = ½ at x = ½, rising
+    assert w0 == approx(fdl.ridge_logistic([0, 1], [0, 1], 0.5))                                # λ/|L| = 1/2
+    r = act.active_loop(np.arange(20.0), np.arange(20) % 2, [0, 1], 12, 5, "random", rng=np.random.default_rng(0))
+    assert r["n"].tolist() == [2, 7, 12] and len(set(r["order"].tolist())) == 12
+    d = act.active_loop(np.arange(20.0), (np.arange(20) > 9) * 1.0, [0, 19], 6, 4, "diverse", shortlist=2)
+    assert d["n"].tolist() == [2, 6] and len(set(d["order"].tolist())) == 6
+    with pytest.raises(ValueError):
+        act.active_loop([0, 1], [0, 1], [0], 2, 1, "greedy")

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 187 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 188 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2084,3 +2084,15 @@ The generator puts each patient in one of five *segments*: healthy, rising risk,
 > 📈 *Over 100 noisy steps, at epsilon 1: {E3[(1.0, 1)][:, 3].mean():.1f} (C = 1), {E3[(3.0, 1)][:, 3].mean():.1f} (C = 3); at 8: {E3[(1.0, 8)][:, 3].mean():.1f}, {E3[(3.0, 8)][:, 3].mean():.1f};\nclipping alone: {E3[(1.0, np.inf)][:, 3].mean():.1f} (C = 1), {E3[(3.0, np.inf)][:, 3].mean():.1f} (C = 3)*
 
 <sub>P4 · decide · `31_deployment_trust/05_federated_privacy/01_federated_learning_differential_privacy.ipynb`</sub>
+
+### Active Learning
+
+Think of a ward sister teaching a new triage nurse from a pile of old notes. She cannot go through 3,000 in an hour, so after every few she asks which notes would teach most next. *Active learning* is that choice made by a computer. A *label* is a clinician's verdict on a note, urgent (1) or routine (0), read here from what happened to the patient. The *model*, a *logistic regression*, gives each word a note contains and the patient's age a *weight*; their total, the *log-odds*, is squashed into a *chance* of urgent between 0 and 1. A *prior* pulls every weight towards 0, hard when labels are few and less as they accumulate, so that four labels cannot produce wild weights. A note is *flagged* when its chance is 0.2 or more: a missed urgent patient is assumed to cost as much as four needless urgent reviews, and at a chance of 0.2 the two risks balance.
+
+*Random picks* label notes in no particular order. *Uncertainty sampling* asks first about the notes whose chance is nearest 0.5, a coin toss: the model's *uncertainty* is the chance of the answer it thinks less likely, from 0 (sure) to 0.5 (no idea). A *batch* is the group of notes labelled before the model is fitted again. Notes worded alike get alike chances, so the ten most uncertain may be near-copies: one question asked ten times. A *diverse batch* shortlists the most uncertain notes, three times as many as the batch needs, starts with the most uncertain and keeps adding whichever shortlisted note is farthest from those already chosen; the *distance* between two notes grows with the words one has and the other lacks, and with their age gap. Every run starts from 10 notes labelled at random.
+
+The *generator*, the program that wrote the notes, gives each patient a *true chance* of urgent set only by the complaint and whether they are over 70: twelve *risk groups*, one chance each. Words beyond the complaint's symptoms (how long, "looks unwell") carry nothing. *Cost* counts 4 for each urgent patient not flagged and 1 for each routine patient flagged, per 1,000 notes, averaged over the true chances. *Sensitivity* is the share of urgent patients flagged; *specificity*, the share of routine patients not flagged. *AUC* is the chance that, of one urgent and one routine patient, the model gives the urgent one the higher chance (0.5 is guessing, 1 is perfect); it ignores the flag line. In Experiment 3 the clinician marks each note wrongly with a set chance, the *error rate* (0.1 or 0.2), whatever the note. Wrong marks pull what the model learns towards a half; the *correction* is meant to undo that for a known rate by subtracting the rate from each chance and dividing by 1 minus twice the rate. Against the 0.2 flag line that is the same as raising the line, to 0.26 when one mark in ten is wrong and to 0.32 when one in five is, so fewer notes are flagged. Each study is repeated on 50 *draws*, each a fresh pool with fresh starting labels; the *SE* (standard error) says how far an average over draws could move by chance. An *exploratory* arm was not planned before the study: it suggests what to test next and proves nothing.
+
+> 📈 *(central figure)*
+
+<sub>P4 · decide · `31_deployment_trust/06_active_learning/01_active_learning.ipynb`</sub>

@@ -1156,3 +1156,13 @@
 - Sun 27 Dec 16:47 — 31.05.01 skeptic round 2 REVISE (1 standing); review cell written, validate ✓; battery 69%; discharging. Resume at: step 8, digest
 - Sun 27 Dec 16:48 — 31.05.01 digest added; lesson merged into LESSONS bullet 19 (25 bullets); battery 69%; discharging. Resume at: step 9, ledger
 - Sun 27 Dec 16:48 — 31.05.01 ledger row added; status built; little book rebuilt; committing; battery 69%; discharging. Resume at: step 11, commit
+- Sun 27 Dec 16:48 — 31.06.01 started (Active Learning, P4, teachback=false); builder launched; battery 69%; discharging. Resume at: step 2, builder
+- Sun 27 Dec 17:12 — origin/main has PR 1 merged (e14f463, CI fixes; 9 commits ahead). At 31.06.01 step 11: commit, then git pull --no-rebase --no-edit origin main, run pytest, then push (never force). Check notebook imports against requirements/notebooks.txt. Resume at: step 2, builder (31.06.01)
+- Sun 27 Dec 17:21 — 31.06.01 builder done (attempt 1; imports within requirements); gates with --execute running; battery 55%; discharging. Resume at: step 3, gates
+- Sun 27 Dec 17:21 — 31.06.01 gates ✓ (13/13, exit 0, md5 unchanged); skeptic round 1 launched; battery 55%; discharging. Resume at: step 4, skeptic round 1
+- Sun 27 Dec 17:28 — 31.06.01 skeptic round 1 REVISE (4 findings); pre-revision copy saved; revising builder launched; battery 51%; discharging. Resume at: step 5, revision
+- Sun 27 Dec 17:41 — 31.06.01 revision done (attempt 2); gates with --execute running; battery 44%; discharging. Resume at: step 6, gates after revision
+- Sun 27 Dec 17:42 — 31.06.01 gates after revision ✓ (13/13, exit 0); skeptic round 2 launched; battery 44%; discharging. Resume at: step 6, skeptic round 2
+- Sun 27 Dec 17:46 — 31.06.01 skeptic round 2 REVISE (1 standing); review cell written, validate ✓; battery 44%; discharging. Resume at: step 8, digest
+- Sun 27 Dec 17:47 — 31.06.01 digest added; lesson merged into LESSONS bullet 30 (25 bullets); battery 44%; discharging. Resume at: step 9, ledger
+- Sun 27 Dec 17:47 — 31.06.01 ledger row added; status built; little book rebuilt; committing, then pulling origin main (PR 1 merge) before push; battery 44%; discharging. Resume at: step 11, commit + pull + push

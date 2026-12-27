@@ -1109,3 +1109,8 @@
 - Sun 27 Dec 04:18 — 30.04.01 digest added; lesson merged into LESSONS bullets 22 and 17 (25 bullets); battery 9%; discharging. Resume at: step 9, ledger
 - Sun 27 Dec 04:18 — 30.04.01 ledger row added; status built; little book rebuilt; committing; battery 9%; discharging. Resume at: step 11, commit
 - Sun 27 Dec 04:18 — PAUSED: battery 9%; discharging unplugged; stopped at a clean boundary after 30.04.01 rather than start a builder that would cross the 6% line (assumption, away mode). Resume at: step 1, 31.01.01 Conformal Prediction, on "carry on"
+- Sun 27 Dec 08:22 — resumed on "carry on" (AC power); 31.01.01 started (Conformal Prediction, P1, teachback=false); builder launched; battery 10%; charging. Resume at: step 2, builder
+- Sun 27 Dec 08:50 — 31.01.01 builder done (attempt 1); gates with --execute running; battery 20%; charging. Resume at: step 3, gates
+- Sun 27 Dec 08:50 — 31.01.01 gates ✓ (13/13, exit 0, md5 unchanged); skeptic round 1 launched; battery 20%; charging. Resume at: step 4, skeptic round 1
+- Sun 27 Dec 08:54 — "come to pause": letting 31.01.01 skeptic round 1 finish, then pausing before the revision; battery 21%; discharging. Resume at: step 4, skeptic round 1 (running)
+- Sun 27 Dec 08:56 — PAUSED on "come to pause": 31.01.01 skeptic round 1 REVISE (4 findings) saved in scratch/31.01.01/round1.txt; notebook, shared/methods/conformal.py, tests and quiz uncommitted (gates ✓, pytest 1700 passed); battery 20%; discharging. Resume at: step 5, cp pre-revision then revising builder for 31.01.01, on "carry on"

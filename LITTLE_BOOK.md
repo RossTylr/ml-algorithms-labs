@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 178 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 179 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2002,3 +2002,13 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P4 · predict · `28_specialised/07_evolutionary/01_genetic_algorithms_cma_es_neat.ipynb`</sub>
+
+## 30 — Simulation for Health Operations
+
+### Queue Simulation — Can the Simulator Be Trusted?
+
+A queue simulator is a pretend shift: it takes a list of arrival times and treatment times, sends each patient to the clinician who comes free first, and writes down when each patient waited, was seen and left. Before planning a rota from it, test it three ways, as you would a new electronic tracking board. First, try a day simple enough to work out on paper: one clinician, patients turning up at random at a steady average rate, treatment times varying at random around an average. For that day textbook queueing theory gives the long-run average wait (the time from arrival to the start of treatment) exactly, so the simulator must agree, give or take chance. Chance is measured by repeating the day many times with fresh dice and reporting a 95% interval: a range built so that, over many repeats, 95% of such ranges contain the true average. Second, a head count: at any moment, everyone the triage desk booked in must be waiting, in a cubicle or gone home. A simulator that mislays a patient fails the count, however sensible its averages look. Third, when someone tidies the code, replay a saved day and check each patient comes out the same. Here "the same" means "within a millionth of a minute", not "identical to the last digit", because a computer keeps a fixed number of digits and rounds after every step, so working in hours and converting back to minutes can change the last digit. Utilisation is the share of time the clinicians are busy: 0.75 means three-quarters of the time. Close to 1 there is no slack, waits swing for hours, and one run of the simulator says little.
+
+> 📈 *At cap 20 the theory check passed while a median {med2[CAPS.index(20)]:.0f} patients per run went missing; the head count flagged {lost[-1]} on the log*
+
+<sub>P4 · predict · `30_simulation/01_simulator_trust/01_queue_simulation_can_the_simulator_be_trusted.ipynb`</sub>

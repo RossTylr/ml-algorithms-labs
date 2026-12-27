@@ -1072,3 +1072,12 @@
 - Sat 26 Dec 23:21 — 29.06.01 ledger added (seconds include the 21:48–22:56 pause); status built; battery 43%; discharging. Resume at: step 11, commit
 - Sat 26 Dec 23:21 — 29.06.01 committed (41455b4), BUILT attempts=2 skeptic=REVISE standing=2; 183/183 built, validate 183/183; lane-b and lane-c worktrees and branches removed (run logs kept in scratch/lane-logs), scratch/lane removed; build complete; battery 43%; discharging. Resume at: nothing left to build
 - Sat 26 Dec 23:23 — merging curriculum/modules-30-33 (27 stubs) into main, as Ross asked on 26 Dec (memory modules-30-33: 'merge it when lane A is idle'); battery 43%; discharging. Resume at: merge modules 30–33
+- Sat 26 Dec 23:25 — modules 30–33 merged (499278d; pytest 1674, validate 183/183); scratch/lane = 30 31 32 33; 30.01.01 started; builder launched (attempt 1); battery 42%; discharging. Resume at: step 2, builder
+- Sat 26 Dec 23:47 — 30.01.01 builder done (attempt 1); gates with --execute running; battery 41%; discharging. Resume at: step 3, gates
+- Sat 26 Dec 23:47 — 30.01.01 gates ✓ (all pass, no W2); skeptic round 1 launched; battery 41%; discharging. Resume at: step 4, skeptic round 1
+- Sat 26 Dec 23:56 — 30.01.01 skeptic round 1 REVISE (6 findings); pre-revision copy saved; revising builder launched; battery 41%; discharging. Resume at: step 5, revision
+- Sun 27 Dec 00:09 — 30.01.01 revision done (attempt 2); gates with --execute running; battery 40%; discharging. Resume at: step 6, gates after revision
+- Sun 27 Dec 00:09 — 30.01.01 gates after revision ✓; skeptic round 2 launched; battery 40%; discharging. Resume at: step 6, skeptic round 2
+- Sun 27 Dec 00:14 — 30.01.01 skeptic round 2 REVISE (3 standing); review cell written; G16 checked; battery 40%; discharging. Resume at: step 8, digest
+- Sun 27 Dec 00:14 — 30.01.01 digest added; lesson merged (25 bullets); battery 40%; discharging. Resume at: step 9, ledger
+- Sun 27 Dec 00:14 — 30.01.01 ledger added; status built; battery 40%; discharging. Resume at: step 11, commit

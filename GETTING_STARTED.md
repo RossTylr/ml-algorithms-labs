@@ -15,7 +15,7 @@ Each step states which. Expected results are given so a departure is visible str
 | A2 | Cursor | File → Open Folder → `ml-algorithms-labs` | Cursor reopens in the repo; `CLAUDE.md` is picked up automatically and points to `AGENTS.md`, the single guide |
 | A3 | Terminal | `python3 -m venv .venv` | a `.venv` folder (the notebooks need Python 3.12 or later) |
 | A4 | Terminal | `source .venv/bin/activate` | prompt shows `(.venv)` |
-| A5 | Terminal | `pip install -r requirements/notebooks.txt` | a few minutes; no errors |
+| A5 | Terminal | `pip install -r requirements/notebooks.txt` | a few minutes; no errors (on a Mac, LightGBM also needs `brew install libomp`) |
 | A6 | Terminal | `python -m ipykernel install --user --name ml-algorithms-labs` | `Installed kernelspec …` — needed for gate G12 |
 | A7 | Terminal | `cp .claude/settings.local.example.json .claude/settings.local.json`, then edit the papers path in `additionalDirectories` if yours differs | no output; Claude Code now runs every command in /build-next and /skeptic without asking and can read the papers folder (the copy is git-ignored, so local edits stay local). File edits still ask unless you start claude with `--permission-mode auto` (Part C). Separately, a hook in the committed `.claude/settings.json` (and in this example) runs `ruff check --fix --quiet` on every `.py` file Claude edits or writes, in every session; it needs the ruff from A5 and fixes only what ruff can fix automatically |
 | A8 | Terminal | `pytest -q` | every test passes (the deselected ones re-execute each built notebook; they run nightly) |

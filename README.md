@@ -102,7 +102,7 @@ pytest -q
 python scripts/next.py
 ```
 
-That is enough for the tests and the gates. To run every built notebook, use Python 3.12 or later and install `requirements/notebooks.txt`; optional extras by topic are also in `requirements/`. Step-by-step instructions for the first session, including Claude Code in Cursor, are in [GETTING_STARTED.md](GETTING_STARTED.md).
+That is enough for the tests and the gates. To run every built notebook, use Python 3.12 or later and install `requirements/notebooks.txt` (on a Mac, LightGBM also needs `brew install libomp`); optional extras by topic are also in `requirements/`. Step-by-step instructions for the first session, including Claude Code in Cursor, are in [GETTING_STARTED.md](GETTING_STARTED.md).
 
 ## Layout
 

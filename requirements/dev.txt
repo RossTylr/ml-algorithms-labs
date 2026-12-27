@@ -1,4 +1,6 @@
 -r base.txt
+# the notebooks were built on pandas 3; pip would choose a lifelines that holds pandas below 3, where 14.02.01 and 29.06.01 fail
+pandas>=3.0; python_version >= "3.11"
 pytest>=8
 ruff>=0.4
 hypothesis>=6

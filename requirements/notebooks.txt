@@ -1,7 +1,5 @@
 # Everything the built notebooks import, and no more. When a notebook imports something new, add it here.
 -r dev.txt
-# the notebooks were built on pandas 3; pip would choose a lifelines that holds pandas below 3, where 14.02.01 and 29.06.01 fail
-pandas>=3.0
 xgboost>=2.0
 lightgbm>=4.0
 optuna>=3.3

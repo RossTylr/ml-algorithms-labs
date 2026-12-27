@@ -1138,3 +1138,12 @@
 - Sun 27 Dec 14:36 — 31.03.01 skeptic round 2 REVISE (2 standing); review cell written, validate ✓; battery 95%; charging. Resume at: step 8, digest
 - Sun 27 Dec 14:36 — 31.03.01 digest added; lesson merged into LESSONS bullet 22 (25 bullets); battery 95%; charging. Resume at: step 9, ledger
 - Sun 27 Dec 14:37 — 31.03.01 ledger row added; status built; little book rebuilt; committing; battery 95%; charging. Resume at: step 11, commit
+- Sun 27 Dec 14:37 — 31.04.01 started (Imputation Compared, P1, teachback=false; admissions has no labs — default: data made in the notebook or abstain); builder launched; battery 95%; charging. Resume at: step 2, builder
+- Sun 27 Dec 15:11 — 31.04.01 builder done (attempt 1; CRP from wr.admission_crp, triage score made in the notebook); gates with --execute running; battery 99%; finishing charge. Resume at: step 3, gates
+- Sun 27 Dec 15:12 — 31.04.01 gates ✓ (13/13, exit 0, md5 unchanged); skeptic round 1 launched; battery 99%; finishing charge. Resume at: step 4, skeptic round 1
+- Sun 27 Dec 15:22 — 31.04.01 skeptic round 1 REVISE (4 findings); pre-revision copy saved; revising builder launched; battery 100%; discharging. Resume at: step 5, revision
+- Sun 27 Dec 15:32 — 31.04.01 revision done (attempt 2; reference refitted to true risks); gates with --execute running; battery 98%; discharging. Resume at: step 6, gates after revision
+- Sun 27 Dec 15:33 — 31.04.01 gates after revision ✓ (13/13, exit 0); skeptic round 2 launched; battery 97%; discharging. Resume at: step 6, skeptic round 2
+- Sun 27 Dec 15:39 — 31.04.01 skeptic round 2 REVISE (1 standing); review cell written, validate ✓; battery 94%; discharging. Resume at: step 8, digest
+- Sun 27 Dec 15:39 — 31.04.01 digest added; lesson merged into LESSONS bullet 26 (25 bullets); battery 94%; discharging. Resume at: step 9, ledger
+- Sun 27 Dec 15:39 — 31.04.01 ledger row added; status built; little book rebuilt; committing; battery 94%; discharging. Resume at: step 11, commit

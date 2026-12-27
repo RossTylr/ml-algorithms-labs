@@ -2501,6 +2501,25 @@ def test_wrangling_impute_chained():
     assert all(c[0, 1] == approx(9, abs=1e-3) for c in new)
 
 
+def test_wrangling_impute_regression():
+    nan = float("nan")
+    assert wr.impute_regression([[0, 1], [1, 2], [2, 6], [3, nan]])[3, 1] == approx(8)
+    assert wr.impute_regression([[4, nan]], ref=[[0, 1], [1, 2], [2, 6]])[0, 1] == approx(10.5)
+    assert wr.impute_regression([[0, 1], [1, 2]]).tolist() == [[0, 1], [1, 2]]
+
+
+def test_wrangling_rubin_pool():
+    from scipy.stats import t as student_t
+    out = wr.rubin_pool([1, 2, 3], [0.5, 0.5, 0.5])
+    assert out["estimate"] == approx(2) and out["within"] == approx(0.5) and out["between"] == approx(1)
+    assert out["se"] == approx(1.35401, abs=1e-5) and out["df"] == approx(3.78125) and out["lam"] == approx(0.72727, abs=1e-5)
+    assert out["hi"] - 2 == approx(student_t.ppf(0.975, 3.78125) * math.sqrt(11 / 6))
+    same = wr.rubin_pool([[1.0, 5.0], [1.0, 5.0]], [[0.04, 1.0], [0.04, 1.0]])
+    assert np.isinf(same["df"]).all() and same["se"].tolist() == approx([0.2, 1.0])
+    with pytest.raises(ValueError):
+        wr.rubin_pool([1.0], [0.1])
+
+
 def test_wrangling_los_faults():
     zero = {"reversed": 0, "hours": 0, "code_999": 0}
     rec, key = wr.los_faults([2, 3, 4], rates={**zero, "reversed": 1})

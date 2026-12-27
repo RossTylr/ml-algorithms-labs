@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 185 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 186 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2062,3 +2062,11 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Case mix moved expected AUC with observed ({mc.AUC[1.0]:.3f}, {mc.expected[1.0]:.3f} at s = 1);\nthe mechanism left expected at {mm.expected[1.0]:.3f} as observed fell to {mm.AUC[1.0]:.3f}*
 
 <sub>P3 · predict · `31_deployment_trust/03_external_validation/01_external_validation_transportability.ipynb`</sub>
+
+### Imputation Compared
+
+On a ward round some patients have no CRP because nobody ordered one, yet each still needs a *risk*: the chance, out of 1, of dying in hospital. The model reads the CRP on a log scale (*ln CRP*), so a doubling counts the same at any level, and it works on the *log-odds* scale, a stretched version of risk: it gives each input a *weight*, how far one unit of that input moves the log-odds, and adds them up. *Imputation* means writing a stand-in value into the blank. The *mean fill* writes the tested patients' average ln CRP. The *regression fill* writes the ln CRP typical of tested patients like this one in age, comorbidities, type of admission and triage score. *Multiple imputation* (here MICE, multiple imputation by chained equations) writes several plausible values, each with the scatter real results have, works out the risk with each and averages them; *Rubin's rules* pool the copies' answers and widen the interval by how much the copies disagree. "+ outcome" means whether the patient died was among the facts used to fill the development records' blanks (never a new patient's, whose outcome is unknown). *Complete cases* fills nothing: the model is built from only the patients who had a CRP. Whether any stand-in is fair depends on *why* the test is missing. *At random* is a tube lost on the way to the lab. *By triage score* is a habit the notes record: fewer tests for low scores. *By the value itself* is a doctor's eye for a well patient that the notes never record: the untested then had lower CRPs than tested patients with the same notes, so a stand-in copied from those tested patients runs high. Statisticians call these missing completely at random (MCAR), missing at random (MAR, which means "explained by something recorded") and missing not at random (MNAR). A *flag*, a box ticked when the test was not ordered, lets the model learn how untested patients' risk differs, but only while tests are ordered the way they were when the model was built. Here the truth is known, because the computer made the patients and hid the CRPs itself; the true weights are the model's, worked out with every CRP from the true risks of 400,000 made-up patients. Three yardsticks: *predicted ÷ true risk* sets the average risk the model gives a group beside the group's true average (1 means they agree, above 1 too high); the *AUC* is the chance that, of one patient who dies and one who survives, the model gives the one who dies the higher risk (a half is guessing; here it is worked out from the true risks, so even the true risk itself scores only 0.7851, the most any model can reach); a *95% interval* is a range that should hold the true value in 95 of 100 repeats, and *coverage* is how often it did. The whole study is repeated on many fresh sets of records (*draws*). A *standard deviation* (SD) is how far a result typically sits from its average over draws; a result's *SE* (standard error) says how far that average could move by chance. An *odds ratio* says how many times higher the odds of dying (risk ÷ (1 − risk)) the model gives one patient than an otherwise alike one.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `31_deployment_trust/04_imputation/01_imputation_compared.ipynb`</sub>

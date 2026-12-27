@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["admission_crp", "missing_mask", "impute_mean", "impute_knn", "impute_chained", "los_faults", "tukey_fence", "cap"]
+__all__ = ["admission_crp", "missing_mask", "impute_mean", "impute_knn", "impute_regression", "impute_chained", "rubin_pool",
+           "los_faults", "tukey_fence", "cap"]
 
 SEED = 42
 # ASSUMED: ln CRP (mg/L) = 0.8 + 0.30·severity + 0.5·1[emergency] + 0.008·(age − 62) + N(0, 0.6²), floor 0.1 mg/L
@@ -139,6 +140,49 @@ def impute_knn(X, k: int = 5, ref=None) -> np.ndarray:
     return out
 
 
+def impute_regression(X, n_iter: int = 10, ref=None) -> np.ndarray:
+    """Fill each blank with its regression prediction from the patient's other columns: one completed table, no scatter.
+
+    🗣️ Plain: predict the missing CRP from everything else we know about the patient (age, comorbidities, how they came
+    in, the triage score) with a straight-line formula learnt from the patients who did have a CRP, and write the
+    prediction in. Two patients alike on everything else get the same filled value; the fill is the typical result for
+    patients like them, never an unusually high or low one.
+    💻 Developer: start from impute_mean(ref) (ref defaults to X); n_iter times, for each column j with a blank, fit
+    least squares of ref[:, j] on [1, other columns] over rows where j is observed, and replace ref's blanks in j with
+    the fitted values. With ref given, the last equations then fill X the same way from impute_mean(X, ref) (new
+    patients filled by the training equations, no refit). O(n_iter · J · (n·d² + d³)). sklearn:
+    IterativeImputer(estimator=LinearRegression(), sample_posterior=False).
+    🔬 Technical: x̃_ij = [1, x_i,-j]β̂_j, the least-squares estimate of E[x_j | x_-j] under a linear model; with one
+    incomplete column the chain has one link and converges at the first pass. The fill keeps the observed rows'
+    regression of x_j on x_-j but has no residual spread: var(x̃_j) < var(x_j), and the filled rows add no information
+    about x_j beyond x_-j. Unbiased for E[x_j | x_-j] under MAR on x_-j; under MNAR biased in the direction of the
+    blanking.
+
+    Hand-derived: X = [[0, 1], [1, 2], [2, 6], [3, nan]]: over the three complete rows x̄ = 1, ȳ = 3, Sxy = 5, Sxx = 2 →
+    slope 2.5, intercept 0.5 → fill 0.5 + 2.5·3 = 8; with ref = the first three rows, a new patient [4, nan] gets 10.5.
+    """
+    X = np.array(X, float)
+    R = X if ref is None else np.array(ref, float)
+    mR, mX = np.isnan(R), np.isnan(X)
+    cols = np.flatnonzero(mR.any(0) | mX.any(0))
+    design = lambda M, j: np.column_stack([np.ones(len(M)), np.delete(M, j, 1)])
+    Rc, par = impute_mean(R), {}
+    for _ in range(n_iter):
+        for j in cols:
+            A = design(Rc, j)
+            par[j] = np.linalg.lstsq(A[~mR[:, j]], R[~mR[:, j], j], rcond=None)[0]
+            if mR[:, j].any():
+                Rc[mR[:, j], j] = A[mR[:, j]] @ par[j]
+    if ref is None:
+        return Rc
+    Xc = impute_mean(X, ref=R)
+    for _ in range(n_iter):
+        for j in cols:
+            if mX[:, j].any():
+                Xc[mX[:, j], j] = design(Xc, j)[mX[:, j]] @ par[j]
+    return Xc
+
+
 def _norm_draw(A, y, rng, ridge=1e-5):
     """One draw of (β, σ) from the posterior of y = Aβ + N(0, σ²) under a flat prior (van Buuren 2018, Algorithm 3.1)."""
     V = np.linalg.inv(A.T @ A + ridge * np.eye(A.shape[1]))
@@ -193,6 +237,41 @@ def impute_chained(X, m: int = 5, n_iter: int = 10, seed: int = SEED, ref=None) 
                     Xc[mX[:, j], j] = design(Xc, j)[mX[:, j]] @ par[j][0] + par[j][1] * rng.standard_normal(mX[:, j].sum())
         out.append(Xc)
     return out
+
+
+def rubin_pool(estimates, variances, level: float = 0.95) -> dict:
+    """Rubin's rules: one estimate, standard error and interval from the same model fitted to each of m imputed copies.
+
+    🗣️ Plain: each completed copy of the records gives its own answer and its own margin of error. The pooled answer is
+    the average of the copies' answers. Its margin of error adds two things: the typical margin within one copy, and
+    how much the copies disagree with each other, which is the doubt the blanks themselves bring. A single filled copy
+    has only the first, so it claims more certainty than the records hold.
+    💻 Developer: Q (m,) or (m, k) estimates, U the matching squared standard errors; Q̄ = mean(Q), Ū = mean(U),
+    B = var(Q, ddof=1), T = Ū + (1 + 1/m)·B, df = (m − 1)·(1 + Ū/((1 + 1/m)·B))² (inf where B = 0); interval
+    Q̄ ± t_df·√T. Returns {"estimate", "se", "df", "lo", "hi", "within", "between", "lam"}, lam = (1 + 1/m)·B/T, the
+    share of the variance due to the blanks. Needs m ≥ 2. O(m·k).
+    🔬 Technical: Rubin (1987): with proper imputations, (Q − Q̄)/√T is approximately t with df degrees of freedom;
+    (1 + 1/m)B is the between-copy variance inflated for a finite m. Proper requires each copy drawn from the posterior
+    predictive of the blanks under a model that holds (MAR, correct conditionals, the analysis model's variables,
+    outcome included, in the imputation model); otherwise T can be right in size and the interval still miss, through
+    bias in Q̄.
+
+    Hand-derived: Q = [1, 2, 3], U = [0.5, 0.5, 0.5]: Q̄ = 2, Ū = 0.5, B = 1, T = 0.5 + 4/3 = 11/6, se = 1.35401,
+    r = (4/3)/0.5 = 8/3, df = 2·(1 + 3/8)² = 3.78125, lam = (4/3)/(11/6) = 0.72727.
+    """
+    from scipy.stats import t as student_t
+
+    Q, U = np.asarray(estimates, float), np.asarray(variances, float)
+    m = Q.shape[0]
+    if m < 2:
+        raise ValueError("Rubin's rules need at least two imputed copies")
+    qbar, ubar, b = Q.mean(0), U.mean(0), Q.var(0, ddof=1)
+    tot = ubar + (1 + 1 / m) * b
+    with np.errstate(divide="ignore", invalid="ignore"):
+        df = np.where(b > 0, (m - 1) * (1 + ubar / ((1 + 1 / m) * b)) ** 2, np.inf)
+    half = student_t.ppf((1 + level) / 2, df) * np.sqrt(tot)
+    return {"estimate": qbar, "se": np.sqrt(tot), "df": df, "lo": qbar - half, "hi": qbar + half, "within": ubar,
+            "between": b, "lam": (1 + 1 / m) * b / tot}
 
 
 def los_faults(los, seed: int = SEED, rates=None):

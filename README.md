@@ -97,6 +97,7 @@ git clone https://github.com/RossTylr/ml-algorithms-labs.git
 cd ml-algorithms-labs
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements/dev.txt
+python -m ipykernel install --user --name ml-algorithms-labs
 pytest -q
 python scripts/next.py
 ```

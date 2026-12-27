@@ -8,13 +8,15 @@ jobs:
   gate:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    strategy: {matrix: {python: ["3.10", "3.12"]}}
+    strategy: {fail-fast: false, matrix: {python: ["3.10", "3.12"]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "${{ matrix.python }}"}
       - run: pip install -r requirements/dev.txt
       - run: ruff check shared datasets scripts
+      - name: Kernel the notebooks name
+        run: python -m ipykernel install --user --name ml-algorithms-labs
       - name: Tests (default tier — not slow, not execute)
         run: pytest -q
       - run: python scripts/scaffold.py --dry-run

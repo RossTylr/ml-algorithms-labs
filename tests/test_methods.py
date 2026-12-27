@@ -10817,6 +10817,80 @@ def test_simulation_replications_needed():
     with pytest.raises(ValueError):
         M.simulation.replications_needed(1, 0)
 
+
+def test_simulation_rate_posterior():
+    p = M.simulation.rate_posterior(7, 2)
+    assert (p["shape"], p["rate"], p["mean"], p["sd"]) == approx((7.5, 2, 3.75, 1.36930639))
+    q = M.simulation.rate_posterior(0, 1, shape0=1)
+    assert (q["lo"], q["hi"]) == approx((0.02531781, 3.68887945))
+    draws = np.random.default_rng(0).gamma(p["shape"], 1 / p["rate"], 200_000)       # the interval holds 95% of draws
+    assert ((draws >= p["lo"]) & (draws <= p["hi"])).mean() == approx(0.95, abs=0.003)
+    with pytest.raises(ValueError):
+        M.simulation.rate_posterior(3, 0)
+
+
+def test_simulation_rate_predictive():
+    assert M.simulation.rate_predictive([0, 1, 2], 1, 1, 1).tolist() == approx([0.5, 0.25, 0.125])
+    assert float(M.simulation.rate_predictive(0, 1, 7.5, 2)) == approx(0.04778764)
+    k = np.arange(2000)
+    p = M.simulation.rate_predictive(k, 24, 8.5, 2.17)
+    mean = 8.5 * 24 / 2.17
+    assert p.sum() == approx(1, abs=1e-9) and (p * k).sum() == approx(mean)
+    assert (p * (k - mean) ** 2).sum() == approx(mean + 8.5 * 24 ** 2 / 2.17 ** 2)       # chance plus rate uncertainty
+    rng = np.random.default_rng(1)                                                     # draws pushed through Poisson counts
+    sim_k = rng.poisson(rng.gamma(8.5, 1 / 2.17, 200_000) * 24)
+    assert np.abs(np.bincount(sim_k, minlength=2000)[:2000] / 200_000 - p).max() < 0.002
+    with pytest.raises(ValueError):
+        M.simulation.rate_predictive(-1, 1, 1, 1)
+
+
+def test_simulation_profile_arrivals():
+    t = M.simulation.profile_arrivals([0.5, 1.5, 3, 4], [1, 2], slot=1)
+    assert t.tolist() == approx([0.5, 1.25, 2, 3])
+    assert M.simulation.profile_arrivals([0.5, 1.5, 3, 4], [1, 2], slot=1, until=2.5)[-1] == np.inf
+    w = np.cumsum(np.random.default_rng(2).standard_exponential((3, 50)), 1)
+    assert np.allclose(M.simulation.profile_arrivals(w, [2.0] * 5), w / 2 * 60)          # a constant rate is a rescaling
+    from datasets import load_ed_queue                                                 # the generator's own arrivals
+    log, truth = load_ed_queue(n=300, seed=5, return_truth=True)
+    door = np.random.default_rng(np.random.SeedSequence(5).spawn(2)[0])
+    mine = M.simulation.profile_arrivals(np.cumsum(door.standard_exponential(300)), truth["arrivals_per_hour"])
+    assert np.allclose(mine, log.arrival_min.values)
+    with pytest.raises(ValueError):
+        M.simulation.profile_arrivals([1.0], [1, 0])
+
+
+def test_simulation_queue_run_many():
+    r = M.simulation.queue_run_many([[0, 1, 2], [0, 1, np.inf]], [[3, 3, 3], [3, 3, 3]], 1)
+    assert r["start"].tolist() == [[0, 3, 6], [0, 3, np.inf]] and r["wait"][0].tolist() == [0, 2, 4]
+    assert np.isnan(r["wait"][1, 2]) and r["server"][1, 2] == -1
+    two = M.simulation.queue_run_many([[0, 1, 2]], [[3, 3, 3]], 2)
+    assert two["start"].tolist() == [[0, 1, 3]] and two["server"].tolist() == [[0, 1, 0]]
+    rng = np.random.default_rng(3)                                                     # every row is queue_run on that row
+    a = np.cumsum(rng.standard_exponential((6, 80)), 1) * 0.4
+    a[2, 50:], a[5, 10:] = np.inf, np.inf
+    s = rng.standard_exponential((6, 80))
+    many = M.simulation.queue_run_many(a, s, 3)
+    for row in range(6):
+        k = np.isfinite(a[row])
+        one = M.simulation.queue_run(a[row, k], s[row, k], 3)
+        assert np.array_equal(one["start"], many["start"][row, k]) and np.array_equal(one["server"], many["server"][row, k])
+    for bad in (([[1, 0]], [[1, 1]]), ([[0, np.inf, 1]], [[1, 1, 1]]), ([0, 1], [1, 1]), ([[0, 1]], [[1, -1]])):
+        with pytest.raises(ValueError):
+            M.simulation.queue_run_many(*bad)
+
+
+def test_simulation_present_on_arrival():
+    assert M.simulation.present_on_arrival([0, 1, 2], [3, 5, 7]).tolist() == [1, 2, 3]
+    assert M.simulation.present_on_arrival([0, 1, 2], [1.5, 5, 7]).tolist() == [1, 2, 2]
+    x = M.simulation.queue_streams(400, 2.5, 1.0, seed=4)                              # against queue_balance's head count
+    run = M.simulation.queue_run(**x, servers=3)
+    b = M.simulation.queue_balance(x["arrival"], run, x["arrival"])
+    assert np.array_equal(M.simulation.present_on_arrival(x["arrival"], run["departure"]), b["waiting"] + b["in_treatment"])
+    pad = M.simulation.present_on_arrival([[0, 1, np.inf]], [[3, 5, np.inf]])
+    assert pad.tolist() == [[1, 2, 0]]
+    with pytest.raises(ValueError):
+        M.simulation.present_on_arrival([0, 1], [1])
+
 # ── detection ───────────────────────────────────────────────────────────────────────────────────────────────────────
 from shared.methods import detection as dtc  # noqa: E402
 

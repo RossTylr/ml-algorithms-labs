@@ -6,6 +6,9 @@ the same clinic; queue_balance counts the patients at any moment, so that one th
 queue_rota lets the number of clinicians follow a shift pattern; queue_forward gives exact expected waits hour by hour for a
 clinic whose arrival rate follows the clock; replication_interval and replications_needed turn independent runs of two
 scenarios into a confidence interval for the gap between them, and say how many runs a given width takes.
+rate_posterior and rate_predictive turn a count of arrivals into a gamma posterior for the rate, and the chance of each
+count to come; profile_arrivals, queue_run_many and present_on_arrival run many weeks at once, each at its own rate, so
+that draws from that posterior can be pushed through the queue (30.04.01).
 
 This is Monte Carlo: independent draws pushed through a model. It is not MCMC, which draws from a posterior by a chain.
 datasets.load_ed_queue uses queue_run, so the data and the notebooks share one engine. Times are in any one unit, used
@@ -18,7 +21,8 @@ import heapq
 import numpy as np
 
 __all__ = ["queue_streams", "queue_run", "queue_theory", "queue_balance", "queue_rota", "queue_forward",
-           "replication_interval", "replications_needed"]
+           "replication_interval", "replications_needed", "rate_posterior", "rate_predictive", "profile_arrivals",
+           "queue_run_many", "present_on_arrival"]
 
 
 def queue_streams(n: int, arrival_rate: float, service_mean: float, seed: int = 42) -> dict:
@@ -275,3 +279,153 @@ def replications_needed(sd: float, half_width: float, level: float = 0.95, r_min
         if r > r_max:
             raise ValueError(f"more than {r_max} runs needed")
     return r
+
+
+def rate_posterior(count, exposure, shape0: float = 0.5, rate0: float = 0.0, level: float = 0.95) -> dict:
+    """What the arrival rate could be, after counting arrivals: a gamma distribution over the rate.
+
+    🗣️ Plain: count the casualties who came in a known stretch of time. The count divided by the time is one guess at
+    the rate, but a short count could have come from a quieter or a busier rate. This gives every rate a weight for how
+    well it explains the count, and a range that holds the rate with the stated probability under the model.
+    💻 Developer: shape = shape0 + count, rate = rate0 + exposure (exposure in the units the rate is per). Returns {shape,
+    rate, mean, sd, lo, hi}; lo and hi are the equal-tailed level interval. Draw from it with
+    rng.gamma(shape, 1 / rate, size). O(1).
+    🔬 Technical: arrivals Poisson with mean θ·E over exposure E; prior Gamma(a₀, b₀) (rate parametrisation); posterior
+    Gamma(a₀ + N, b₀ + E), mean (a₀ + N)/(b₀ + E), sd √(a₀ + N)/(b₀ + E). The default a₀ = ½, b₀ = 0 is Jeffreys'
+    prior, improper but with a proper posterior once E > 0.
+
+    Hand-derived: 7 arrivals in 2 hours, Jeffreys: shape 7.5, rate 2, mean 3.75, sd √7.5/2 = 1.36930639. No arrivals in
+    1 hour with shape0 = 1: Gamma(1, 1), so lo = −ln 0.975 = 0.02531781 and hi = −ln 0.025 = 3.68887945.
+    """
+    from scipy.special import gammaincinv
+    if count < 0 or exposure < 0 or shape0 <= 0 or rate0 < 0 or rate0 + exposure <= 0:
+        raise ValueError("count and exposure must not be negative, shape0 must be positive, and rate0 + exposure positive")
+    a, b = shape0 + count, rate0 + exposure
+    return {"shape": float(a), "rate": float(b), "mean": a / b, "sd": float(np.sqrt(a)) / b,
+            "lo": float(gammaincinv(a, (1 - level) / 2)) / b, "hi": float(gammaincinv(a, (1 + level) / 2)) / b}
+
+
+def rate_predictive(k, exposure, shape: float, rate: float):
+    """The chance of exactly k arrivals in the time to come, when the rate itself is only known as a gamma posterior.
+
+    🗣️ Plain: if the rate were known, the next count would vary only by chance. When the rate is an estimate, a busier
+    or a quieter rate is also possible, so very low and very high counts become more likely than chance alone allows.
+    💻 Developer: k is one count or several; exposure is the time to come in the rate's units; shape and rate are
+    rate_posterior's. Returns the probability of each k (the negative binomial), computed in logs. O(len(k)).
+    🔬 Technical: K | θ ~ Poisson(θt), θ ~ Gamma(α, β): P(K = k) = Γ(k + α)/(Γ(α) k!) · (β/(β + t))^α · (t/(β + t))^k,
+    mean αt/β, variance αt/β + αt²/β² (chance plus rate uncertainty: E[Var(K | θ)] + Var(E[K | θ])).
+
+    Hand-derived: α = 1, β = 1, t = 1 gives P(k) = (1/2)^(k+1): 0.5, 0.25, 0.125 for k = 0, 1, 2. α = 7.5, β = 2,
+    t = 1: P(0) = (2/3)^7.5 = 0.04778764.
+    """
+    from scipy.special import gammaln
+    k = np.asarray(k, float)
+    if (k < 0).any() or exposure <= 0 or shape <= 0 or rate <= 0:
+        raise ValueError("k must not be negative; exposure, shape and rate must be positive")
+    logp = (gammaln(k + shape) - gammaln(shape) - gammaln(k + 1) + shape * np.log(rate / (rate + exposure))
+            + k * np.log(exposure / (rate + exposure)))
+    return np.exp(logp)
+
+
+def profile_arrivals(work, rates, slot: float = 60.0, until: float = np.inf) -> np.ndarray:
+    """Arrival times for a door whose rate follows the clock, from a stream of equally spaced-out random steps.
+
+    🗣️ Plain: imagine a clock that runs fast in the busy afternoon and slow at night. Patients arrive at random but
+    evenly on that clock; read back on the wall clock, they bunch where the rate is high. Feeding the same random steps
+    through a busier version of the clock gives the same patients, only closer together.
+    💻 Developer: work is the running total of standard exponential gaps (any shape: one row per run); rates[j] is the
+    expected arrivals in slot j, repeating every len(rates) slots from time 0. Returns arrival times of the same shape;
+    work beyond the expected arrivals up to until (or beyond the last finite work, when until is infinite) gives inf, so
+    rows can be padded. O(size of work · log slots).
+    🔬 Technical: time change of a unit-rate Poisson process: t_i = Λ⁻¹(W_i) with Λ(t) the cumulative expected arrivals,
+    piecewise linear over slots, so the t_i are a Poisson process with rate λ_j/slot in slot j. Scaling rates by c gives
+    the same W_i through Λ_c = cΛ, a common-random-numbers coupling across rates.
+
+    Hand-derived: rates [1, 2], slot 1: work 0.5, 1.5, 3, 4 gives times 0.5, 1.25, 2, 3 (Λ is 1 at time 1, 3 at time 2,
+    4 at time 3); with until 2.5 the last becomes inf.
+    """
+    w = np.asarray(work, float)
+    r = np.asarray(rates, float)
+    if r.ndim != 1 or len(r) == 0 or (r <= 0).any() or slot <= 0:
+        raise ValueError("rates must be positive, one per slot, and slot positive")
+    finite = w[np.isfinite(w)]
+    if (finite < 0).any():
+        raise ValueError("work must not be negative")
+    top = until / slot if np.isfinite(until) else (finite.max() if finite.size else 0.0) / r.min() + 1
+    slots = np.arange(int(np.ceil(top)) + 1)
+    cum = np.r_[0.0, np.cumsum(r[slots[:-1] % len(r)])]
+    t = np.interp(w, cum, slots * slot)
+    t[~(w <= cum[-1])] = np.inf
+    t[t > until] = np.inf
+    return t
+
+
+def queue_run_many(arrival, service, servers: int = 1) -> dict:
+    """Many independent runs of the same waiting room at once, one run per row: queue_run, vectorised over runs.
+
+    🗣️ Plain: the same rules as queue_run (first come first served, the clinician who comes free first takes the next
+    patient), applied to thousands of separate weeks side by side, so that thousands of plausible weeks cost seconds.
+    💻 Developer: arrival and service are R × n; row r is one run, its arrivals in time order, padded at the end with inf
+    for patients who never come (rows can hold different numbers of patients). One pass over the n columns, each a
+    vectorised step over the R rows: O(R·n·servers) time, O(R·n) memory. Returns {start, wait, departure, server}, R × n;
+    padded entries get start and departure inf, wait nan, server −1.
+    🔬 Technical: per row the G/G/c first-come-first-served recursion of queue_run, start_i = max(a_i, min_k F_k), then
+    F_k ← start_i + s_i; ties go to the lowest-numbered clinician, as in queue_run's heap, so every row equals queue_run
+    on that row's finite entries, clinicians included.
+
+    Hand-derived: rows [0, 1, 2] and [0, 1, inf], each patient needing 3, one clinician: starts [0, 3, 6] and [0, 3, inf],
+    waits [0, 2, 4] and [0, 2, nan]. Two clinicians, first row: starts [0, 1, 3], clinicians [0, 1, 0].
+    """
+    a, s = np.asarray(arrival, float), np.asarray(service, float)
+    if a.ndim != 2 or a.shape != s.shape:
+        raise ValueError("arrival and service must be two-dimensional (runs × patients) and the same shape")
+    if servers < 1:
+        raise ValueError("servers must be at least 1")
+    came = np.isfinite(a)
+    with np.errstate(invalid="ignore"):
+        late = (np.diff(np.where(came, a, np.inf), axis=1) < 0).any()
+    if late or (came[:, 1:] & ~came[:, :-1]).any():
+        raise ValueError("each row's arrivals must be in time order, padded with inf only at the end")
+    if (s[came] < 0).any() or np.isnan(a).any():
+        raise ValueError("service times must not be negative, and arrivals must not be nan")
+    R, n = a.shape
+    free, rows = np.full((R, servers), -np.inf), np.arange(R)
+    start, who = np.empty((R, n)), np.empty((R, n), int)
+    s = np.where(came, s, 0.0)
+    for i in range(n):
+        k = free.argmin(1)
+        f = free[rows, k]
+        begin = np.maximum(a[:, i], f)                       # inf for a patient who never comes
+        start[:, i], who[:, i] = begin, np.where(came[:, i], k, -1)
+        free[rows, k] = np.where(came[:, i], begin + s[:, i], f)
+    wait = np.where(came, start - np.where(came, a, 0.0), np.nan)
+    return {"start": start, "wait": wait, "departure": np.where(came, start + s, np.inf), "server": who}
+
+
+def present_on_arrival(arrival, departure) -> np.ndarray:
+    """How many patients are in the department just after each one arrives, the new arrival included.
+
+    🗣️ Plain: every time someone comes through the door, count heads: those waiting plus those being treated. The
+    number of beds or stretcher spaces a stretch of time needs is the largest of these counts, because the count only
+    goes up when someone arrives.
+    💻 Developer: arrival and departure are one run (length n) or many (R × n, padded with inf arrivals as in
+    queue_run_many). Per row, arrivals so far minus departures so far, by binary search: O(R·n log n). Returns integer
+    counts of the same shape; padded entries get 0.
+    🔬 Technical: N(t) = #{j : a_j ≤ t < d_j}, evaluated at t = a_i: #{j : a_j ≤ a_i} − #{j : d_j ≤ a_i}. N(t) is
+    right-continuous and rises only at arrivals, so sup over [u, v) of N is the larger of N(u) and the largest N(a_i)
+    with u ≤ a_i < v. It equals queue_balance's waiting + in_treatment at each arrival time.
+
+    Hand-derived: arrivals 0, 1, 2 leaving at 3, 5, 7: counts 1, 2, 3. Leaving at 1.5, 5, 7 instead: 1, 2, 2 (the first
+    has gone by time 2).
+    """
+    a, d = np.asarray(arrival, float), np.asarray(departure, float)
+    if a.shape != d.shape or a.ndim not in (1, 2):
+        raise ValueError("arrival and departure must be the same shape, one run or runs × patients")
+    one = a.ndim == 1
+    a, d = np.atleast_2d(a), np.atleast_2d(d)
+    came = np.isfinite(a)
+    d = np.where(came, d, np.inf)
+    ar, dr, out = np.sort(a, 1), np.sort(d, 1), np.zeros(a.shape, int)
+    for r in range(a.shape[0]):
+        out[r] = np.searchsorted(ar[r], a[r], side="right") - np.searchsorted(dr[r], a[r], side="right")
+    return np.where(came, out, 0)[0] if one else np.where(came, out, 0)

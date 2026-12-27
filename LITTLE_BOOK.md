@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 181 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 182 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2028,3 +2028,11 @@ A ward manager planning winter cover has three guesses: how many patients will c
 > 📈 *(central figure)*
 
 <sub>P4 · decide · `30_simulation/03_sensitivity/01_sensitivity_analysis_which_input_deserves_better_data.ipynb`</sub>
+
+### Posterior Uncertainty into a Simulator
+
+A quartermaster has counted the casualties who reached the department on its first day and must order stretcher spaces for next week. The count is a clue to the casualty rate (the average number arriving an hour), not the rate itself: a quiet day can come from a busy week, as a few coin tosses can show more heads than the coin's lean would give. A simulator is a computer model that sends made-up casualties, one after another, through the department's three clinicians and reports, for each made-up week, its bed requirement: the most casualties present at once, waiting or being treated. Run it many times at one rate and the weeks still differ, because which hours the casualties bunch in and how long each one needs are left to chance; call that run-to-run chance. The fixed-rate way runs every simulated week at the rate the count suggests, as if that rate were known exactly. The posterior way starts from a prior, the belief about the rate held before any counting, kept here so vague that it weighs no more than half a casualty. The count turns the prior into the posterior distribution: a list of rates, each weighted by how well it explains what was counted. Each simulated week then gets its own rate drawn from that list. Either way, the plan is the number of spaces that would have held the busiest moment in 95 of every 100 simulated weeks (the 95th percentile). A plan holds a real week if no casualty that week finds every space taken. Set against the spaces left empty at the week's busiest moment (idle spaces), a shortfall can be counted two ways: casualties over the plan at that busiest moment, or every casualty in the week who arrives to find every space taken. If the simulated weeks matched the real ones, aiming for 95 weeks in 100 would be the cheapest plan when one casualty over the plan at the busiest moment costs as much as 19 idle spaces; that price says nothing about the second count. The spread of the simulated weeks (their variance: the average squared distance from their mean) splits in two: what would remain if the rate were known exactly (chance), and what knowing it would remove (rate uncertainty). Each way is tried on 300 simulated deployments; a standard error (SE) is how far an average over 300 would typically move if another 300 were run. Re-running a calculation on the simulated weeks picked again at random, repeats allowed, shows how much of a result is simulation noise rather than the deployment.
+
+> 📈 *This log after 1 day: plan {b_fix} from the fixed rate,\n{b_post} from posterior draws; the true 95% plan is {B_TRUE}*
+
+<sub>P5 · decide · `30_simulation/04_posterior_simulation/01_posterior_uncertainty_into_a_simulator.ipynb`</sub>

@@ -1,4 +1,5 @@
-"""G12 — every notebook with status built or accepted executes clean under nbconvert. Nightly tier (`execute`)."""
+"""G12 — every notebook with status built or accepted executes clean under nbconvert. Nightly tier (`execute`).
+NOTEBOOK_PART="2/8" runs the second of eight equal shares, so that CI can spread them over several machines."""
 import json
 import os
 import subprocess
@@ -19,7 +20,8 @@ def _built():
                 meta = json.load(open(os.path.join(d, f)))["metadata"].get("ml_mastery", {})
                 if meta.get("status") in ("built", "accepted"):
                     out.append(pytest.param(os.path.join(rel, f), id=meta["id"]))
-    return out
+    part, parts = map(int, os.environ.get("NOTEBOOK_PART", "1/1").split("/"))
+    return out[part - 1::parts]
 
 @pytest.mark.execute
 @pytest.mark.parametrize("path", _built())

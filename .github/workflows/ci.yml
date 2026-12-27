@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "${{ matrix.python }}"}
-      - run: pip install -r requirements/base.txt pytest ruff
+      - run: pip install -r requirements/dev.txt
       - run: ruff check shared datasets scripts
       - name: Tests (default tier — not slow, not execute)
         run: pytest -q
@@ -23,12 +23,21 @@ jobs:
   nightly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: {part: [1, 2, 3, 4, 5, 6, 7, 8]}   # one job re-running every notebook passes GitHub's 6-hour limit
+    env:
+      NOTEBOOK_PART: "${{ matrix.part }}/8"
+      G12_CELL_SECONDS: "3600"   # these machines are about half as fast as the one the notebooks are built on
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -r requirements/base.txt pytest
+      - run: pip install -r requirements/notebooks.txt
       - name: Kernel the notebooks name (G12)
         run: python -m ipykernel install --user --name ml-algorithms-labs
-      - name: Tests (every tier)
-        run: pytest -m "slow or execute or not slow"
+      - name: Re-run this part's notebooks (G12)
+        run: pytest -m execute --durations=0
+      - name: Tests (default and slow tiers)
+        if: ${{ !cancelled() && matrix.part == 1 }}
+        run: pytest -m "not execute"

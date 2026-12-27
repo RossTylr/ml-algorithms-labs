@@ -1108,3 +1108,4 @@
 - Sun 27 Dec 04:17 — 30.04.01 skeptic round 2 REVISE (3 standing); review cell written, validate ✓; battery 9%; discharging. Resume at: step 8, digest
 - Sun 27 Dec 04:18 — 30.04.01 digest added; lesson merged into LESSONS bullets 22 and 17 (25 bullets); battery 9%; discharging. Resume at: step 9, ledger
 - Sun 27 Dec 04:18 — 30.04.01 ledger row added; status built; little book rebuilt; committing; battery 9%; discharging. Resume at: step 11, commit
+- Sun 27 Dec 04:18 — PAUSED: battery 9%; discharging unplugged; stopped at a clean boundary after 30.04.01 rather than start a builder that would cross the 6% line (assumption, away mode). Resume at: step 1, 31.01.01 Conformal Prediction, on "carry on"

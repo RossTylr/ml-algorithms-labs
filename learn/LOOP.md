@@ -1197,3 +1197,7 @@
 - Mon 28 Dec 20:25 — 31.09.01 skeptic round 2 had stopped at 10:5x on the weekly usage limit (reset 19:00); resumed on "carry on"; battery 57%; discharging. Resume at: step 6, skeptic round 2
 - Mon 28 Dec 20:26 — 31.09.01 skeptic round 2 PASS (0 standing; U1 LEVEL dropped); no review cell; battery 55%; discharging. Resume at: step 8, digest and lesson
 - Mon 28 Dec 20:27 — 31.09.01 digest, lesson (bullet 17), ledger row, status built; battery 55%; discharging. Resume at: step 11, little book and commit
+- Mon 28 Dec 20:27 — 31.10.01 started (Uplift & Heterogeneous Treatment Effects, P2); builder launched; battery 55%; discharging. Resume at: step 2, builder
+- Mon 28 Dec 21:25 — 31.10.01 builder done (gates ✓ per builder); gates with --execute running; battery 20%; discharging. Resume at: step 3, gates
+- Mon 28 Dec 21:30 — 31.10.01 gates ✓ (13/13, exit 0, md5 unchanged); skeptic round 1 launched; tests running; battery 18%; discharging. Resume at: step 4, skeptic round 1
+- Mon 28 Dec 21:39 — 31.10.01 skeptic round 1 REVISE (4 findings: F1 LEVEL cost rules, F2 forest = T-learner only at 0.25/0.3, F3 Plain 'inward', F4 AMRHEIN 2-SE pass mark); pre-revision copy saved; tests 1751 passed. PAUSED on battery: 14% unplugged, 0:28 left, revision would cross 6% (assumption: pause at a clean boundary before a heavy step). Resume at: step 5, revision (launch the revising builder with the exact line)

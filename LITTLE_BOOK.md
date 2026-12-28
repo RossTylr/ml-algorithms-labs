@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 189 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 190 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2110,3 +2110,11 @@ A flip from clear to lesion is a *false alarm*; from lesion to clear, a *miss*. 
 > 📈 *Clear calls flipped to lesion: medians iterated {np.median(e_it[cT == 0]):.4f},\none-step {np.median(e_one[cT == 0]):.4f}, random {np.median(e_rnd[:, cT == 0]):.4f}*
 
 <sub>P1 · predict · `31_deployment_trust/07_adversarial/01_adversarial_robustness.ipynb`</sub>
+
+### Serving & Training-Serving Skew
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *(central figure)*
+
+<sub>P4 · explain · `31_deployment_trust/08_serving_skew/01_serving_training_serving_skew.ipynb`</sub>

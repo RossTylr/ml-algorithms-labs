@@ -15091,3 +15091,45 @@ def test_robustness_adversarial_fit():
     assert all(np.allclose(p, q) for p, q in zip(cv._params(a["net"]), cv._params(b)))
     c = rob.adversarial_fit(X, y, 0.04, blocks=((4, 3, 2),), epochs=3, batch=16, warmup=2, clean=0.5, steps=3, seed=5)
     assert c["eps"] == approx([0.02, 0.04, 0.04]) and c["loss"].shape == (3,)
+
+
+# ── serving (31.08.01) ──────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import serving as sv  # noqa: E402
+
+
+def test_serving_fit_scaler():
+    s = sv.fit_scaler([[1, 5], [3, 5]])
+    assert s["mean"] == approx([2, 5]) and s["sd"] == approx([1, 1])
+    assert sv.fit_scaler([[7, -2]])["sd"] == approx([1, 1])                              # one row: no spread, divided by 1
+    c = sv.fit_scaler([[0.1], [0.1], [0.1]])
+    assert c["sd"][0] == 1 and (sv.scale([[0.1], [0.1], [0.1]], c) == 0).all()          # constant column: exactly 0, not rounding noise
+
+
+def test_serving_scale():
+    assert sv.scale([[4, 5]], {"mean": [2, 5], "sd": [1, 1]}) == approx(np.array([[2, 0]]))
+    X = np.random.default_rng(0).normal(3, 2, (50, 2)); s = sv.fit_scaler(X)
+    assert sv.scale(X[:5], s) == approx(sv.scale(X, s)[:5])                               # a row's value ignores its neighbours
+
+
+def test_serving_refit_scale():
+    assert sv.refit_scale([[1], [3], [10]], [0, 0, 1]) == approx(np.array([[-1], [1], [0]]))
+    X = np.random.default_rng(1).normal(0, 1, (6, 3))
+    assert sv.refit_scale(X, np.arange(6)) == approx(np.zeros((6, 3)))                  # scored one at a time: all 0
+    assert sv.refit_scale(X, np.zeros(6)) == approx(sv.scale(X, sv.fit_scaler(X)))      # one batch: that batch's own z
+    b = np.array([2, 0, 2, 1, 0, 2]); R = sv.refit_scale(X, b)
+    assert all(np.allclose(R[b == g], sv.scale(X[b == g], sv.fit_scaler(X[b == g]))) for g in (0, 1, 2))
+
+
+def test_serving_parity_check():
+    r = sv.parity_check([[0, 1], [2, 3]], [[0, 1], [2, 3.5]], weights=[1, 2])
+    assert r["mismatch"].tolist() == [False, True] and r["share"] == approx(0.5) and r["first"] == 1
+    assert r["by_feature"] == approx([0, 0.5]) and r["max_abs"] == approx([0, 0.5]) and r["gap"] == approx([0, -1])
+    same = sv.parity_check([[0, 1]], [[0, 1 + 1e-12]])
+    assert same["share"] == 0 and same["first"] == -1 and same["gap"] is None
+
+
+def test_serving_ks_check():
+    r = sv.ks_check([[1], [2]], [[2], [3]])
+    assert r["D"] == approx([0.5]) and r["crit"] == approx(1.6276236, abs=1e-6) and not r["alarm"]
+    ref = np.arange(1000.0)[:, None]
+    assert sv.ks_check(ref, ref + 2000)["alarm"] and sv.ks_check(ref, ref)["D"] == approx([0])

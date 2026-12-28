@@ -15133,3 +15133,39 @@ def test_serving_ks_check():
     assert r["D"] == approx([0.5]) and r["crit"] == approx(1.6276236, abs=1e-6) and not r["alarm"]
     ref = np.arange(1000.0)[:, None]
     assert sv.ks_check(ref, ref + 2000)["alarm"] and sv.ks_check(ref, ref)["D"] == approx([0])
+
+
+# ── synthesis (31.09.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import synthesis as sy  # noqa: E402
+
+
+def test_synthesis_smoothed_bootstrap():
+    r = sy.smoothed_bootstrap([[0], [10]], 200_000, 0.2, seed=1)                         # Hand-derived: H = 0.04 x 50 = 2
+    assert r["X"].mean() == approx(5, rel=0.01) and r["X"].var() == approx(27, rel=0.01) and r["y"] is None
+    X = np.arange(12.0).reshape(6, 2); y = np.arange(6)
+    c = sy.smoothed_bootstrap(X, 50, 0.0, y=y, seed=2)
+    assert np.array_equal(c["X"], X[c["source"]]) and np.array_equal(c["y"], y[c["source"]])  # h = 0: copies
+    n = sy.smoothed_bootstrap(X, 50, 0.3, y=y, seed=2)
+    assert np.array_equal(n["source"], c["source"]) and np.array_equal(n["y"], c["y"]) and not np.allclose(n["X"], c["X"])
+    big = sy.smoothed_bootstrap(np.random.default_rng(3).normal(0, 1, (2000, 1)), 200_000, 0.0, seed=4)
+    assert np.unique(big["source"]).size / 2000 == approx(1 - math.exp(-100), abs=0.01)  # 100 draws per record: all used
+    once = sy.smoothed_bootstrap(np.zeros((5000, 1)), 5000, 0.0, seed=5)
+    assert np.unique(once["source"]).size / 5000 == approx(1 - (1 - 1 / 5000) ** 5000, abs=0.01)   # 0.632
+
+
+def test_synthesis_gaussian_synthesiser():
+    sq0 = np.array([[0, 0], [2, 0], [0, 2], [2, 2]], float)
+    X, y = np.vstack([sq0, sq0 + [10, 0]]), np.array([0] * 4 + [1] * 4)
+    r = sy.gaussian_synthesiser(X, y, 200_000, seed=6)
+    assert (r["y"] == 1).mean() == approx(0.5, abs=0.005)
+    for c, mu in ((0, [1, 1]), (1, [11, 1])):
+        Z = r["X"][r["y"] == c]
+        assert Z.mean(0) == approx(mu, abs=0.02) and Z.var(0) == approx([4 / 3, 4 / 3], abs=0.02)
+    assert not (np.isin(r["X"], X).all(1)).any()                                            # no real record carried over
+
+
+def test_synthesis_membership_scores():
+    assert sy.membership_scores([0, 3], [1]) == approx([-1, -2])                          # Hand-derived
+    assert sy.membership_scores([0, 3], [1], [4]) == approx([math.log(4), -math.log(2)])
+    s = sy.membership_scores([[0, 0]], [[0, 0]], [[3, 4]])
+    assert s[0] == approx(math.log(5) - math.log(1e-12))                                  # an exact copy stays finite

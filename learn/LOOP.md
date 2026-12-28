@@ -1188,3 +1188,12 @@
 - Mon 28 Dec 10:12 — 31.08.01 skeptic round 2 REVISE (3 standing); review cell written, validate ✓; battery 18%; charging. Resume at: step 8, digest
 - Mon 28 Dec 10:12 — 31.08.01 digest added; lesson merged into LESSONS bullet 28 (25 bullets); battery 18%; charging. Resume at: step 9, ledger
 - Mon 28 Dec 10:12 — 31.08.01 ledger row added; status built; little book rebuilt; committing; battery 18%; charging. Resume at: step 11, commit
+- Mon 28 Dec 10:13 — 31.09.01 started (Synthetic Data & Its Privacy Risk, P3, teachback=false); builder launched; battery 18%; charging. Resume at: step 2, builder
+- Mon 28 Dec 10:36 — 31.09.01 builder done (attempt 1); gates with --execute running; battery 25%; charging. Resume at: step 3, gates
+- Mon 28 Dec 10:36 — 31.09.01 gates ✓ (13/13, exit 0, md5 unchanged; imports within requirements); skeptic round 1 launched; battery 25%; charging. Resume at: step 4, skeptic round 1
+- Mon 28 Dec 10:46 — 31.09.01 skeptic round 1 REVISE (3 findings); pre-revision copy saved; revising builder launched; battery 26%; charging. Resume at: step 5, revision
+- Mon 28 Dec 10:54 — 31.09.01 revision done (attempt 2); gates with --execute running; battery 29%; charging. Resume at: step 6, gates after revision
+- Mon 28 Dec 10:54 — 31.09.01 gates after revision ✓ (13/13, exit 0); skeptic round 2 launched; battery 29%; charging. Resume at: step 6, skeptic round 2
+- Mon 28 Dec 20:25 — 31.09.01 skeptic round 2 had stopped at 10:5x on the weekly usage limit (reset 19:00); resumed on "carry on"; battery 57%; discharging. Resume at: step 6, skeptic round 2
+- Mon 28 Dec 20:26 — 31.09.01 skeptic round 2 PASS (0 standing; U1 LEVEL dropped); no review cell; battery 55%; discharging. Resume at: step 8, digest and lesson
+- Mon 28 Dec 20:27 — 31.09.01 digest, lesson (bullet 17), ledger row, status built; battery 55%; discharging. Resume at: step 11, little book and commit

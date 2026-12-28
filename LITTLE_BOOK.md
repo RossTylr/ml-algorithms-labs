@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 190 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 191 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2118,3 +2118,17 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *(central figure)*
 
 <sub>P4 · explain · `31_deployment_trust/08_serving_skew/01_serving_training_serving_skew.ipynb`</sub>
+
+### Synthetic Data & Its Privacy Risk
+
+A *synthetic cohort* is a set of made-up patient records built from real ones and shared in their place. Picture a teaching file of case notes. If every case is a real patient with the name taken off and each reading nudged a little, anyone who knows a patient's readings may still recognise them. If every case is invented from the ward's averages, no case is anyone's, but unusual patients may be lost. The two synthesisers here sit near those two ends.
+
+The *real cohort* is 1,000 patients drawn from the *generator*, the program that made every patient here; they are its *members*. Each record has five items: age, BMI (body-mass index), systolic blood pressure (BP), LDL cholesterol and hours of sleep. The *smoothed bootstrap* makes each synthetic record by picking a member at random (the same one may be picked twice, and some never) and adding random noise to every reading. The *smoothing* h sets the size of that noise as a share of the members' *spread* (the standard deviation, SD: the typical distance of a reading from the average). With h = 0 the synthetic records are *copies* of members; the larger h, the more they are blurred. *Scott's rule*, a textbook default, gives h = 0.46 for 1,000 patients and five items. The *Gaussian per class* synthesiser keeps, for high-need patients and for the rest, only the averages, the spreads and how each pair of readings moves together (the *covariance*), and draws new records from a bell-shaped curve with those values. Every synthetic cohort has 1,000 records.
+
+*Can it stand in?* *High need* means complex or frail in the generator. A *logistic regression* gives each patient a *risk*, a chance between 0 and 1 of being in high need, by weighing the items and squashing the total into that range. The *linear analysis* uses the five items as they are; the *squares analysis* adds each item squared and each pair multiplied, 20 terms that let the risk bend. Each analysis is trained on one cohort, real or synthetic, and scored on *held-out originals*: 20,000 real patients who were never in any cohort. A patient is invited at a risk of 0.2 or more. *Sensitivity* is the share of high-need patients invited; *specificity* the share of the rest not invited. *Cost* counts 4 for each missed high-need patient and 1 for each needless review, per 1,000 patients (both assumed). The *true risk* is the generator's own chance given the five items, which no model beats on average; *mean |risk − true risk|* is the average gap between a model's risk and it. *AUC* is the chance that, of one patient from each of two groups, the score ranks the patient from the first group higher: 0.5 is guessing, 1 is perfect.
+
+*Can a patient be found?* In a *membership inference attack*, someone holding one patient's readings and the synthetic cohort asks whether that patient was a member. Readings are first put on a common scale (for age, (age − 55)/18), so that a *distance* between two records counts each item alike. The *closest record* attack scores a patient by how near the closest synthetic record is. Patients with common readings tend to have synthetic records near them, so the attack *against a reference* also uses 1,000 real patients known not to be members, and scores a patient by how many times nearer the closest synthetic record is than the closest reference patient. The targets are 1,000 members and 1,000 *non-members*, real patients not in the cohort. The attack's AUC is the chance that a member outscores a non-member. *Members flagged at 1 in 100 non-members flagged* draws the line so that only that share of non-members is wrongly flagged, and counts the share of members above it; guessing flags 0.01. *Density* says how often the generator makes readings like a patient's: the *rarest tenth* are the patients whose readings it makes least often. Each study is repeated on fresh cohorts, called *draws*; the *SE* (standard error) says how far an average over draws could move by chance.
+
+> 📈 *(central figure)*
+
+<sub>P3 · decide · `31_deployment_trust/09_synthetic_privacy/01_synthetic_data_its_privacy_risk.ipynb`</sub>

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 188 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 189 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2096,3 +2096,17 @@ The *generator*, the program that wrote the notes, gives each patient a *true ch
 > 📈 *(central figure)*
 
 <sub>P4 · decide · `31_deployment_trust/06_active_learning/01_active_learning.ipynb`</sub>
+
+### Adversarial Robustness
+
+A small network looks at a 16 × 16 patch of a scan, 256 *pixels*, each a brightness from 0 (black) to 1 (white), and adds up what it sees into a *score*: above 0, the *cut-off*, it calls the patch *lesion*, below it *clear*. For every pixel it can also say how far its score would move if that pixel were made a hair brighter: the pixel's *slope*.
+
+Think of the call as a tug of war with 256 people on the rope. Jostle each of them a little at random and, if their pulls simply add up, the jostles mostly cancel. Push each one a little in whichever direction helps the losing side and 256 small pushes add up. An *adversarial change* is the second kind: a pattern of tiny brightenings and darkenings, chosen from the slopes, that flips the call. Its *size* here is the largest change made to any one pixel. For scale, the scan's own pixel noise has a *standard deviation* (SD, the typical size of a random wobble) of 0.04, and a pattern that moves every pixel by 0.04 carries about as much change in total as that noise.
+
+The *one-step attack* reads the slopes once and moves every pixel by the same size: brighter where brighter pushes the score away from the call, darker where darker does. *Random noise of the same size* moves every pixel by the same amount, up or down by a coin toss. The *iterated attack* takes 20 small steps, reading the slopes again after each, and never lets a pixel stray further than the size allowed. The *smallest flipping change* is the smallest size at which an attack flipped the call. An attack that fails does not prove that no smaller change exists, so every such size is an upper limit, not the true smallest.
+
+A flip from clear to lesion is a *false alarm*; from lesion to clear, a *miss*. *Sensitivity* is the share of patches with a lesion that the network calls lesion; *specificity*, the share of clear patches it calls clear; *accuracy*, the share of all patches called right. *AUC* is the chance that, of one lesion patch and one clear patch, the network scores the lesion higher (0.5 is guessing, 1 is perfect). *Adversarial training* attacks half of each handful of training patches while the network learns and corrects it on the altered ones, so that it learns to hold its call against changes up to a chosen *training size*. The cut-off can be moved: a *validation cut-off* is set on a separate batch of patches, as low as it can go while calling none of their clear patches lesion. A lesion's *contrast* is how much brighter it is, on average, than the tissue just around it. A *draw* is one fresh set of training patches; the *SE* (standard error) says how far an average could move by chance.
+
+> 📈 *Clear calls flipped to lesion: medians iterated {np.median(e_it[cT == 0]):.4f},\none-step {np.median(e_one[cT == 0]):.4f}, random {np.median(e_rnd[:, cT == 0]):.4f}*
+
+<sub>P1 · predict · `31_deployment_trust/07_adversarial/01_adversarial_robustness.ipynb`</sub>

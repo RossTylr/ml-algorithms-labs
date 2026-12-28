@@ -1175,3 +1175,7 @@
 - Sun 27 Dec 21:32 — 31.07.01 revision done (attempt 2; validation cut-off added; cnn_score gains cut); gates with --execute running; battery 12%; discharging. Resume at: step 6, gates after revision
 - Sun 27 Dec 21:39 — 31.07.01 gates after revision ✓ (13/13, exit 0; Experiment 3 cell 390 s, under the 600 s G12 limit); pytest 1733 passed; skeptic round 2 launched; battery 7%; discharging. Resume at: step 6, skeptic round 2
 - Sun 27 Dec 21:39 — PAUSED: battery 7%; discharging unplugged (0:09 left); stopped 31.07.01 skeptic round 2 just after launch. Revision passed gates (13/13) and pytest 1733; notebook, robustness.py, tests and quiz uncommitted. Resume at: step 6, relaunch skeptic round 2 for 31.07.01 fresh, on "carry on"
+- Mon 28 Dec 09:11 — resumed on "carry on" (AC power); battery watch restarted; 31.07.01 skeptic round 2 relaunched; battery 1%; charging. Resume at: step 6, skeptic round 2
+- Mon 28 Dec 09:20 — 31.07.01 skeptic round 2 REVISE (2 standing); review cell written, validate ✓; battery 6%; charging. Resume at: step 8, digest
+- Mon 28 Dec 09:21 — 31.07.01 digest added; lesson merged into LESSONS bullet 30 (25 bullets); battery 6%; charging. Resume at: step 9, ledger
+- Mon 28 Dec 09:21 — 31.07.01 ledger row added (seconds include the 19:03–20:49 and 21:39–09:11 battery pauses); status built; little book rebuilt; committing; battery 6%; charging. Resume at: step 11, commit

@@ -15018,3 +15018,76 @@ def test_active_active_loop():
     assert d["n"].tolist() == [2, 6] and len(set(d["order"].tolist())) == 6
     with pytest.raises(ValueError):
         act.active_loop([0, 1], [0, 1], [0], 2, 1, "greedy")
+
+
+# ── robustness (31.07.01) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import robustness as rob  # noqa: E402
+from datasets import load_imaging as _load_imaging  # noqa: E402
+
+_RW, _RX = [[1.0, -2.0], [0.5, 0.0]], np.array([[[0.6, 0.2], [0.4, 0.5]]])
+
+
+def test_robustness_linear_score():
+    z, g = rob.linear_score(_RW, -0.25)(_RX)
+    assert z == approx([0.15]) and g[0] == approx(np.array(_RW))
+    assert rob.linear_score(_RW, -0.25)(_RX, grad=False) == approx([0.15])
+
+
+def test_robustness_fgsm():
+    f = rob.linear_score(_RW, -0.25)
+    A = rob.fgsm(f, _RX, [1], 0.02)
+    assert A[0] == approx(np.array([[0.58, 0.22], [0.38, 0.5]]))
+    assert f(A, grad=False) == approx([0.15 - 0.02 * 3.5])
+    assert rob.fgsm(f, [[[0.0, 0.2], [0.4, 0.5]]], [1], 0.1)[0] == approx(np.array([[0.0, 0.3], [0.3, 0.5]]))   # held at 0
+    assert rob.fgsm(f, _RX, [0], 0.02)[0] == approx(np.array([[0.62, 0.18], [0.42, 0.5]]))                      # other way
+
+
+def test_robustness_pgd():
+    f = rob.linear_score(_RW, -0.25)
+    for K in (1, 5, 20):
+        A, m = rob.pgd(f, _RX, [1], 0.02, steps=K)
+        assert A[0] == approx(np.array([[0.58, 0.22], [0.38, 0.5]])) and m == approx([0.08])
+    net = cv.cnn_init(((4, 3, 2),), size=8, seed=1)
+    X = np.random.default_rng(0).uniform(0, 1, (6, 8, 8))
+    y = (rob.cnn_score(net)(X, grad=False) > 0).astype(int)
+    A, m = rob.pgd(rob.cnn_score(net), X, y, 0.05, steps=10)
+    assert np.abs(A - X).max() <= 0.05 + 1e-12 and A.min() >= 0 and A.max() <= 1
+    assert (m <= (2 * y - 1) * rob.cnn_score(net)(X, grad=False) + 1e-12).all()        # never worse than the start
+
+
+def test_robustness_line_flip():
+    f = rob.linear_score(_RW, -0.25)
+    tol = 0.5 / 100 / 2 ** 12
+    assert rob.line_flip(f, _RX, -np.sign(np.array(_RW))[None], [1])[0] == approx(0.15 / 3.5, abs=tol)
+    assert rob.line_flip(f, _RX, np.ones((1, 2, 2)), [1])[0] == approx(0.3, abs=tol)
+    assert rob.line_flip(f, _RX, np.ones((1, 2, 2)), [0])[0] == 0.0                     # already on the other side
+    assert np.isinf(rob.line_flip(f, _RX, np.ones((1, 2, 2)), [1], top=0.2)[0])
+
+
+def test_robustness_pgd_flip():
+    f = rob.linear_score(_RW, -0.25)
+    assert rob.pgd_flip(f, _RX, [1], steps=5)[0] == approx(0.15 / 3.5, abs=0.5 / 2 ** 12)
+    assert np.isinf(rob.pgd_flip(f, _RX, [1], top=0.04, steps=5)[0])
+
+
+def test_robustness_cnn_score():
+    net = cv.cnn_init(((4, 3, 2),), size=8, seed=1)
+    X = np.random.default_rng(0).uniform(0, 1, (3, 8, 8))
+    z, g = rob.cnn_score(net)(X)
+    assert z == approx(cv.cnn_predict_proba(net, X, logit=True))
+    h = 1e-6; E = np.zeros_like(X); E[:, 2, 3] = h
+    assert g[:, 2, 3] == approx((rob.cnn_score(net)(X + E, grad=False) - z) / h, abs=1e-4)
+    zc, gc = rob.cnn_score(net, cut=0.2)(X)
+    assert zc == approx(z - 0.2) and np.allclose(gc, g)                                   # a moved cut-off shifts z only
+    assert rob.cnn_score(net, cut=0.2)(X, grad=False) == approx(z - 0.2)
+    zh, gh = rob.cnn_score(_cv_hand_net(), cut=0.2)([[[0, 1], [1, 1]]])                  # Hand-derived: 0.5 - 0.2 = 0.3
+    assert zh == approx([0.3]) and np.allclose(gh, [[[0, 1], [1, 1]]])
+
+
+def test_robustness_adversarial_fit():
+    X, y = _load_imaging(64, size=8, seed=3)
+    a = rob.adversarial_fit(X, y, 0.0, blocks=((4, 3, 2),), epochs=2, batch=16, seed=5)
+    b = cv.cnn_fit(X, y, blocks=((4, 3, 2),), epochs=2, batch=16, seed=5)["last"]
+    assert all(np.allclose(p, q) for p, q in zip(cv._params(a["net"]), cv._params(b)))
+    c = rob.adversarial_fit(X, y, 0.04, blocks=((4, 3, 2),), epochs=3, batch=16, warmup=2, clean=0.5, steps=3, seed=5)
+    assert c["eps"] == approx([0.02, 0.04, 0.04]) and c["loss"].shape == (3,)

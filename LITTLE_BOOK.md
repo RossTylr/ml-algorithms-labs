@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 194 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 195 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2170,3 +2170,11 @@ Picture a ward clerk who types up handwritten notes with a box of rubber stamps.
 > 📈 *Drug names no training note used, at 300 merges: {pp[*
 
 <sub>P4 · explain · `32_clinical_language/01_tokenisation/01_subword_tokenisation_bpe.ipynb`</sub>
+
+### In-Context Learning
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Three examples acted like moving the networks\*
+
+<sub>P1 · predict · `32_clinical_language/02_in_context/01_in_context_learning.ipynb`</sub>

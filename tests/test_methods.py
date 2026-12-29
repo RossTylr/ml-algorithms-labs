@@ -15359,3 +15359,82 @@ def test_subword_shared_letters():
     assert sw.shared_letters(["per", "pril_"], ["ram", "i", "pril_"]) == 4
     assert sw.shared_letters(["a", "a", "b_"], ["a", "b_"], min_letters=2) == 0
     assert sw.shared_letters(["az", "e", "pam_"], ["t", "e", "m", "az", "e", "p", "a", "m_"], min_letters=2) == 2
+
+
+# ── incontext (32.02.01) ────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import incontext as icl  # noqa: E402
+
+
+def test_incontext_shift_line():
+    assert icl.shift_line(0.5, math.log(3)) == approx(0.25) and icl.shift_line(0.7, 2.0) == approx(0.239996, abs=1e-6)   # Hand-derived
+    p = np.array([0.05, 0.35, 0.7, 0.975])
+    assert icl.shift_line(p, 0.0) == approx(p) and (np.diff(icl.shift_line(p, 2.0)) > 0).all()                            # order kept
+    odds = lambda q: q / (1 - q)
+    assert odds(icl.shift_line(p, 2.0)) == approx(odds(p) * math.exp(-2.0))                                                # odds × e^−gap
+    assert icl.shift_line(icl.shift_line(p, 1.5), -1.5) == approx(p)
+
+
+def test_incontext_tag_lists():
+    X, Y = icl.tag_lists([[5], [6, 7]], [1, 0], 2, 3)                                                                      # Hand-derived
+    assert X.tolist() == [[5, 3, 2, 6, 7, 3, 1]] and Y.tolist() == [[0, 2, 0, 0, 0, 1, 0]]
+    X, Y = icl.tag_lists([[5], [6, 7], [8], [9]], [0, 1, 1, 0], 2, 3, tag_codes=(10, 11))
+    assert X.tolist() == [[5, 3, 10, 6, 7, 3, 11], [8, 3, 11, 9, 3, 10, 0]] and Y.tolist() == [[0, 1, 0, 0, 0, 2, 0], [0, 2, 0, 0, 1, 0, 0]]
+    assert icl.tag_lists([[5], [6], [7]], [1, 0, 1], 2, 3)[0].shape == (1, 6)                                              # a part list is dropped
+
+
+def test_incontext_prompts():
+    X, at = icl.prompts([[5]], [1], [[6, 7], [8]], 3)                                                                      # Hand-derived
+    assert X.tolist() == [[5, 3, 2, 6, 7, 3], [5, 3, 2, 8, 3, 0]] and at.tolist() == [5, 4]
+    X, at = icl.prompts([], [], [[6, 7], [8]], 3)
+    assert X.tolist() == [[6, 7, 3], [8, 3, 0]] and at.tolist() == [2, 1]
+    X, at = icl.prompts([[5], [9, 9]], [0, 1], [[4]], 3, tag_codes=(10, 11))
+    assert X.tolist() == [[5, 3, 10, 9, 9, 3, 11, 4, 3]] and X[0, at[0]] == 3
+
+
+def test_incontext_tag_chance():
+    from shared.methods import transformers as tf
+    net = tf.transformer_init(12, 2, hidden=4, heads=2, blocks=1, seed=1)
+    X, at = icl.prompts([[5], [6, 7]], [1, 0], [[8], [9, 10], [11]], 3)
+    blank = dict(net, p={**net["p"], "O": np.zeros((4, 2), np.float32), "o": np.zeros(2, np.float32)})
+    assert icl.tag_chance(blank, X, at) == approx(0.5)                                                                     # Hand-derived
+    tilted = dict(blank, p={**blank["p"], "o": np.array([0.0, math.log(3)], np.float32)})
+    assert icl.tag_chance(tilted, X, at) == approx(0.75, abs=1e-6)
+    z = tf.transformer_forward(net, X)["z"].astype(float)[np.arange(3), at]
+    assert icl.tag_chance(net, X, at, batch=2) == approx(1 / (1 + np.exp(z[:, 0] - z[:, 1])), abs=1e-6)                   # batches agree
+    later = X.copy()
+    later[0, at[0] + 1:] = 0
+    assert icl.tag_chance(net, later, at)[0] == approx(icl.tag_chance(net, X, at)[0], abs=1e-6)                          # causal
+
+
+def test_incontext_ideal_reader():
+    r = icl.ideal_reader([[0.8, 0.2]], [1], [0.5, 0.5], [[0.5, 0.1]])                                                     # Hand-derived
+    assert r["posterior"] == approx([0.8, 0.2]) and r["chance"] == approx([0.42])
+    r = icl.ideal_reader([[0.8, 0.2]], [0], [0.5, 0.5], [[0.5, 0.1]])
+    assert r["posterior"] == approx([0.2, 0.8]) and r["chance"] == approx([0.18])
+    assert icl.ideal_reader(np.zeros((0, 2)), np.zeros(0), [0.5, 0.5], [[0.5, 0.1]])["chance"] == approx([0.3])
+    rng = np.random.default_rng(0)
+    p = rng.uniform(0.05, 0.95, 6)
+    P = np.c_[p, icl.shift_line(p, 2.0)]
+    t = np.array([1, 0, 0, 1, 0, 1])
+    base = icl.ideal_reader(P, t, [0.5, 0.5], P)
+    for perm in itertools.permutations(range(6)):
+        perm = list(perm)
+        assert icl.ideal_reader(P[perm], t[perm], [0.5, 0.5], P)["chance"] == approx(base["chance"])                      # order
+        assert icl.ideal_reader(P, t[perm], [0.5, 0.5], P)["posterior"] == approx(base["posterior"])                      # count only
+    other = np.c_[p, p ** 2]                                                                                               # not a shift
+    assert icl.ideal_reader(other, t, [0.5, 0.5], P)["posterior"] != approx(icl.ideal_reader(other, t[::-1], [0.5, 0.5], P)["posterior"])
+    many = icl.ideal_reader(np.stack([P[:3], P[3:]]), np.stack([t[:3], t[3:]]), [0.3, 0.7], P)
+    assert many["posterior"].shape == (2, 2) and many["chance"].shape == (2, 6)
+    assert many["chance"][1] == approx(icl.ideal_reader(P[3:], t[3:], [0.3, 0.7], P)["chance"])
+    tiny = icl.ideal_reader(np.full((400, 2), [0.9, 0.1]), np.ones(400), [0.5, 0.5], [[1.0, 0.0]])                       # no underflow
+    assert tiny["posterior"] == approx([1.0, 0.0])
+
+
+def test_incontext_reassign_tags():
+    rng = np.random.default_rng(1)
+    seen = {tuple(icl.reassign_tags(np.array([1, 0, 0]), rng)) for _ in range(200)}                                         # Hand-derived
+    assert seen == {(0, 1, 0), (0, 0, 1)}
+    assert icl.reassign_tags(np.array([1, 1, 1]), rng).tolist() == [1, 1, 1] and icl.reassign_tags(np.array([], int), rng).size == 0
+    t = np.array([1, 1, 0, 0, 1])
+    s = icl.reassign_tags(t, rng)
+    assert s.sum() == t.sum() and (s != t).any()

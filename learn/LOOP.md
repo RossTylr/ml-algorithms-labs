@@ -1208,3 +1208,12 @@
 - Tue 29 Dec 09:47 — 31.10.01 gates after revision ✓ (13/13, exit 0, md5 unchanged); skeptic round 2 launched; battery 23%; charging. Resume at: step 6, skeptic round 2
 - Tue 29 Dec 09:51 — 31.10.01 skeptic round 2 REVISE (2 standing: F1 LEVEL forest direction as a rule, F2 AMRHEIN cost sweep sorted by point estimate); review cell written; battery 23%; charging. Resume at: step 8, digest and lesson
 - Tue 29 Dec 09:51 — 31.10.01 digest, lessons (bullets 11, 29), ledger row, status built; battery 23%; charging. Resume at: step 11, little book and commit
+- Tue 29 Dec 09:52 — 31.11.01 started (Target Trial Emulation, P3; prescribing has no dates: default is build in-notebook labelled ASSUMED or abstain); builder launched; battery 23%; charging. Resume at: step 2, builder
+- Tue 29 Dec 10:25 — 31.11.01 builder stopped when the previous Claude process ended (last file 10:03: probe2.py; targettrial.py and tests begun); resuming it from its transcript; battery 39%; charging. Resume at: step 2, builder
+- Tue 29 Dec 10:43 — 31.11.01 builder done (gates ✓ per builder; ASSUMED month layout in-notebook via targettrial.prescribing_world, not in datasets/ASSUMPTIONS.md: note for Ross); gates with --execute running; battery 50%; charging. Resume at: step 3, gates
+- Tue 29 Dec 10:44 — 31.11.01 gates ✓ (13/13, exit 0, md5 unchanged); skeptic round 1 launched; tests running; battery 50%; charging. Resume at: step 4, skeptic round 1
+- Tue 29 Dec 10:55 — 31.11.01 skeptic round 1 REVISE (6 findings); tests 1755 passed; pre-revision copy saved; revising builder launched; battery 56%; charging. Resume at: step 5, revision
+- Tue 29 Dec 11:18 — 31.11.01 revision done (attempt 2; cells 2, 4, 6, 7, 10, 16; quiz Q3); gates with --execute running; battery 67%; charging. Resume at: step 6, gates after revision
+- Tue 29 Dec 11:22 — 31.11.01 gates after revision ✓ (13/13, exit 0, md5 unchanged; cell 6 now 218 s); skeptic round 2 launched; battery 69%; charging. Resume at: step 6, skeptic round 2
+- Tue 29 Dec 11:26 — 31.11.01 skeptic round 2 REVISE (1 standing: F1 🔬 coverage SE taken at the observed share, not at 0.95); review cell written; battery 71%; charging. Resume at: step 8, digest and lesson
+- Tue 29 Dec 11:26 — 31.11.01 digest, lesson (bullet 26), ledger row, status built; battery 71%; charging. Resume at: step 11, little book and commit

@@ -2,6 +2,27 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 31.11.01
+
+BUILT; 1 standing (round 2: F1 🔬, coverage SEs taken at the observed share rather than at 0.95); emulates a target trial of an NSAID in anticoagulated patients from prescribing records laid out over months (ASSUMED timing), against the trial the generator can run, with immortal-time misalignment and a reduced record.
+
+Lesson: A share tested against a nominal value takes its SE under that value (sqrt(0.95 × 0.05 / n)), not at the share observed, which shrinks to zero near 1.
+
+Round 2:
+VERDICT: REVISE
+F1: 🔬 — cell 6 (output) and cell 7 — each coverage share is set against 0.95 using the SE at the observed share, and that SE shrinks towards zero as the share nears 1 — cell 6 prints "100 draws, trial nobody ran: ... 95% interval held the truth in 0.99 (SE 0.01; +4.0 SEs from 0.95)", which is one miss in 100. If the intervals held the truth 95% of the time, a 100-draw share would have SE sqrt(0.95 x 0.05 / 100) = 0.022. Then 0.99 is +1.8 SEs, and 99 or more of 100 has probability 0.037. The same printout has the share back at 0.961 (+1.7) over 900 draws. So the +4.0 reads a Monte Carlo fluctuation as a four-SE signal, the round-1 F1 error pointing the other way. In cell 7 the same SE makes "0.90 (SE 0.03), 1.7 SEs below 0.95" look closer to 0.95 than it is: measured with the SE under 0.95 it is 2.3 SEs below, and 90 or fewer of 100 has probability 0.028.
+ATTEMPTS: 2
+
+Round 1:
+VERDICT: REVISE
+F1: DOMINGOS — cell 7 (Experiment 1 result) and cell 16 (What they must not conclude, last bullet) — a Monte Carlo fluctuation over 100 draws is read as a property of the method, and more draws, which would settle it, were not run — "Its intervals held the truth in 0.90 of draws, the stated SE averaging 0.0207 against an SD of errors of 0.0230" and "That its 95% intervals hold the truth 95% of the time: here 0.90 of 100 draws." With R = 100, a coverage of 0.90 has a binomial SE of about 0.03, so it is compatible with 0.95. An SD of errors of 0.0230 is uncertain by about ±0.0016. The notebook states neither. Running the notebook's own emulate/effect on seeds 1000 to 1799 (800 draws) gives coverage 0.956, with a mean stated SE of 0.0207 against an SD of errors of 0.0206; seeds 42 to 141 reproduce the 0.90 exactly. In this world the intervals are calibrated, and the clinical bullet tells the reader the opposite.
+F2: LEVEL — cell 16 (What a clinician would do differently) — both bullets carry synthetic results over to real records — "Where "users" were prescribed it after their clock started, expect it to look better than it is (Experiment 3)" turns one planted world into a rule for any observational drug study. "a GP record without specialist mental-health prescriptions under-read the harm (0.216) and passed its balance check" states as a fact about GP records something that cell 15 introduces inside the generator as "Suppose the GP record lacks the mental-health trust's prescriptions" ("users" also stands in for patients).
+F3: FIGURES — cell 4 (by-hand figure) — the figure draws a 12-month "follow-up from the visit (aligned)" bar for patients 8634 and 9199. The printed table marks both `eligible False`, and step 1 says "a trial starting at the visit could not enrol them". The loop `for i, r in ten.iterrows(): ax.barh(i + 0.18, H, left=r.visit, ...)` has no eligibility filter. So the figure meant to show immortal time shows the aligned trial following the two patients it excludes, while its title's "0.250 treated against 0.000 untreated" is computed over the other eight.
+F4: 🔬 — cell 2 (🔬, *Misaligned*) — "A* = 1 requires T > start" is false in the notebook's own world — the same paragraph block defines k(m) = k0 + a·1[A = 1, m ≥ t0], which puts the NSAID's hazard in the start month itself, and eligibility excludes only events before t0, so T = start is allowed. In draw 42, 45 of the 1,139 treated had their event in the month the NSAID started. The condition is T ≥ start, which is what the same sentence's "events in [0, start)" assumes.
+F5: 🗣️ — cell 2 (🗣️ Plain) — "generator" appears three times and is never defined: "the generator's adverse event within 12 months", "pairs the generator makes cause the event" and "a draw is one fresh set of 10,000 patients from the generator". Nowhere does the paragraph say the patients are made up by a program whose rules are known, which is the only reason a "truth" can be compared at all. A nurse meets "the generator" in the second sentence with nothing to tell them what it is.
+F6: DOMINGOS — cell 10 — the confounded unweighted difference is read as the drug's effect: "Plain, the NSAID raised the risk by 0.187 in draw 42 and by 0.200 over 100 draws". This is the experiment whose point is that the plain difference is not the NSAID's effect: cell 9 prints that those given an NSAID had a lower risk without one (0.058 against 0.126).
+ATTEMPTS: 1
+
 ## 31.10.01
 
 BUILT; 2 standing (round 2: F1 LEVEL, the forest's direction of error stated as a rule; F2 AMRHEIN, the cost sweep sorted by point estimates inside noise); compares a T-learner and a causal forest on true benefit by severity, and treating by predicted benefit against predicted risk, on a trial whose benefit rises with baseline.

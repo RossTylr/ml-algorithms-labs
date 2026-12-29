@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 192 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 193 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2146,3 +2146,17 @@ Words used later: **SD** (standard deviation, the usual spread; scores here are 
 > 📈 *(central figure)*
 
 <sub>P2 · decide · `31_deployment_trust/10_uplift/01_uplift_heterogeneous_treatment_effects.ipynb`</sub>
+
+### Target Trial Emulation
+
+Every patient here is made up by a program, the **generator**, whose rules for who comes to harm are known; that is what lets the true effect be worked out and set beside what the record says. The anticoagulants are warfarin, a DOAC (a newer tablet such as apixaban) and LMWH (an injection). A **target trial** is the trial nobody will run, written down anyway as a protocol: who may join (**eligibility**), what each group is offered (**strategies**), the moment each patient's clock starts (**time zero**), how long they are followed, and what counts as the **outcome**, here an adverse event, as the generator defines it, within 12 months. **Emulation** is reading the prescribing record as if it were that trial.
+
+Think of a ward sister checking, from last year's notes, whether a new dressing heals pressure sores. A fair trial starts each patient's count on the day the dressing was chosen. Suppose instead she counts from admission and calls a patient "new dressing" because it went on in week three. That patient had to reach week three with the sore no worse to be counted at all, and anyone whose sore worsened before then is counted as "old dressing". Those weeks are **immortal time**: the new dressing looks better without doing anything. Starting eligibility, the choice and follow-up at one moment, as a trial does, removes them.
+
+What a trial does with a coin, a record cannot. In this notebook's assumed world, prescribers gave NSAIDs less often to patients already on many medicines, and those patients more often held harmful pairs anyway (pairs the generator makes cause the event, such as an opioid with a benzodiazepine). That mixing of who got the drug with who was at risk is **confounding**. A patient's **propensity score** is the chance, given the facts on record at time zero, that a patient like them was given the NSAID. An **inverse probability weight**, 1 divided by the chance of what did happen to them, lets each patient count for the similar patients who were treated the other way, so the two groups match on those facts. It cannot match them on facts the record lacks.
+
+Words used later: a **risk** is the share of patients with the outcome; the **risk difference** is the risk with the NSAID minus the risk without; **SD** is the usual spread of a measure; a **standardised difference** is the gap between two groups' averages on one fact, in SDs, near 0 when they are alike; **SE** (standard error) is how far an average could be off by chance; a **95% interval** is the estimate give or take about two SEs; **effective patients** is how many equally counted patients a weighted group is worth; a **draw** is one fresh set of 10,000 patients from the generator.
+
+> 📈 *Visit up to {GAP} months in: time zero at month 0 read {mean.misaligned[GAP]:.3f} against the trial*
+
+<sub>P3 · explain · `31_deployment_trust/11_target_trial/01_target_trial_emulation.ipynb`</sub>

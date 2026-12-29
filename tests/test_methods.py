@@ -15241,3 +15241,55 @@ def test_uplift_policy_summary():
     assert r["gain"] == approx(0.15) and r["net"] == approx(0.05) and r["share"] == approx(0.5)
     assert r["sensitivity"] == approx(0.5) and r["specificity"] == approx(0.5) and r["worth"] == approx(0.5)
     assert math.isnan(up.policy_summary([1, 2], [1, 0])["specificity"])                   # nobody not worth treating
+
+
+# ── targettrial (31.11.01) ──────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import targettrial as tt  # noqa: E402
+
+INF, NAN = math.inf, math.nan
+
+
+def test_targettrial_align():
+    zero, start, event = [2, 2, 1, 0, 0, NAN], [2, INF, 0, 4, INF, INF], [5, 1, 9, INF, 3, INF]       # Hand-derived
+    r = tt.align(zero, start, event)
+    assert r["eligible"].tolist() == [True, False, False, True, True, False]
+    assert r["arm"].tolist() == [1, 0, 0, 0, 0, 0] and r["outcome"].tolist() == [1, 0, 0, 0, 1, 0]
+    assert r["time"][[0, 4]].tolist() == [3, 3] and np.isinf(r["time"][[1, 2, 3, 5]]).all()
+    assert tt.align(zero, start, event, window=12)["arm"].tolist() == [1, 0, 0, 1, 0, 0]
+    assert tt.align([0], [INF], [12], horizon=12)["outcome"].tolist() == [0]                         # month 12 is outside
+    with pytest.raises(ValueError):
+        tt.align([0, 1], [0], [0])
+
+
+def test_targettrial_cumulative_risk():
+    r = tt.cumulative_risk([0, 2, INF, 1, INF], [1, 1, 1, 0, 0], horizon=3)                          # Hand-derived
+    assert r["treated"] == approx([1 / 3, 1 / 3, 2 / 3]) and r["untreated"] == approx([0, 0.5, 0.5])
+    assert r["difference"] == approx([1 / 3, -1 / 6, 1 / 6]) and r["month"].tolist() == [0, 1, 2]
+    assert tt.cumulative_risk([0, 2, INF, 1, INF], [1, 1, 1, 0, 0], w=[2, 1, 1, 1, 1], horizon=1)["treated"] == approx([0.5])
+    with pytest.raises(ValueError):
+        tt.cumulative_risk([0, 1], [1, 1])
+
+
+def _basket(pid, *items, age="65-79"):
+    return [(pid, age, i, "condition" if i.startswith("cond:") else "drug", 0) for i in items]
+
+
+def test_targettrial_prescribing_world():
+    import pandas as pd
+    rows = _basket(0, "cond:pain", "cond:anticoag", "cond:mental_health", "warfarin", "opioid", "benzodiazepine")
+    rows += _basket(1, "cond:pain", "cond:anticoag", "lmwh", "nsaid")
+    f = pd.DataFrame(rows, columns=["patient_id", "age_band", "item", "kind", "adverse_event"])
+    w = tt.prescribing_world(f, gap=0, hazard=0.5, horizon=1, lean=50)                                 # Hand-derived
+    assert w.meds.tolist() == [3, 1] and w.k0.tolist() == [1, 0] and w.adds.tolist() == [1, 0]
+    assert w.risk_if_not.tolist() == approx([0.5, 0]) and w.risk_if_nsaid.tolist() == approx([0.75, 0])
+    assert w.anticoag.tolist() == ["warfarin/doac", "lmwh only"] and w.visit.tolist() == [0, 0] and w.start.tolist() == [0, 0]
+    assert np.isinf(w.event[1]) and w.mh_meds.tolist() == [1, 0]
+    many = pd.DataFrame([r for p in range(20000) for r in _basket(p, "cond:pain", "warfarin", "opioid", "benzodiazepine")],
+                        columns=f.columns)
+    W = tt.prescribing_world(many, gap=0, hazard=0.1, lean=50, seed=1)
+    assert (W.event_if_not == 0).mean() == approx(0.1, abs=0.01) and (W.event_if_nsaid == 0).mean() == approx(0.19, abs=0.01)
+    assert (W.event_if_nsaid <= W.event_if_not).all() and (W.event == W.event_if_nsaid).all()
+    late = tt.prescribing_world(many, gap=11, hazard=0.1, lean=-50, seed=2)                         # nobody given an NSAID
+    assert np.isinf(late.start).all() and (late.event == late.event_if_not).all()
+    before = late.event_if_not < late.visit                                                          # same month either way
+    assert (late.event_if_nsaid[before] == late.event_if_not[before]).all()

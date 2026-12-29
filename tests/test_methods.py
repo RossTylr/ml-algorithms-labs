@@ -15169,3 +15169,75 @@ def test_synthesis_membership_scores():
     assert sy.membership_scores([0, 3], [1], [4]) == approx([math.log(4), -math.log(2)])
     s = sy.membership_scores([[0, 0]], [[0, 0]], [[3, 4]])
     assert s[0] == approx(math.log(5) - math.log(1e-12))                                  # an exact copy stays finite
+
+
+# ── uplift (31.10.01) ───────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import uplift as up  # noqa: E402
+
+
+def _cell_means(X, y):
+    keys = np.unique(X[:, 0])
+    return dict(zip(keys, [y[X[:, 0] == k].mean() for k in keys]))
+
+
+def test_uplift_t_learner():
+    X = np.array([0, 0, 1, 1, 0, 0, 1, 1.0])[:, None]; t = np.array([1, 1, 1, 1, 0, 0, 0, 0])
+    y = np.array([1, 3, 4, 6, 2, 2, 2, 4.0])                                                # Hand-derived
+    r = up.t_learner(X, y, t, _cell_means, lambda m, Z: np.array([m[z] for z in Z[:, 0]]), X_new=[[0], [1]])
+    assert r["mu1"] == approx([2, 5]) and r["mu0"] == approx([2, 3]) and r["tau"] == approx([0, 2])
+    with pytest.raises(ValueError):
+        up.t_learner(X, y, np.ones(8), _cell_means, None)
+
+
+def test_uplift_effect_split():
+    x, y, t = [1, 2, 3, 4, 5, 6], [0, 2, 1, 1, 3, 1], [1, 0, 1, 0, 1, 0]
+    r = up.effect_split(x, y, t)                                                            # Hand-derived
+    assert r["cut"] == approx([2.5, 3.5, 4.5]) and r["tau_left"] == approx([-2, -1.5, -1])
+    assert r["tau_right"] == approx([1, 2, 2]) and r["score"] == approx([12, 18.75, 12]) and r["best"] == 1
+    none = up.effect_split(x, y, t, min_leaf=2)                                             # 5 and 6 hold one of each arm
+    assert len(none["cut"]) == 0 and none["best"] == -1
+
+
+def test_uplift_causal_forest_fit():
+    x, y, t = np.arange(1, 7.0), np.array([0, 2, 1, 1, 3, 1.0]), np.array([1, 0, 1, 0, 1, 0])
+    cf = up.causal_forest_fit(x, y, t, n_trees=1, min_leaf=1, max_depth=1, sample_share=1, honest=False)   # Hand-derived
+    assert cf["trees"][0]["threshold"][0] == approx(3.5) and cf["trees"][0]["value"][1:] == approx([-1.5, 2])
+    rng = np.random.default_rng(0); n = 4000                                               # a step effect, randomised
+    X = rng.normal(0, 1, (n, 2)); T = rng.integers(0, 2, n); tau = np.where(X[:, 0] > 0, 1.0, 0.0)
+    Y = X[:, 1] + T * tau + rng.normal(0, 0.5, n)
+    f = up.causal_forest_fit(X, Y, T, n_trees=50, min_leaf=20, seed=1)
+    assert up.forest_predict(f, [[-1.5, 0], [1.5, 0]]) == approx([0, 1], abs=0.15)
+    for tr in f["trees"]:                                                                   # honest leaves: 20 of each arm
+        assert (tr["n"][tr["feature"] < 0] >= 40).all()
+
+
+def test_uplift_regression_forest_fit():
+    rf = up.regression_forest_fit([1, 2, 3, 4], [1, 1, 3, 5], n_trees=1, min_leaf=1, max_depth=1, sample_share=1,
+                                  honest=False)                                             # Hand-derived
+    assert rf["trees"][0]["threshold"][0] == approx(2.5) and rf["trees"][0]["value"][1:] == approx([1, 4])
+    rng = np.random.default_rng(2); X = rng.uniform(0, 1, (3000, 1)); Y = 2 * X[:, 0] + rng.normal(0, 0.1, 3000)
+    f = up.regression_forest_fit(X, Y, n_trees=50, min_leaf=10, seed=3)
+    assert up.forest_predict(f, [[0.5]]) == approx([1.0], abs=0.05)
+    assert up.forest_predict(f, [[5.0]])[0] < 2.05                                          # no reach beyond the data
+
+
+def test_uplift_forest_predict():
+    x, y, t = np.arange(1, 7.0), np.array([0, 2, 1, 1, 3, 1.0]), np.array([1, 0, 1, 0, 1, 0])
+    cf = up.causal_forest_fit(x, y, t, n_trees=1, min_leaf=1, max_depth=1, sample_share=1, honest=False)
+    assert up.forest_predict(cf, [[2], [5]]) == approx([-1.5, 2])                          # Hand-derived
+    rf = up.regression_forest_fit([1, 2, 3, 4], [1, 1, 3, 5], n_trees=1, min_leaf=1, max_depth=1, sample_share=1,
+                                  honest=False)
+    assert up.forest_predict(rf, [[0], [9]]) == approx([1, 4])
+
+
+def test_uplift_top_share():
+    assert up.top_share([0.1, 0.4, 0.3, 0.4], 0.5).tolist() == [False, True, False, True]  # Hand-derived
+    assert up.top_share([0.1, 0.4, 0.3, 0.4], 0.25).tolist() == [False, True, False, False]
+    assert up.top_share([0.1, 0.4], 0).sum() == 0 and up.top_share([0.1, 0.4], 1).all()
+
+
+def test_uplift_policy_summary():
+    r = up.policy_summary([0.5, 0.1, 0.3, -0.1], [1, 1, 0, 0], cost=0.2)                   # Hand-derived
+    assert r["gain"] == approx(0.15) and r["net"] == approx(0.05) and r["share"] == approx(0.5)
+    assert r["sensitivity"] == approx(0.5) and r["specificity"] == approx(0.5) and r["worth"] == approx(0.5)
+    assert math.isnan(up.policy_summary([1, 2], [1, 0])["specificity"])                   # nobody not worth treating

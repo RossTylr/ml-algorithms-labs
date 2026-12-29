@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 191 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 192 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2132,3 +2132,17 @@ The *real cohort* is 1,000 patients drawn from the *generator*, the program that
 > 📈 *(central figure)*
 
 <sub>P3 · decide · `31_deployment_trust/09_synthetic_privacy/01_synthetic_data_its_privacy_risk.ipynb`</sub>
+
+### Uplift & Heterogeneous Treatment Effects
+
+A trial answers "does the treatment help on average?". A clinic offering it needs more: *for this patient*, how much would it help? That amount is the patient's **benefit**, also called **uplift**: how much lower their symptom score at twelve weeks would be with the treatment than without it. A patient is either treated or not, never both, so nobody's benefit is ever seen; it has to be borrowed from patients like them.
+
+Think of a ward sister judging whether a new dressing suits a particular kind of wound. She cannot dress the same wound twice, so she compares wounds like it that got the new dressing with wounds like it that got the old one. The **T-learner** does this with two prediction models: one learns from the treated patients what score to expect, the other from the untreated, and a patient's estimated benefit is the gap between their two guesses. A **causal forest** asks the question directly. Its **trees** sort patients into groups by yes-or-no questions about facts recorded before treatment ("baseline score above zero?"), choosing each question so that the two groups it makes differ as much as possible in the treated patients' lead over the untreated, bigger groups counting for more. The benefit in a final group is the untreated patients' average score minus the treated patients'. The **forest** grows 200 trees, each on a different half of the trial, and averages their answers. It is **honest**: in each tree one set of patients chooses the questions and another measures the benefit in each group, so a group that looks good by luck is not also scored on that luck.
+
+**Predicted risk** is something else: how high a patient's score is expected to be *without* treatment. The patient most at risk need not be the one who gains most; Experiment 3 asks whether that matters here.
+
+Words used later: **SD** (standard deviation, the usual spread; scores here are in SD units, so a benefit of 0.25 is a quarter of the usual spread); **RMSE** (root mean squared error, the typical size of a miss); **rank correlation** (1 when two lists put patients in the same order, 0 when the orders are unrelated); **sensitivity** (of the patients worth treating, the share who were treated); **specificity** (of those not worth treating, the share left alone); **net benefit** (the benefit a rule gives, less the treatment's cost, averaged over every patient); **SE** (standard error: how far an average over trials could be off by chance alone).
+
+> 📈 *(central figure)*
+
+<sub>P2 · decide · `31_deployment_trust/10_uplift/01_uplift_heterogeneous_treatment_effects.ipynb`</sub>

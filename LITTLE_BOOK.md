@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 195 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 196 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2178,3 +2178,17 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *Three examples acted like moving the networks\*
 
 <sub>P1 · predict · `32_clinical_language/02_in_context/01_in_context_learning.ipynb`</sub>
+
+### Retrieval-Augmented Generation — Retrieval & Faithfulness
+
+**Retrieval-augmented generation (RAG)** is an open-book answer. A triage note comes in; a *search* finds the guideline paragraph that should cover it; a *reader*, here a small *language model* (a program that reads text and writes the word that comes next; this one writes a single word, the answer), answers from that paragraph: how many patients in a hundred like this one need urgent care. That gives two places to go wrong, each checked on its own. The search can hand over the wrong paragraph: **recall at 1** is the share of notes whose right paragraph came first (recall at 3, among the first three). The reader can answer from somewhere other than the page: an answer is **faithful** when it gives the figure printed on the page in front of it, whether or not that page is the right one.
+
+*Keyword search* (BM25) scores each paragraph by the words it shares with the note; a word found in few paragraphs counts for more, and long paragraphs are marked down. *Embedding search* (latent semantic analysis, LSA) first draws a map from thousands of untagged notes, on which words that turn up in the same notes point the same way ("swelling" with "fell" and "ankle"). It places the note and each paragraph on the map and hands over the paragraph pointing most nearly the note's way (the highest *cosine*: 1 for the same direction, 0 for unrelated), whether or not they share a word. *k* is how many directions the map keeps.
+
+A reader that has learnt the guideline by heart gives the same answers as one that reads it, so checking answers against the guideline as written cannot tell the two apart. So the readers are also handed pages whose answers we control: the right paragraph with another group's figures moved into it (an *edited page*), and wrong paragraphs, as written or edited. The three readers are the same small model taught on different practice pages: the guideline *as written*; copies with the figures *shuffled* between paragraphs; and shuffled copies in which a third of the pages were wrong and the answer was "not covered" (the reader that *refuses*). Each answer comes with the reader's own probability for it, its *sureness* (printed as "chance"). The **AUC** asks whether sureness tells right pages from wrong: it is the chance that an answer from a right page was surer than one from a wrong page (0.5 is a coin toss).
+
+*Sensitivity* is the share of urgent patients flagged; *specificity*, the share of routine patients not flagged. Everything is repeated on five separate sets of patients (*draws*); the *standard error* (SE) says how far an average over them could move by chance.
+
+> 📈 *(central figure)*
+
+<sub>P1 · predict · `32_clinical_language/03_retrieval_generation/01_retrieval_augmented_generation_retrieval_faithfulness.ipynb`</sub>

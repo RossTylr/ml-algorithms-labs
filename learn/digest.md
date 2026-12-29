@@ -2,6 +2,24 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 32.03.01
+
+BUILT; 0 standing (round 2 PASS; round 1's two fixed: the flag-line sweep now carries the red-flag comparison, and the sureness claim is limited to these readers); tests BM25 against LSA search and three small readers on an invented guideline: right-page checks cannot tell reading from remembering, wrong pages are read out with full sureness.
+
+Lesson: A comparison with a rule that rests on an assumed flag line belongs to the line until the line is swept: at 30 every arm beat the rule's sensitivity, at 50 the right page reversed.
+
+Round 2:
+VERDICT: PASS
+Checks run, round 2 (cells 14 and 16, the only cells changed): round-1 F1 🔬 fixed: cell 16 now puts the trade-off on the line, not the search or reader ("Set the flag line first. At the assumed 30 in a hundred, every search and reader was more sensitive and less specific than the red-flag rule, even the right page every time ...; at 50 the right page and embedding search were the reverse"). Cell 14's new sweep backs it, and I recomputed it outside the notebook: right page at 50 gives 0.670/0.833 against the rule's 0.689/0.789; keyword search with the shuffled reader gives −0.020 (SE 0.003) and −0.023 (SE 0.006). Round-1 F2 LEVEL fixed: the advice on any tool's sureness is gone; it is now a "must not conclude" limited to these readers ("never taught a wrong page"; "pages nearer the right one are untested here"). Then G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, 🔬, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, LOTTERY, LLM and PROSPECTIVE on both cells. 🗣️ not run: the explainer is unchanged. SHALIZI, SHCHUR and ZENG do not apply.
+ATTEMPTS: 2
+
+Round 1:
+VERDICT: REVISE
+F1: 🔬 — cell 16, What a clinician would do differently, bullet 3 — the trade-off against the red-flag rule is put down to "every search and reader", but it is set by the assumed line of 30 applied to figures that are the generator's own chances: the right paragraph with no search at all sits inside the quoted range, and on the same figures a line of 50 reverses both comparisons — cell 16: "every search and reader caught more urgent patients (sensitivity 0.907 to 0.929, against 0.689) and flagged more routine ones (specificity 0.458 to 0.529, against 0.789)"; cell 14 output: "flag: a figure of 30 or more in a hundred, or not covered (ASSUMED)" and "right paragraph as written ... sensitivity 0.920 (SE 0.004) | specificity 0.528 (SE 0.004)". Recomputed on the same five draws of 2,000 test patients, flagging the right page's printed figure (which the as-written and shuffled readers gave there for 1.000): a line of 30 reproduces 0.920/0.528 and the red-flag rule 0.689/0.789; a line of 46 gives 0.718 (SE 0.004)/0.779 (SE 0.005), within 0.03 of the red-flag rule on both measures; a line of 50 gives 0.670 (SE 0.006)/0.833 (SE 0.007), catching fewer urgent patients and flagging fewer routine ones than the red-flag rule.
+F2: LEVEL — cell 16, What a clinician would do differently, bullet 2 — tells clinicians how to treat any tool's sureness, on the strength of two readers whose lessons never held a wrong page; the same cell says these readers do not stand for large language models and puts the bar for practice at prospective scoring — cell 16: "Take no comfort from a sure answer: two readers were above 0.99 sure on 0.976 and 1.000 of wrong-page answers (Experiment 3)", against "That large language models behave so: these readers are models of 29,549 numbers taught on one page layout" and "the bar for practice is prospective: search and answers scored apart on a unit's own notes and guideline"; cell 2 (🔬): "In the as-written lessons $z=z^*(x)$ always ... Shuffled lessons break the link between figure and paragraph; the refusing reader's also break $z=z^*(x)$", so the sureness measured is that of the as-written and shuffled readers on pages outside anything they were taught, not of a tool in use.
+U1: 🔬 — Unknown — whether Manning et al. (2009, ch. 11), which cell 2 cites for BM25, gives idf as ln(1 + (m − n_w + ½)/(n_w + ½)); shared/methods/retrieval.py's bm25_vectors credits that +1 form to Robertson and Zaragoza (2009). Deciding needs the chapter's BM25 equation; the PDF could not be read here.
+ATTEMPTS: 1
+
 ## 32.02.01
 
 BUILT; 1 standing (round 2: F1 🔬, a move offered as a harm, with two log-loss rises within one SE); trains five small decoders on four-note tag lists from two assumed departments and reads three in-prompt examples against an exact ideal reader: examples moved the line, order mattered less than which examples, shuffled tags kept the urgent count. Teach-back pending.

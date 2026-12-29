@@ -14531,6 +14531,61 @@ def test_retrieval_ask_loop():
     assert rt.ask_loop(L, [[1, 0]], sure=0.4)["asked"].tolist() == [0]
 
 
+def test_retrieval_recall_at_k():
+    S, right = [[3, 1, 1], [1, 1, 1], [0, 2, 1]], [1, 0, 0]
+    assert rt.recall_at_k(S, right, 1) == approx([0, 1 / 3, 0]) and rt.recall_at_k(S, right, 2) == approx([0.5, 2 / 3, 0])  # Hand-derived
+    assert rt.recall_at_k(S, right, 3).tolist() == [1, 1, 1]
+    S = np.random.default_rng(0).integers(0, 3, (200, 5)).astype(float)  # the mean over random tie orders, counted
+    r, hit = np.random.default_rng(1), np.zeros(200)
+    for _ in range(2000):
+        order = np.lexsort((r.random(S.shape), -S), axis=1)
+        hit += (order[:, :2] == 0).any(1)
+    assert hit / 2000 == approx(rt.recall_at_k(S, np.zeros(200, int), 2), abs=0.05)
+
+
+def test_retrieval_lsa_fit():
+    m = rt.lsa_fit(np.array([[1, 1, 0], [0, 1, 1]]), 1)
+    assert m["idf"] == approx([1.405465, 1, 1.405465], abs=1e-6)                                                         # Hand-derived
+    assert m["components"][0] == approx([0.498446, 0.709297, 0.498446], abs=1e-6) and m["singular_values"] == approx([1.155897], abs=1e-6)
+    assert rt.lsa_fit(np.array([[1, 1, 0, 0], [0, 1, 1, 0]]), 1)["components"][0, 3] == 0                                 # unseen word
+
+
+def test_retrieval_lsa_vectors():
+    C, a, c = np.array([[1, 1, 0], [0, 1, 1]]), np.array([[1.0, 0, 0]]), np.array([[0.0, 0, 1]])
+    one, two = rt.lsa_fit(C, 1), rt.lsa_fit(C, 2)
+    assert (a @ rt.bm25_vectors([["c"]], {"a": 0, "b": 1, "c": 2})[0].T).item() == 0                                    # Hand-derived
+    assert (rt.lsa_vectors(one, a) @ rt.lsa_vectors(one, c).T).item() == approx(1)
+    assert (rt.lsa_vectors(two, a) @ rt.lsa_vectors(two, c).T).item() == approx(-0.336097, abs=1e-6)
+    assert rt.lsa_vectors(one, np.zeros((1, 3))).tolist() == [[0.0]]
+    assert np.linalg.norm(rt.lsa_vectors(two, np.array([[2.0, 1, 3]]))) == approx(1)
+
+
+def test_retrieval_reader_prompts():
+    X, at = rt.reader_prompts([[5, 6], [7]], [[8], [9, 10]], 3, 4)
+    assert X.tolist() == [[5, 6, 3, 8, 4], [7, 3, 9, 10, 4]] and at.tolist() == [4, 4]                                   # Hand-derived
+    X, at = rt.reader_prompts([[5], [7, 7]], [[8], [9]], 3, 4)
+    assert X.tolist() == [[5, 3, 8, 4, 0], [7, 7, 3, 9, 4]] and at.tolist() == [3, 4]
+
+
+def test_retrieval_reader_answer():
+    from shared.methods import transformers as tf
+    net = tf.transformer_init(12, 2, hidden=4, heads=2, blocks=1, seed=1)
+    tilted = dict(net, p={**net["p"], "O": np.zeros((4, 2), np.float32), "o": np.array([0.0, math.log(3)], np.float32)})
+    X, at = rt.reader_prompts([[5, 6], [7]], [[8], [9, 10]], 3, 4)
+    code, chance = rt.reader_answer(tilted, X, at)
+    assert code.tolist() == [2, 2] and chance == approx([0.75, 0.75], abs=1e-6)                                            # Hand-derived
+    z = tf.transformer_forward(net, X)["z"].astype(float)[np.arange(2), at]
+    code, chance = rt.reader_answer(net, X, at, batch=1)
+    assert code.tolist() == (z.argmax(1) + 1).tolist() and chance == approx(np.exp(z.max(1)) / np.exp(z).sum(1), abs=1e-6)
+
+
+def test_retrieval_faithfulness():
+    a, sup, rem, own = [70, 15, "not covered", 40, 5], [70] * 5, [70, 15, 15, 15, 20], [70, 30, 30, 30, 5]
+    assert rt.faithfulness(a, sup, rem, own).tolist() == ["follows", "remembers", "not covered", "other", "own"]         # Hand-derived
+    assert rt.faithfulness(a, sup, rem).tolist() == ["follows", "remembers", "not covered", "other", "other"]
+    assert rt.faithfulness([70], [70], [70], [70]).tolist() == ["follows"] and rt.faithfulness(["none"], [5], [7], none="none").tolist() == ["none"]
+
+
 # ── crossmodal ──────────────────────────────────────────────────────────────────────────────────────────────────────
 from shared.methods import crossmodal as xmod  # noqa: E402
 

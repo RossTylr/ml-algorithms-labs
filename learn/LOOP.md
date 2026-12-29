@@ -1234,3 +1234,11 @@
 - Tue 29 Dec 17:30 — 32.02.01 gates after revision ✓ (13/13, exit 0, md5 unchanged); skeptic round 2 launched (light on battery); battery 15%; discharging. Resume at: step 6, skeptic round 2
 - Tue 29 Dec 17:43 — 32.02.01 skeptic round 2 REVISE (1 standing: F1 🔬 a move offered as harm; two log-loss rises within one SE); review cell written; battery 21%; charging. Resume at: step 8, digest and lesson
 - Tue 29 Dec 17:43 — 32.02.01 digest, lesson (bullet 28), ledger row, status built; battery 21%; charging. Resume at: step 11, little book and commit
+- Tue 29 Dec 17:44 — 32.03.01 started (Retrieval-Augmented Generation — Retrieval & Faithfulness, P1); builder launched; battery 21%; charging. Resume at: step 2, builder
+- Tue 29 Dec 19:10 — 32.03.01 builder done (gates ✓ per builder; retrieval.py extended); gates with --execute running; battery 55%; charging. Resume at: step 3, gates
+- Tue 29 Dec 19:19 — 32.03.01 gates ✓ (13/13, exit 0, md5 unchanged; whole run 548 s, setup cell near the 600 s local G12 limit: note for Ross); skeptic round 1 launched; tests running; battery 58%; charging. Resume at: step 4, skeptic round 1
+- Tue 29 Dec 19:38 — 32.03.01 skeptic round 1 REVISE (2 findings: F1 🔬 trade-off set by the assumed line of 30, F2 LEVEL sureness advice; 1 U); tests 1776 passed; pre-revision copy saved; revising builder launched; battery 69%; charging. Resume at: step 5, revision
+- Tue 29 Dec 20:15 — 32.03.01 revision done (attempt 2; cells 14, 16; setup cell 493 s); gates with --execute running; battery 85%; charging. Resume at: step 6, gates after revision
+- Tue 29 Dec 20:23 — 32.03.01 gates after revision ✓ (13/13, exit 0, md5 unchanged; whole run 439 s); skeptic round 2 launched; battery 86%; charging. Resume at: step 6, skeptic round 2
+- Tue 29 Dec 20:30 — 32.03.01 skeptic round 2 PASS (0 standing); no review cell; battery 91%; charging. Resume at: step 8, digest and lesson
+- Tue 29 Dec 20:32 — 32.03.01 digest, lesson (bullet 30), ledger row, status built; gates pass; battery 92%; charging. Resume at: step 11, little book and commit

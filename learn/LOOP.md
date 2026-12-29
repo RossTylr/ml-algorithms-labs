@@ -1217,3 +1217,11 @@
 - Tue 29 Dec 11:22 — 31.11.01 gates after revision ✓ (13/13, exit 0, md5 unchanged; cell 6 now 218 s); skeptic round 2 launched; battery 69%; charging. Resume at: step 6, skeptic round 2
 - Tue 29 Dec 11:26 — 31.11.01 skeptic round 2 REVISE (1 standing: F1 🔬 coverage SE taken at the observed share, not at 0.95); review cell written; battery 71%; charging. Resume at: step 8, digest and lesson
 - Tue 29 Dec 11:26 — 31.11.01 digest, lesson (bullet 26), ledger row, status built; battery 71%; charging. Resume at: step 11, little book and commit
+- Tue 29 Dec 11:26 — 32.01.01 started (Subword Tokenisation — BPE, P4); builder launched; battery 72%; charging. Resume at: step 2, builder
+- Tue 29 Dec 12:08 — 32.01.01 builder done (gates ✓ per builder; ASSUMED drug lines added to notes in-notebook, not in datasets/ASSUMPTIONS.md: note for Ross); gates with --execute running; battery 88%; charging. Resume at: step 3, gates
+- Tue 29 Dec 12:09 — 32.01.01 gates ✓ (13/13, exit 0, md5 unchanged); skeptic round 1 launched; tests running; battery 88%; discharging. Resume at: step 4, skeptic round 1
+- Tue 29 Dec 12:24 — 32.01.01 skeptic round 1 REVISE (5 findings, 1 U); tests 1763 passed; pre-revision copy saved; revising builder launched; battery 87%; discharging. Resume at: step 5, revision
+- Tue 29 Dec 12:57 — 32.01.01 revision done (attempt 2; cells 2-4, 9-10, 12-16; quiz Q4-Q5 rewritten, kept); gates with --execute running; battery 84%; discharging. Resume at: step 6, gates after revision
+- Tue 29 Dec 12:58 — 32.01.01 gates after revision ✓ (13/13, exit 0, md5 unchanged); skeptic round 2 launched; battery 84%; discharging. Resume at: step 6, skeptic round 2
+- Tue 29 Dec 13:15 — 32.01.01 skeptic round 2 REVISE (2 standing: F1 🔬 penalty spread put down to free weights the ridge optimum rules out, F2 🔬 0.475 vs 0.169 forced by the drug list); review cell written; battery 84%; discharging. Resume at: step 8, digest and lesson
+- Tue 29 Dec 13:15 — 32.01.01 digest, lessons (bullets 13, 16), ledger row, status built; battery 84%; discharging. Resume at: step 11, little book and commit

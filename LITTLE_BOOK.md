@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 193 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 194 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2160,3 +2160,13 @@ Words used later: a **risk** is the share of patients with the outcome; the **ri
 > 📈 *Visit up to {GAP} months in: time zero at month 0 read {mean.misaligned[GAP]:.3f} against the trial*
 
 <sub>P3 · explain · `31_deployment_trust/11_target_trial/01_target_trial_emulation.ipynb`</sub>
+
+## 32 — Clinical Language Models
+
+### Subword Tokenisation — BPE
+
+Picture a ward clerk who types up handwritten notes with a box of rubber stamps. At first there is one stamp for each letter and digit in the notes, and another for each one that ends a word there. Every evening the clerk goes back over the whole pile, finds the two stamps that sit side by side most often, say "e" then "s", and has a new stamp made that prints both at once. Each new stamp is a *merge*; the box of stamps is the *vocabulary*; each print in a typed note is a *token*, or *piece*. A word typed thousands of times soon has a stamp of its own, such as "presents"; a rare word waits its turn; once every word the clerk has typed has its own stamp, no pair is left and no new stamp can be made. A word the clerk has never met is still typed with whatever stamps fit, except an ending no stamp was made for: no word typed so far ended in "p", so the "p" that ends "cp" (chest pain) is left out. The stamps are chosen by how often letters sit together, not by what words mean. A model that reads the typed notes learns what each stamp goes with, urgent or routine, only from the notes it was shown: a stamp those notes never used teaches it nothing, and a stamp borrowed from other words brings what it learnt from those words. When stamps always turn up together in the notes, the model cannot tell which of them carries the meaning, and how it shares the credit among them is a setting the builder chose, not something the notes taught.
+
+> 📈 *Drug names no training note used, at 300 merges: {pp[*
+
+<sub>P4 · explain · `32_clinical_language/01_tokenisation/01_subword_tokenisation_bpe.ipynb`</sub>

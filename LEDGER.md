@@ -2,16 +2,17 @@
 
 Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four usage fields (input, output, cache read, cache creation).
 
-**Built** 198 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 356 · **Median tokens/built** 18163231 (builders and reviewers) · **Median main-session tokens/built** 2766713 (63 of 198 BUILT rows carry it) · **Median seconds/built** 3747
+**Built** 199 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 358 · **Median tokens/built** 18163231 (builders and reviewers) · **Median main-session tokens/built** 2857915 (64 of 199 BUILT rows carry it) · **Median seconds/built** 3747
 
-**pass^1** 9/198 (5%) — BUILT at the first attempt, over notebooks with any row  
-**pass@3** 198/198 (100%) — BUILT within three attempts, over the same notebooks  
-**Median usd/built** — (0 of 198 BUILT rows carry usd)
+**pass^1** 9/199 (5%) — BUILT at the first attempt, over notebooks with any row  
+**pass@3** 199/199 (100%) — BUILT within three attempts, over the same notebooks  
+**Median usd/built** — (0 of 199 BUILT rows carry usd)
 
 **Halts cleared** 1 — last 2026-12-01T19:42, by a person: verdict contract changed V9–V11; 00.01.03 reset; loop may build
 
 | ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-29T13:15 | 32.01.01 | 2 | **BUILT** | 13/13 pass | REVISE | 2 | 0 | 0 | 38069466 |  | 6519 |  |
 | 2026-12-29T11:26 | 31.11.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 18410124 |  | 5665 |  |
 | 2026-12-29T09:51 | 31.10.01 | 2 | **BUILT** | 13/13 pass | REVISE | 2 | 0 | 0 | 23276517 |  | 48250 |  |
 | 2026-12-28T20:27 | 31.09.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 13070357 |  | 36845 |  |
@@ -211,7 +212,6 @@ Rows before 2026-10-29 record tokens under the earlier single-field definition; 
 | 2026-12-01T21:02 | 00.02.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 18755050 |  | 2369 |  |
 | 2026-12-01T20:22 | 00.01.03 | 2 | **BUILT** | 15/15 pass | REVISE | 2 | 0 | 0 | 10990476 |  | 2323 |  |
 | 2026-11-30T22:57 | 00.01.03 | 2 · harness | **BUILT** | 9/15 pass | REVISE | 3 | 0 | 0 |  |  |  |  |
-| 2026-11-30T22:56 | 00.01.01 | 3 · harness | **BUILT** | 15/15 pass | REVISE | 3 | 0 | 0 |  |  |  |  |
 
 ## Halts cleared — by a person; the halt window restarts after each
 

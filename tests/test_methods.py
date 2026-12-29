@@ -15293,3 +15293,69 @@ def test_targettrial_prescribing_world():
     assert np.isinf(late.start).all() and (late.event == late.event_if_not).all()
     before = late.event_if_not < late.visit                                                          # same month either way
     assert (late.event_if_nsaid[before] == late.event_if_not[before]).all()
+
+
+# ── subword (32.01.01) ──────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import subword as sw  # noqa: E402
+
+_TOY = {"low": 5, "lower": 2, "newest": 6, "widest": 3}                                    # Sennrich et al. (2016)'s corpus
+
+
+def test_subword_pretokenise():
+    assert sw.pretokenise("72yo presents with Chest pain, 7/10.") == ["72yo", "presents", "with", "chest", "pain", "7", "10"]
+    assert sw.pretokenise("") == [] and sw.pretokenise("h/a, n&v") == ["h", "a", "n", "v"]
+
+
+def test_subword_word_frequencies():
+    assert sw.word_frequencies(["chest pain", "Chest, pain; pain"]) == {"chest": 2, "pain": 3}
+
+
+def test_subword_bpe_fit():
+    m = sw.bpe_fit(_TOY, 4)                                                                     # Hand-derived
+    assert m["merges"] == [("e", "s"), ("es", "t_"), ("l", "o"), ("e", "w")]
+    assert m["count"] == [9, 9, 7, 6] and m["tied"] == [2, 1, 1, 3]
+    assert m["alphabet"] == sorted(set("lownerstid") - {"r", "t", "w"} | {"r_", "t_", "w_", "w"})
+    assert m["vocab"][-4:] == ["es", "est_", "lo", "ew"] and len(m["vocab"]) == len(m["alphabet"]) + 4
+    assert m["segments"]["newest"] == ["n", "ew", "est_"] and m["segments"]["low"] == ["lo", "w_"]
+    full = sw.bpe_fit(_TOY)                                                                     # until no pair is left
+    assert all(len(s) == 1 for s in full["segments"].values()) and set(full["whole_at"]) == set(_TOY)
+    assert full["whole_at"]["low"] < full["whole_at"]["lower"] and max(full["whole_at"].values()) == len(full["merges"])
+    tot = lambda mm: sum(f * len(mm["segments"][w]) for w, f in _TOY.items())
+    assert tot(sw.bpe_fit(_TOY, 0)) - tot(m) == 9 + 9 + 7 + 6                                   # each merge removes its count
+    assert sw.bpe_fit({"a": 3}, None)["merges"] == [] and sw.bpe_fit({"a": 3})["whole_at"] == {"a": 0}
+    last = sw.bpe_fit(_TOY, 4, ties="last")                                                     # the other tie rule
+    assert last["merges"] == [("s", "t_"), ("e", "st_"), ("l", "o"), ("w", "est_")] and last["count"] == [9, 9, 7, 6]
+    with pytest.raises(ValueError):
+        sw.bpe_fit(_TOY, 1, ties="random")
+
+
+def test_subword_bpe_encode():
+    m = sw.bpe_fit(_TOY, 4)
+    assert sw.bpe_encode("lowest", m) == ["lo", "w", "est_"] and sw.bpe_encode("lowest", m, k=1) == ["l", "o", "w", "es", "t_"]
+    assert sw.bpe_encode("lowest", m, k=0) == list("lowes") + ["t_"] and sw.bpe_encode("", m) == []
+    assert sw.bpe_encode("zq", m) == ["z", "q_"]                                               # unseen letters stay pieces
+    rng = np.random.default_rng(0)
+    words = {"".join(rng.choice(list("abcde"), rng.integers(1, 8))): int(rng.integers(1, 20)) for _ in range(60)}
+    big = sw.bpe_fit(words)
+    for k in (0, 3, 10, 25, len(big["merges"])):                                              # replay = training segments
+        mk = sw.bpe_fit(words, k)
+        assert all(sw.bpe_encode(w, big, k) == mk["segments"][w] for w in words)
+
+
+def test_subword_bpe_tokenise():
+    m = sw.bpe_fit(_TOY, 4)
+    assert sw.bpe_tokenise(["low, lowest"], m) == [["lo", "w_", "lo", "w", "est_"]]
+    assert sw.bpe_tokenise(["Low", ""], m, k=0) == [["l", "o", "w_"], []]
+
+
+def test_subword_piece_counts():
+    X = sw.piece_counts([["lo", "w_", "lo"], ["est_", "zz"]], ["lo", "w_", "est_"])
+    assert X.tolist() == [[2, 1, 0], [0, 0, 1]] and X.dtype.kind == "i"
+
+
+def test_subword_shared_letters():
+    assert sw.shared_letters(["lo", "w", "est_"], ["lo", "w_"]) == 2
+    assert sw.shared_letters(["a", "a", "b_"], ["a", "b_"]) == 2 and sw.shared_letters(["x_"], ["y_"]) == 0
+    assert sw.shared_letters(["per", "pril_"], ["ram", "i", "pril_"]) == 4
+    assert sw.shared_letters(["a", "a", "b_"], ["a", "b_"], min_letters=2) == 0
+    assert sw.shared_letters(["az", "e", "pam_"], ["t", "e", "m", "az", "e", "p", "a", "m_"], min_letters=2) == 2

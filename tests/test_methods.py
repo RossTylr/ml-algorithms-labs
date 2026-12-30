@@ -15634,3 +15634,73 @@ def test_extraction_confidence_score():
     assert ext.confidence_score(['wrong', 'missed'], 0.9) == approx(-9.0)
     q, t = 0.8, 0.75                                                                                                       # expected score q − (1 − q)·t/(1 − t)
     assert ext.confidence_score(['right'] * 8 + ['wrong'] * 2, t) == approx(q - (1 - q) * t / (1 - t))
+
+
+# ── distillation (32.06.01) ─────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import distillation as dst  # noqa: E402
+
+
+def _dst_zero(d):
+    return {"W": [np.zeros((1, d, 1))], "b": [np.zeros((1, 1, 1))], "activation": "relu", "scheme": "zeros"}
+
+
+def test_distillation_soften():
+    assert dst.soften(0.9, 2) == approx(0.75)                                                                              # Hand-derived
+    assert dst.soften(0.5, 7) == approx(0.5) and dst.soften([0.3, 0.8], 1) == approx([0.3, 0.8])
+    assert dst.soften(0.0, 3) < 1e-3 and dst.soften(1.0, 3) > 1 - 1e-3
+
+
+def test_distillation_distil_loss_grad():
+    net, x = _dst_zero(1), np.ones((1, 1))
+    g = dst.distil_loss_grad(net, x, [0.8])
+    assert g["loss"] == approx([math.log(2)]) and g["grads"]["W"][0].ravel() == approx([-0.3]) and g["grads"]["b"][0].ravel() == approx([-0.3])
+    g2 = dst.distil_loss_grad(net, x, [0.8], T=2)                                                                          # Hand-derived
+    assert g2["loss"] == approx([4 * math.log(2)]) and g2["grads"]["W"][0].ravel() == approx([-1 / 3])
+    assert dst.distil_loss_grad(net, x, [0.8], hard=[0.0], alpha=1)["grads"]["W"][0].ravel() == approx([0.5])
+    rng = np.random.default_rng(3)                                                                                         # slopes against finite differences
+    from shared.methods import initialisation as ini
+    deep = ini.deep_init([3, 4, 1], "he", "relu", 2, seed=5)
+    X, q, y = rng.normal(size=(2, 6, 3)), rng.uniform(size=(2, 6)), (rng.uniform(size=(2, 6)) > 0.5).astype(float)
+    G = dst.distil_loss_grad(deep, X, q, T=2.5, hard=y, alpha=0.3)["grads"]
+    num = _numeric_grad(lambda: dst.distil_loss_grad(deep, X, q, T=2.5, hard=y, alpha=0.3)["loss"].sum(), [*deep["W"], *deep["b"]])
+    assert all(np.allclose(a, b, atol=1e-6) for a, b in zip([*G["W"], *G["b"]], num))
+
+
+def test_distillation_distil_fit():
+    X = np.ones((2, 1))
+    start = dst.distil_fit(X, [0.2, 0.6], hidden=(4,), steps=0, seed=1)
+    from shared.methods import initialisation as ini
+    assert all(np.array_equal(a, b) for a, b in zip(start["net"]["W"], ini.deep_init([1, 4, 1], "he", "relu", 1, 1)["W"]))
+    p = lambda f: dst._sigmoid(dst.deep_forward(f["net"], X)["logit"]).ravel()
+    assert p(dst.distil_fit(X, [0.2, 0.6], hidden=(), net=_dst_zero(1), lr=0.05)) == approx([0.4, 0.4], abs=1e-4)          # Hand-derived
+    assert p(dst.distil_fit(X, [0.0, 1.0], hidden=(), net=_dst_zero(1), lr=0.05)) == approx([0.5, 0.5], abs=1e-4)
+    f = dst.distil_fit(np.stack([X, X]), [[0.2, 0.6], [0.9, 0.9]], hidden=(), net={**_dst_zero(1), "W": [np.zeros((2, 1, 1))], "b": [np.zeros((2, 1, 1))]},
+                       lr=0.05, X_val=np.stack([X, X]), y_val=[[0.2, 0.6], [0.9, 0.9]], checks=10)
+    assert f["val"].shape == (11, 2) and (f["best"] > 0).all() and f["val"][0] == approx([math.log(2)] * 2)
+
+
+def test_distillation_distil_choose():
+    X, q = np.ones((2, 1)), [0.2, 0.6]
+    c = dst.distil_choose(X, q, X, q, rates=(0, 0.05), hidden=(), net=_dst_zero(1))
+    assert c["rate"].tolist() == [0.05] and c["held"][:, 0] == approx([math.log(2), 0.673012], abs=1e-6)                  # Hand-derived
+    two = np.stack([X, X])
+    c2 = dst.distil_choose(two, [q, q], two, [[0.5, 0.5], [0.2, 0.6]], rates=(0, 0.05), hidden=(),
+                           net={**_dst_zero(1), "W": [np.zeros((2, 1, 1))], "b": [np.zeros((2, 1, 1))]})
+    assert c2["rate"].tolist()[1] == 0.05 and c2["net"]["W"][0].shape == (2, 1, 1)
+
+
+def test_distillation_error_overlap():
+    o = dst.error_overlap([1, 1, 0, 0, 1], [0, 1, 1, 0, 0], [0, 1, 0, 1, 1])
+    assert (o["teacher"], o["repeated"], o["student"], o["own"]) == (3, 1, 2, 1) and o["share"] == approx(1 / 3)          # Hand-derived
+    w = dst.error_overlap([1, 1, 0, 0, 1], [0, 1, 1, 0, 0], [0, 1, 0, 1, 1], [2, 1, 1, 1, 1])
+    assert (w["teacher"], w["repeated"], w["share"]) == (4, 2, 0.5)
+    assert math.isnan(dst.error_overlap([1, 0], [1, 0], [0, 0])["share"])
+
+
+def test_distillation_error_split():
+    s = dst.error_split([0.1, 0.3, -0.1, -0.3], [0.2, 0.2, -0.2, -0.2], [0, 0, 1, 1])
+    assert s["between"] == approx(1) and s["within"] == approx(0) and s["r_between"] == approx(1) and math.isnan(s["r_within"])  # Hand-derived
+    e = dst.error_split([0.1, 0.3, -0.1, -0.3], [0.1, 0.3, -0.1, -0.3], [0, 0, 1, 1])
+    assert (e["between"], e["within"]) == (approx(1), approx(1))
+    shift = dst.error_split([0.1, 0.3, -0.1, -0.3], [1.1, 1.3, 0.9, 0.7], [0, 0, 1, 1])                                   # an overall shift is left out
+    assert (shift["between"], shift["within"]) == (approx(1), approx(1))

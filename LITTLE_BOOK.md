@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 198 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 199 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2218,3 +2218,17 @@ Three models were each taught on 1,000 notes paired with their correct forms. A 
 > 📈 *Invented: A {v[0]:.3f}, {v[2]:.3f}, {v[4]:.3f}; B {v[1]:.3f}, {v[3]:.3f}, {v[5]:.3f}*
 
 <sub>P1 · predict · `32_clinical_language/05_extraction/01_structured_extraction_llm_evaluation.ipynb`</sub>
+
+### Knowledge Distillation
+
+An experienced triage nurse at a base hospital (the *teacher*) is training a medic who will work forward (the *student*). The medic could learn from the outcome book, which says for each past casualty whether they turned out *urgent* or *routine*. Or the medic could sit beside the nurse and hear, note by note, "about seven in ten like this turn out urgent". One outcome says how one coin landed; the nurse's figure says how the coin is weighted, so each note teaches more. *Knowledge distillation* teaches a small computer model the second way.
+
+A *model* here reads a triage note and gives a *chance* of urgent between 0 and 1. The teacher is a large model, a *transformer*, which reads the words in order and lets each word look at the others; it has 109,506 *weights*, the numbers a model learns, and it learnt from 20,000 past notes and their outcomes, the *records*. A student is a small model that sees only which words a note holds and the patient's age. Its *width* is its number of *hidden neurons*, small units that each add up the inputs and pass a number on; with none it is *logistic regression*, a single weighted sum turned into a chance. A weight takes 4 bytes of memory, so 1,000 weights take about 4 *kilobytes* (KB). Students learn from other notes, either from those notes' records, 1 for urgent and 0 for routine (*hard labels*), or from the teacher's chance for each note (*soft labels*). Two more kinds of label help read the result: *coin tosses*, a 1 or 0 drawn at random with the teacher's chance (what the teacher knew, without its softness), and the *true chances*, a perfect teacher that only made-up data can offer. *Training* nudges a student's weights, starting from small random numbers, a handful of notes at a time, so that its chances move towards its labels. A fifth of its notes is *held back* from training; their records choose how big each nudge is and which version of the student to keep, in the same way for every student.
+
+A casualty is *flagged* for urgent evacuation when the chance is 0.25 or more: missing an urgent casualty is assumed to cost as much as three needless evacuations, and at 0.25 the two risks balance. A *wrong call* is a flag, or a missing flag, that the true chance would not have made. The *expected cost* counts 3 for each urgent casualty not flagged and 1 for each routine casualty flagged, per 1,000 casualties; flagging everyone costs 567.6, and a model's *saving* is how far below that it comes. *Sensitivity* is the share of urgent casualties flagged; *specificity*, the share of routine casualties not flagged. *AUC* is the chance that, of one urgent and one routine casualty, the model gives the urgent one the higher chance, a tie counting as half: 0.5 is guessing, or giving every casualty the same chance, 1 is perfect. In a *mass casualty* only a tenth, or a fifth, of casualties can go: those with the highest chances.
+
+The notes are synthetic: a program (the *generator*) writes them by rules we know, so each casualty's *true chance* of being urgent is known. It is set only by the complaint (cardiac, neurological "neuro", respiratory, abdominal, musculoskeletal "msk", or minor) and by whether the patient is over 70, which makes 12 *risk groups*, and every model is marked against the true chances rather than against one roll of the dice. A model's *group error* is how far its average chance for a risk group sits from the true chance; its *single-note error* is the rest, note by note. A *slope* of 1 means a student's error moves one for one with the teacher's, 0 not at all, above 1 further; *r*, the correlation, is 1 when the two sets of errors line up exactly and 0 when they are unrelated. A student taught on records never sees the teacher's chances, so its slope shows the errors both kinds of model make anyway; a student taught on the teacher's chances whose slope is larger has copied the difference. Everything is repeated on five *draws*, each with fresh notes to learn from and fresh starting weights, all marked on the same 10,000 test notes; the *SE*, standard error, says how far an average over draws could move by chance.
+
+> 📈 *A {NW(8)}-weight student taught on the teacher*
+
+<sub>P5 · decide · `32_clinical_language/06_distillation/01_knowledge_distillation.ipynb`</sub>

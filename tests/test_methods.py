@@ -16080,3 +16080,84 @@ def test_tabularfm_logistic_tune():
     assert five["cv"][1] == approx(loss / 40) and five["penalty"] == [0.5, 2.0, 8.0][int(np.argmin(five["cv"]))]
     with pytest.raises(ValueError):
         tabfm.logistic_tune(Xr, np.r_[1.0, np.zeros(39)], [1.0, 2.0])
+
+
+# ── seriesfm (33.04.01) ─────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import seriesfm as sfm  # noqa: E402
+
+
+def test_seriesfm_prior_series():
+    P = sfm.prior_series(500, 72, seed=1)                                                                                 # Hand-derived
+    assert P["y"].shape == (500, 72) and P["y"].dtype == np.float32
+    assert np.abs(P["y"] - (P["season"] + P["trend"] + P["step"] + P["noise"] + P["spike"])).max() < 1e-4
+    on = np.flatnonzero(P["period"] > 0)
+    assert 0 < len(on) < 500 and np.all(np.abs(P["season"][P["period"] == 0]) == 0)
+    for i in on:
+        k = P["period"][i]
+        assert 3 <= k <= 48 and P["season"][i, k:] == approx(P["season"][i, :72 - k], abs=1e-9)
+        assert 0.2 <= P["season"][i].std() <= 5.0
+    bent = np.abs(np.diff(P["trend"], 2)) > 1e-9
+    assert all(bent[i].sum() <= 2 * P["bends"][i] for i in range(500))
+    assert not bent[P["bends"] == 0].any()
+    W = sfm.prior_series(1000, 1000, seed=3, season=0, trend=0, step=0, spikes=0, ar=(0, 0))
+    assert abs(float(W["y"].std()) - 1) < 0.01 and all(np.all(W[k] == 0) for k in ("season", "trend", "step", "spike"))
+    assert np.all(W["phi"] == 0) and np.array_equal(sfm.prior_series(5, 9, seed=4)["y"], sfm.prior_series(5, 9, seed=4)["y"])
+
+
+def test_seriesfm_seasonal_naive():
+    Q = sfm.seasonal_naive([[1, 2, 3, 1, 2, 5]], 3, 4, (0.1, 0.5, 0.9))[0]                                               # Hand-derived
+    assert Q[:, 1] == approx([1, 2, 5, 1]) and Q[0, 2] == approx(1 + 1.2815516 * math.sqrt(4 / 3))
+    assert Q[0, 2] == approx(2.4798, abs=1e-4) and Q[3, 2] == approx(3.0928, abs=1e-4) and Q[3, 0] == approx(2 - Q[3, 2])
+    with pytest.raises(ValueError):
+        sfm.seasonal_naive([[1, 2, 3]], 3, 1, (0.5,))
+
+
+def test_seriesfm_linear_init():
+    net = sfm.linear_init(48, 24, 3)                                                                                      # Hand-derived
+    assert sum(v.size for v in net["p"].values()) == 3528 and all(np.all(v == 0) for v in net["p"].values())
+
+
+def test_seriesfm_forecast():
+    net = sfm.linear_init(2, 1, 3, dtype=float)                                                                          # Hand-derived
+    assert sfm.forecast(net, np.array([[2.0, 4]])) == approx(np.full((1, 1, 3), 3.0))
+    net["p"]["b"] = np.array([-1.0, 0, 1])
+    assert sfm.forecast(net, np.array([[2.0, 4]])) == approx(np.array([[[2.0, 3, 4]]]))
+    r = np.random.default_rng(0)
+    lin = sfm.linear_init(6, 2, 3, dtype=float)
+    lin["p"] = {k: r.normal(size=v.shape) for k, v in lin["p"].items()}
+    X = r.normal(size=(4, 6))
+    assert sfm.forecast(lin, 3 * X + 7) == approx(3 * sfm.forecast(lin, X) + 7)                                          # rescaling passes through
+    assert (np.diff(sfm.forecast(lin, X), axis=-1) >= 0).all()
+    tf = dfc.patch_init(6, 3, 2, 3, 4, 2, 1, dtype=float)
+    assert np.array_equal(sfm.forecast(tf, X), dfc.direct_forward(tf, X))
+
+
+def test_seriesfm_loss_grad():
+    net = sfm.linear_init(2, 1, 1, dtype=float)                                                                          # Hand-derived
+    out = sfm.loss_grad(net, np.array([[2.0, 4]]), np.array([[5.0]]), [0.9])
+    assert out["loss"] == approx(1.8) and out["grads"]["b"] == approx([-0.9]) and out["grads"]["W"][:, 0] == approx([0.9, -0.9])
+    r = np.random.default_rng(1)
+    X, Y, taus = r.normal(size=(5, 6)), r.normal(size=(5, 2)), (0.1, 0.5, 0.9)
+    lin = sfm.linear_init(6, 2, 3, dtype=float)
+    lin["p"] = {k: 0.3 * r.normal(size=v.shape) for k, v in lin["p"].items()}
+    names, got = list(lin["p"]), sfm.loss_grad(lin, X, Y, taus)["grads"]
+    num = _numeric_grad(lambda: sfm.loss_grad(lin, X, Y, taus)["loss"], [lin["p"][k] for k in names])
+    assert all(np.allclose(got[k], b, atol=1e-6) for k, b in zip(names, num))
+    tf = dfc.patch_init(6, 3, 2, 3, 4, 2, 1, dtype=float)
+    assert sfm.loss_grad(tf, X, Y, taus)["loss"] == approx(dfc.direct_loss_grad(tf, X, Y, taus)["loss"])
+    walk = np.cumsum(r.normal(size=(600, 9)), 1)                                                                          # next value = last value: exact on the window's scale
+    step = lambda n, a, b: sfm.loss_grad(n, a, b, (0.5,))
+    fit = dfc.fan_fit(sfm.linear_init(8, 1, 1), step, (walk[:500, :8], walk[:500, 8:]), (walk[500:, :8], walk[500:, 8:]), steps=600, lr=0.01)
+    assert fit["held"].min() < 0.6 * fit["held"][0]
+
+
+def test_seriesfm_cluster_mean():
+    m, se = sfm.cluster_mean([1, 3, 5, 7], ["a", "a", "b", "b"])                                                           # Hand-derived
+    assert m == approx(4) and se == approx(2) and se == approx(np.std([2, 6], ddof=1) / math.sqrt(2))
+    m2, se2 = sfm.cluster_mean([1, 3, np.nan, 5, 7], [0, 0, 0, 1, 1])
+    assert (m2, se2) == approx((m, se))
+    r = np.random.default_rng(0)
+    g = np.repeat(np.arange(30), 4)
+    v = r.normal(size=30)[g] + 0.1 * r.normal(size=120)
+    means = np.bincount(g, weights=v) / 4
+    assert sfm.cluster_mean(v, g)[1] == approx(means.std(ddof=1) / math.sqrt(30))

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 203 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 204 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2270,3 +2270,17 @@ All three are marked on 20,000 new patients against the *true risks* known to th
 > 📈 *AUC, networks minus boosting: {gs(25, *
 
 <sub>P1 · predict · `33_agents_foundation/03_tabular_foundation/01_tabular_foundation_models_against_gradient_boosting.ipynb`</sub>
+
+### Time-Series Foundation Models
+
+Each forecaster reads a patient's last 48 hourly heart-rate readings (the *window*) and writes five lines for each of the next 24 hours: a *middle line*, which half the readings should fall above and half below, and lines that 10%, 25%, 75% and 90% of readings should fall below. Between the 10% and 90% lines lies the *80% band*, which should hold four readings in five.
+
+The *pretrained forecaster* is like a locum who, before ever setting foot on a ward, studied 200,000 made-up charts: wavy lines drawn by a program, some with a repeating cycle, some with a slope that can bend, a few with a sudden step or a wild single reading, all with jitter. None is a heart rate. Shown a patient's window, the locum writes the lines at once and never changes what was learnt: it is used *zero-shot*. First the window is re-expressed as distances from its own average, in units of its own spread (its SD, standard deviation), so that any measurement in any units looks alike; the lines are turned back into beats per minute (bpm) at the end. The window is read in eight *patches* of six hours, and each patch is weighed against every other (*attention*) before the lines are written. Three such forecasters were trained from different random starting points (*starts* 0, 1 and 2), to show how much the start matters.
+
+The *seasonal rule* is the yardstick in the question: this hour tomorrow will read what this hour read today, with a band set by how far that rule missed inside the window itself. The plainest rivals are two *linear maps*: each line for each hour ahead is a weighted sum of the 48 readings, on the window's own scale. One learnt its weights from the same made-up charts as the locum, so the two differ only in how they combine the readings; the other learnt them from 160 past patients, as a ward might from its own records.
+
+All are marked on 400 new patients, 99 of whom deteriorate: their heart rate climbs 28 bpm over 12 hours, goes on to 42 bpm above its usual level at 18 hours, and stays there. The patients come from a *generator*, a program whose rules are known, so each patient's *answer key* can be drawn: the generator's own average path, which knows the patient's usual level and when the rise starts. Its misses are the hourly noise alone, the least any forecaster can expect on average. *Middle-line error* is the average size of a middle line's miss, in bpm. *Pinball loss* scores all five lines at once. Every line pays for every reading, by the distance between them, at one price for readings above it and another for readings below: the 90% line pays nine times as much for a reading above it as for one below, so it costs least where nine readings in ten fall below it. A band drawn far too wide still pays for every reading inside it, so it scores worse than one drawn about right. A band's *coverage* is the share of readings that fell inside it. An *SE* (standard error) is roughly how far a figure would move with another 400 patients; one patient's hours move together, so it is worked out patient by patient.
+
+> 📈 *Over 24 hours: seasonal rule {cm(S[SEAS][*
+
+<sub>P4 · predict · `33_agents_foundation/04_series_foundation/01_time_series_foundation_models.ipynb`</sub>

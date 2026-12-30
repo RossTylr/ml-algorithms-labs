@@ -2,6 +2,25 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 33.04.01
+
+Time-series foundation models on vitals: round 1 REVISE (24-hours-ahead ward advice rested on the generator's deteriorating share; pinball loss misdefined in Plain; heart-rate fault rate overstated; illustrative panel title counted features); all four fixed; round 2 PASS
+
+Lesson: A pooled gap whose sign the case mix decides is a fact about the generator: give each group and advise how to judge, not which forecaster to use (merged into the generator-form bullet).
+
+Round 2:
+VERDICT: PASS
+Checks run: round-1 F1-F4 each re-checked and fixed (F1 LEVEL: the cell 16 ward instruction is gone, and its replacement states the stable/deteriorating split at 24 hours, -0.64 SE 0.04 against +3.76 SE 0.33, and that the pooled gap depends on 99 of 400 deteriorating; F2 Plain: the pinball wording now charges every line for readings on both sides at 9:1 for the 90% line, which agrees with rho_tau and cell 3 step 5; F3 Technical: the generator sentence now matches load_vitals, Poisson(1.2) faults, 1/3 each spike/stuck/dropout, dropout leaves heart rate untouched, about 0.8 heart-rate faults; F4 FIGURES: the made-up-series panel is removed, and G5 still shows 5/5); changed cells 1, 2, 4, 6, 7, 16 checked under G-gate (validate.py passes everything), GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, Technical, Plain, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, ZENG (linear baselines present), LOTTERY (three starts), PROSPECTIVE; SHCHUR and LLM do not apply; re-execution changed only the timings (150 s; 13.1/13.9 ms), and cells 7 and 16 quote the new values.
+ATTEMPTS: 2
+
+Round 1:
+VERDICT: REVISE
+F1: LEVEL — cell 16, What a clinician would do differently, bullet 2 — a ward instruction is drawn from one setting of the generator: "With no past patients to fit to, prefer the pretrained network over the day, but not for 24 hours ahead." The "not for 24 hours ahead" half rests on a pooled mean that depends on how many patients the generator makes deteriorate (99 of 400), not on the method. The bullet's own section also disowns the comparison the advice rests on ("That pretrained forecasters beat the seasonal rule on vital signs in general"). — cell 9: at 24 hours ahead pretrained 0 minus the seasonal rule was −0.64 (SE 0.04) on stable patients, lower in 266 of 301, and +3.76 (SE 0.33) on deteriorating ones; cell 6 pools this to +0.45 (SE 0.13), yet pretrained 0 was still lower in 274 of 400 patients. (14,749 × −0.64 + 4,851 × 3.76) / 19,600 = +0.45, and if fewer than about 15% of windows came from deteriorating patients (0.64 / 4.40) the sign reverses.
+F2: 🗣️ — cell 2, Plain, last paragraph — pinball loss is defined as "each line pays for readings on its wrong side, and pays more when it was meant to be passed rarely". By that rule a 90% line set at 1,000 bpm would cost nothing, so a nurse cannot see why a wide band scores badly. — The 🔬 paragraph's ρ_τ(u) = max(τu, (τ − 1)u) charges a line for readings on both sides of it. Cell 3, step 5 contradicts the Plain wording outright: "Pretrained 0's 90% line, 89.2, was not passed, so it pays (1 − 0.9) × 4.2 = 0.42".
+F3: 🔬 — cell 2, Technical, Generator — "faults: a spike (one reading ±60 bpm) or a stuck run (the reading frozen for 6 hours), about 1.2 a patient" is false for the two faults it names. — The generator the cell cites (datasets/__init__.py, load_vitals) draws `r.poisson(1.2)` faults with `kind = r.choice(["spike", "stuck", "dropout"])`, and a dropout sets only spo2 and sbp to NaN, so spikes and stuck runs in heart rate come to about 0.8 a patient. Counted on the notebook's test draw (load_vitals(n_patients=400, seed=42)): 169 spikes plus 190 stuck runs is 0.90 a patient; the other 152 faults are dropouts, which leave heart rate untouched.
+F4: FIGURES — cell 4, right panel — the title "Four made-up series of the kind the networks learnt from: 3 of 4 with a cycle, 2 of 4 with a slope, 0 of 4 with spikes" counts features in four illustrative draws (seed 62); it reports no measured result. No sentence in cells 3, 15 or 16 relies on the panel, so removing it changes no conclusion. — The panel does not even show what cell 16 says the made-up series share with the generator ("cycles of 3 to 48 steps, 24 among them, bending slopes and spikes"): its legend gives periods 27, none, 10 and 30, and none of the four has a spike.
+ATTEMPTS: 1
+
 ## 33.03.01
 
 BUILT; 3 standing (round 2 REVISE: AUC gaps read as an 'at most' bound smaller than their SEs, the CENTRAL titles tally sizes past a 2-SE line, and the by-hand step asserts outcomes are read 'not by its shares', which the architecture rules out); round 1's three fixed: logistic regression is now tuned on boosting's folds, log-loss gaps carry their SE, and shares are no longer read as weights; a from-scratch TabPFN-style network pretrained in the notebook ranked screening patients above tuned boosting but squeezed its risks toward the average (slope 2.24 to 2.55).

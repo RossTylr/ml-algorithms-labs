@@ -2099,7 +2099,7 @@ def test_evaluation_platt_fit():
     assert f["targets"] == approx((1 / 6, 5 / 6)) and f["a"] == approx(-math.log(2)) and f["b"] == approx(2 * math.log(2))
     sep = ev.platt_fit([0, 1], [0, 1])                                                 # separated: still finite
     assert sep["converged"] and sep["a"] == approx(-math.log(2)) and sep["b"] == approx(2 * math.log(2))
-    from sklearn.calibration import _sigmoid_calibration                              # as sklearn, A = -b, B = -a
+    from sklearn.calibration import _sigmoid_calibration  # as sklearn, A = -b, B = -a
     rng = np.random.default_rng(1); sc = rng.normal(0, 2, 500); yy = (rng.random(500) < 1 / (1 + np.exp(-0.5 * sc + 1))).astype(int)
     A, B = _sigmoid_calibration(sc, yy); f = ev.platt_fit(sc, yy)
     assert f["b"] == approx(-A, rel=1e-4) and f["a"] == approx(-B, rel=1e-4)
@@ -3823,7 +3823,7 @@ def test_clustering_lloyd():
     assert f["labels"].tolist() == [0, 0, 1, 1] and f["n_iter"] == 2 and f["converged"]
     assert f["history"] == approx([181, 21.5556, 1.0], abs=1e-4) and f["inertia"] == approx(1.0)
     assert f["centres"].ravel() == approx([0.5, 10.5])
-    from sklearn.cluster import KMeans                                                # same start, same answer as sklearn
+    from sklearn.cluster import KMeans  # same start, same answer as sklearn
     rng = np.random.default_rng(1)
     X = np.vstack([rng.normal(m, 1, (60, 3)) for m in (0, 4, 8)])
     C0 = X[[0, 1, 2]]
@@ -4276,7 +4276,7 @@ def test_spectral_spectral_clustering():
     for kind in sp.KINDS:
         lab = sp.spectral_clustering(_PATH, 2, kind)["labels"]
         assert lab[0] == lab[1] != lab[2] == lab[3]
-    from sklearn.cluster import SpectralClustering   # scikit-learn's embedding is the random-walk one
+    from sklearn.cluster import SpectralClustering  # scikit-learn's embedding is the random-walk one
     X, y = _moons()
     W = sp.knn_graph(X, 10)
     sk = SpectralClustering(2, affinity="precomputed", random_state=0).fit_predict(W)
@@ -4341,7 +4341,7 @@ def test_exemplars_affinity_propagation():
     f = xp.affinity_propagation(S, p)
     assert p == -90.5 and f["converged"] and len(f["exemplars"]) == 2
     assert f["labels"][0] == f["labels"][1] != f["labels"][2] == f["labels"][3] and f["net"] == approx(-183)
-    from sklearn.cluster import AffinityPropagation   # same noise, same messages, same refinement: same labels
+    from sklearn.cluster import AffinityPropagation  # same noise, same messages, same refinement: same labels
     rng = np.random.default_rng(0)
     X = np.vstack([rng.normal(c, 0.6, (40, 2)) for c in ((0, 0), (4, 0), (0, 4))])
     S = xp.similarity(X)
@@ -4483,7 +4483,7 @@ def test_scalable_cure():
     assert sc.cure(X9, 2, c=2, alpha=0.5)["labels"].tolist() == [0] * 8 + [1]
     t = sc.cure(X9, 2, c=2, alpha=0.5, trim_at=1 / 3)
     assert t["labels"].tolist() == [0, 0, 0, 0, 1, 1, 1, 1, -1] and t["n_outliers"] == 1
-    from scipy.cluster.hierarchy import fcluster, linkage   # the two ends: single linkage and centroid linkage
+    from scipy.cluster.hierarchy import fcluster, linkage  # the two ends: single linkage and centroid linkage
     X = np.random.default_rng(0).normal(size=(200, 2))
     for alpha, method, c in ((0.0, "single", 500), (1.0, "centroid", 5)):
         m = sc.cure(X, 4, c=c, alpha=alpha)
@@ -4521,7 +4521,7 @@ def test_scalable_pam():
     assert p["build_medoids"].tolist() == [2, 3] and p["build_cost"] == 7
     assert p["medoids"].tolist() == [1, 3] and p["cost"] == 5 and p["labels"].tolist() == [0, 0, 0, 1, 1]
     assert p["n_iter"] == 2 and p["n_evals"] == 12
-    from itertools import combinations                         # on a small set, the exhaustive optimum
+    from itertools import combinations  # on a small set, the exhaustive optimum
     X = np.random.default_rng(2).normal(size=(14, 2))
     best = min(sc.medoid_cost(X, list(M))[0] for M in combinations(range(14), 3))
     assert sc.pam(X, 3)["cost"] == approx(best)
@@ -4560,7 +4560,7 @@ def test_decomposition_pca_fit():
     assert m["mean"] == approx([0, 0], abs=1e-12)
     assert m["variances"] == approx([4 / 3, 2 / 3]) and m["share"] == approx([2 / 3, 1 / 3])
     assert m["components"][0] == approx(np.array([1, 1]) / math.sqrt(2))
-    from sklearn.decomposition import PCA                       # the same axes and shares as scikit-learn
+    from sklearn.decomposition import PCA  # the same axes and shares as scikit-learn
     X = np.random.default_rng(4).normal(size=(300, 5)) @ np.random.default_rng(5).normal(size=(5, 5))
     m, sk = dc.pca_fit(X), PCA().fit(X)
     assert m["share"] == approx(sk.explained_variance_ratio_)
@@ -4633,7 +4633,7 @@ def test_decomposition_idf_weights():
 def test_decomposition_tfidf():
     W = dc.tfidf([[2, 1], [0, 1], [0, 0]], dc.idf_weights([[2, 1], [0, 1]]))
     assert W[0] == approx([0.942156, 0.335176], abs=1e-6) and W[1] == approx([0, 1]) and W[2] == approx([0, 0])
-    from sklearn.feature_extraction.text import TfidfTransformer   # scikit-learn's defaults: smooth idf, l2 rows
+    from sklearn.feature_extraction.text import TfidfTransformer  # scikit-learn's defaults: smooth idf, l2 rows
     C = np.random.default_rng(10).poisson(0.5, size=(50, 8))
     assert dc.tfidf(C, dc.idf_weights(C)) == approx(TfidfTransformer().fit_transform(C).toarray(), abs=1e-12)
 
@@ -4653,7 +4653,7 @@ def test_decomposition_factor_analysis():
     S = [[1, 0.72, 0.63], [0.72, 1, 0.56], [0.63, 0.56, 1]]
     m = dc.factor_analysis(_with_corr(S), 1, tol=1e-14, max_iter=100000)
     assert m["loadings"].ravel() == approx([0.9, 0.8, 0.7], abs=1e-4) and m["uniquenesses"] == approx([0.19, 0.36, 0.51], abs=1e-4)
-    from sklearn.decomposition import FactorAnalysis                  # the same likelihood and model covariance
+    from sklearn.decomposition import FactorAnalysis  # the same likelihood and model covariance
     g = np.random.default_rng(12)
     X = g.normal(size=(2000, 3)) @ g.normal(size=(10, 3)).T + g.normal(size=(2000, 10)) * g.uniform(0.3, 1, 10)
     m, sk = dc.factor_analysis(X, 3), FactorAnalysis(3, tol=1e-8, max_iter=10000).fit(X)
@@ -4718,7 +4718,7 @@ def test_decomposition_nmf():
     f = dc.nmf(X, 3, max_iter=200, tol=0)
     assert f["n_iter"] == 200 and (f["weights"] >= 0).all() and (f["components"] >= 0).all()
     assert f["loss"] >= (np.linalg.svd(X, compute_uv=False)[3:] ** 2).sum()    # never below the rank-3 SVD (Eckart–Young)
-    from sklearn.decomposition import NMF                              # the same multiplicative rules from the same start
+    from sklearn.decomposition import NMF  # the same multiplicative rules from the same start
     gg, a = np.random.default_rng(42), math.sqrt(X.mean() / 3)
     H0, W0 = a * np.abs(gg.normal(size=(60, 3))), a * np.abs(gg.normal(size=(3, 10)))
     sk = NMF(3, solver="mu", init="custom", max_iter=200, tol=0)
@@ -4745,7 +4745,7 @@ def test_decomposition_lda_directions():
     y = (X @ [1, -1, 0.5, 0] + g.normal(size=300) > 0).astype(int)
     v, w = dc.lda_directions(X, y)["components"][0], cl.lda_fit(X, y)["w"]
     assert v == approx(w / np.linalg.norm(w))
-    from sklearn.discriminant_analysis import LinearDiscriminantAnalysis   # three groups: the same two-direction span
+    from sklearn.discriminant_analysis import LinearDiscriminantAnalysis  # three groups: the same two-direction span
     y3 = np.digitize(X @ [1, -1, 0.5, 0] + g.normal(size=300), [-1, 1])
     m3 = dc.lda_directions(X, y3)
     sk = LinearDiscriminantAnalysis(solver="eigen").fit(X, y3)
@@ -4789,7 +4789,7 @@ def test_manifold_tsne_affinities():
     assert P[0, 1] > P[1, 2] > P[0, 2] and P.sum() == approx(1) and np.allclose(P, P.T)
     assert a["P_cond"].sum(1) == approx(np.ones(3)) and np.all(np.diag(P) == 0)
     from scipy.spatial.distance import pdist, squareform
-    from sklearn.manifold._t_sne import _joint_probabilities      # the same P as scikit-learn
+    from sklearn.manifold._t_sne import _joint_probabilities  # the same P as scikit-learn
     X = np.random.default_rng(1).normal(size=(60, 5))
     sk = squareform(_joint_probabilities(squareform(pdist(X, "sqeuclidean")), 10.0, 0))
     assert np.abs(mf.tsne_affinities(X, 10.0)["P"] - sk).max() < 1e-8
@@ -4821,7 +4821,7 @@ def test_manifold_tsne():
     assert mf.tsne([0, 1], perplexity=1.0, n_iter=100)["kl"] == approx(0, abs=1e-9)
     t = mf.tsne(_PAIRS, perplexity=1.5, n_iter=500, learning_rate=0.3)     # at 1, rounding alone decides whether the pairs hold
     assert _pairs_kept(t["Y"]) and t["kl"] < 0.01
-    from sklearn.manifold import TSNE                              # final KL within 5% of scikit-learn's exact t-SNE
+    from sklearn.manifold import TSNE  # final KL within 5% of scikit-learn's exact t-SNE
     X = np.random.default_rng(1).normal(size=(300, 10))
     sk = TSNE(perplexity=30, method="exact", init="pca", random_state=0, learning_rate="auto").fit(X)
     assert mf.tsne(X, 30)["kl"] == approx(sk.kl_divergence_, rel=0.05)
@@ -4908,7 +4908,7 @@ def test_manifold_classical_mds():
     f = mf.classical_mds([[0, 1, 3], [1, 0, 2], [3, 2, 0]], 1)
     assert f["values"][0] == approx(42 / 9) and f["values"][1:] == approx([0, 0], abs=1e-12)
     assert np.abs(f["Y"].ravel()) == approx([4 / 3, 1 / 3, 5 / 3]) and _absr(f["Y"], [0, 1, 3])[0] == approx(1)
-    from sklearn import manifold                                          # the same map as scikit-learn's, up to sign
+    from sklearn import manifold  # the same map as scikit-learn's, up to sign
     if not hasattr(manifold, "ClassicalMDS"):
         pytest.skip("this scikit-learn has no ClassicalMDS")
     X = np.random.default_rng(0).normal(size=(80, 4))
@@ -4930,7 +4930,7 @@ def test_manifold_isomap():
     assert f["values"][0] == approx(10) and np.abs(f["Y"].ravel()) == approx([2, 1, 0, 1, 2], abs=1e-12)
     with pytest.raises(ValueError):
         mf.isomap([[0], [1], [10], [11]], 1)
-    from sklearn.datasets import make_swiss_roll                         # the same map as scikit-learn's Isomap
+    from sklearn.datasets import make_swiss_roll  # the same map as scikit-learn's Isomap
     from sklearn.manifold import Isomap
     X = make_swiss_roll(300, noise=0.2, random_state=0)[0]
     sk = Isomap(n_neighbors=8, n_components=2, path_method="D", eigen_solver="dense").fit(X)
@@ -4963,7 +4963,7 @@ def test_manifold_lle():
     f = mf.lle(np.arange(5.0), 2, 1, reg=1e-9)
     assert f["W"][0, 1:3] == approx([2, -1], abs=1e-6) and f["W"][2, [1, 3]] == approx([0.5, 0.5], abs=1e-6)
     assert f["values"][0] == approx(0, abs=1e-9) and _absr(f["Y"], np.arange(5.0))[0] == approx(1)
-    from sklearn.datasets import make_swiss_roll                         # the same map as scikit-learn's LLE
+    from sklearn.datasets import make_swiss_roll  # the same map as scikit-learn's LLE
     from sklearn.manifold import LocallyLinearEmbedding
     X = make_swiss_roll(300, noise=0.2, random_state=0)[0]
     sk = LocallyLinearEmbedding(n_neighbors=10, n_components=2, reg=1e-3, eigen_solver="dense").fit(X)
@@ -4984,7 +4984,7 @@ def test_manifold_laplacian_eigenmaps():
     e = mf.laplacian_eigenmaps([0, 1, 3, 6], 1, None, 1)
     assert e["values"] == approx([0.5]) and e["degree"] == approx([1, 2, 2, 1])
     assert (e["Y"].ravel() / e["Y"][0, 0]) == approx([1, 0.5, -0.5, -1])
-    from sklearn.datasets import make_swiss_roll                         # scikit-learn's spectral_embedding on the same W
+    from sklearn.datasets import make_swiss_roll  # scikit-learn's spectral_embedding on the same W
     from sklearn.manifold import spectral_embedding
     X = make_swiss_roll(300, noise=0.2, random_state=0)[0]
     e = mf.laplacian_eigenmaps(X, 10, 1.5)
@@ -5021,7 +5021,7 @@ def test_manifold_alignment_matrix():
 
 def test_manifold_rp_matrix():
     assert mf.rp_matrix(4, 1, seed=0).ravel() == approx([1.764052, 0.400157, 0.978738, 2.240893], abs=1e-6)
-    from sklearn.random_projection import GaussianRandomProjection          # entry for entry scikit-learn's matrix
+    from sklearn.random_projection import GaussianRandomProjection  # entry for entry scikit-learn's matrix
     X = np.random.default_rng(0).normal(size=(10, 15))
     assert mf.rp_matrix(15, 5, seed=7) == approx(GaussianRandomProjection(5, random_state=7).fit(X).components_)
     S = mf.rp_matrix(200, 2, "sparse", s=3, seed=1)
@@ -5040,7 +5040,7 @@ def test_manifold_rp_transform():
 def test_manifold_jl_min_dim():
     assert mf.jl_min_dim(4, 0.5) == 67 and mf.jl_min_dim(1000, 0.5) == 332
     assert 48 * math.log(4) == approx(66.54, abs=0.01) and 48 * math.log(1000) == approx(331.57, abs=0.01)
-    from sklearn.random_projection import johnson_lindenstrauss_min_dim      # scikit-learn truncates: one lower here
+    from sklearn.random_projection import johnson_lindenstrauss_min_dim  # scikit-learn truncates: one lower here
     assert johnson_lindenstrauss_min_dim(1000, eps=0.5) + 1 == mf.jl_min_dim(1000, 0.5)
     assert mf.jl_min_dim([4, 1000], [0.5, 0.5]).tolist() == [67, 332]
     with pytest.raises(ValueError):
@@ -5152,7 +5152,8 @@ def test_autoencoders_ae_fit():
     assert f["history"]["train"][-1] == approx(1 / 3, abs=1e-6)
     d = f["dec"][0][0][0] / np.linalg.norm(f["dec"][0][0][0])
     assert abs(d @ np.array([1, 1]) / np.sqrt(2)) == approx(1, abs=1e-6)
-    from sklearn.decomposition import PCA                          # on random data: PCA's rebuild error and subspace
+    from sklearn.decomposition import PCA  # on random data: PCA's rebuild error and subspace
+
     from shared.methods import decomposition as dc
     Z = np.random.default_rng(3).normal(size=(300, 6)) @ np.diag([3, 2, 1.5, 0.5, 0.3, 0.1])
     g = aen.ae_fit(Z, 2, n_epochs=400, lr=0.01, batch_size=50)
@@ -5359,7 +5360,7 @@ def test_selection_cv_logistic_auc():
     every = np.arange(8)
     assert sel.cv_logistic_auc(_SX[:, None], _SY, [0], [(every, every)] * 2) == 0.875
     assert sel.cv_logistic_auc(_SX[:, None], _SY, [], [(every, every)]) == 0.5
-    from sklearn.linear_model import LogisticRegression            # the same folds scored with scikit-learn's unpenalised fit
+    from sklearn.linear_model import LogisticRegression  # the same folds scored with scikit-learn's unpenalised fit
     from sklearn.metrics import roc_auc_score
     rng = np.random.default_rng(1)
     y = rng.binomial(1, 0.3, 300)
@@ -5463,7 +5464,7 @@ def test_association_apriori():
     assert out["levels"][2] == dict(k=3, joined=1, pruned=0, counted=1, frequent=0) and out["min_count"] == 3
     out = asn.apriori(X, names, 0.8)
     assert set(out["count"]) == {("a",), ("b",), ("c",)} and [l["counted"] for l in out["levels"]] == [3, 3]
-    from itertools import combinations                                    # every subset counted the slow way agrees
+    from itertools import combinations  # every subset counted the slow way agrees
     rng = np.random.default_rng(0)
     X = rng.random((300, 8)) < rng.uniform(0.3, 0.8, 8)
     names = list("abcdefgh")
@@ -5498,7 +5499,7 @@ def test_association_prescribing_probability():
     assert P(("cond:gi",), "18-39") == approx(2 / 7, abs=1e-4) and P(("ppi",)) / P(("cond:gi",)) == approx(0.7397, abs=1e-4)
     assert P(("nsaid", "warfarin"), "18-39") / P(("nsaid",), "18-39") / P(("warfarin",), "18-39") == approx(0.875, abs=1e-3)
     assert P(("nsaid", "cond:pain")) == approx(P(("nsaid",))) and P(("nsaid", "warfarin"), event=True) == approx(P(("nsaid", "warfarin")))
-    from datasets import load_prescribing                                 # the generator's own patients agree, to sampling error
+    from datasets import load_prescribing  # the generator's own patients agree, to sampling error
     f = load_prescribing(n_patients=40000, seed=7, as_frame=True)
     by = f.groupby("patient_id")
     X, names = asn.basket_matrix(list(by.item.agg(list)), ["statin", "ssri", "mirtazapine", "nsaid", "cond:gi", "lmwh"])
@@ -5601,7 +5602,7 @@ def test_association_sequences_agree():
         assert asn.gsp(seqs, ms, max_len=2)["count"] == asn.prefixspan(seqs, ms, max_len=2)["count"] == {
             s: c for s, c in g["count"].items() if sum(map(len, s)) <= 2}
     assert max(map(len, g["count"])) > 2 and any(len(e) > 1 for s in g["count"] for e in s)
-    from itertools import combinations                                    # every pattern anybody shows, counted the slow way
+    from itertools import combinations  # every pattern anybody shows, counted the slow way
     want: dict = {}
     for q in seqs:
         e = [(v, i) for v, visit in enumerate(q) for i in sorted(visit)]
@@ -5623,7 +5624,7 @@ def test_association_start_order_probability():
     lads = [("paracetamol", "nsaid", "opioid"), ("metformin", "sulfonylurea", "insulin")]
     assert T(("paracetamol", "opioid"), lads, 0.7) == approx(0.85 * P(("paracetamol", "opioid")))
     assert T(lads[0], lads, 0.7) == approx(0.75 * P(lads[0])) and T(("statin", "ppi"), lads, 0.7) == approx(P(("statin", "ppi")) / 2)
-    from datasets import load_prescribing                                 # the assumed order's own patients agree, to sampling error
+    from datasets import load_prescribing  # the assumed order's own patients agree, to sampling error
     baskets = [[i for i in b if not i.startswith("cond:")] for b in load_prescribing(n_patients=30000, seed=7)]
     seqs = asn.start_order(baskets, lads, 0.7, seed=1)
     for order in [("paracetamol", "statin"), ("statin", "opioid"), ("paracetamol", "insulin"), ("metformin", "ppi", "insulin"), ("nsaid", "gabapentinoid")]:
@@ -5736,7 +5737,7 @@ def test_anomaly_cohort_surprise():
     assert an.cohort_surprise(d, ("ed_visits", "egfr")) == approx(np.array([[0.191, 7.516], [4.789, 8.516]]), abs=1e-3)
     far = pd.DataFrame(dict(segment=["healthy"], ed_visits=[30.0]))
     assert np.isfinite(an.cohort_surprise(far, ("ed_visits",))).all()                                  # far tail: no log of 0
-    from datasets import load_cohort                                                                   # the generator's own patients agree
+    from datasets import load_cohort  # the generator's own patients agree
     c = load_cohort(60000, seed=5)
     S = an.cohort_surprise(c)
     for s, g in c.groupby("segment"):
@@ -6640,8 +6641,8 @@ def test_causal_weighted_effect():
     r = cs.weighted_effect(STAY8, TREAT8, e, X=SEVERE[:, None])
     assert STAY8[TREAT8 == 1].mean() - STAY8[TREAT8 == 0].mean() == approx(1)
     assert (r["treated"], r["untreated"], r["effect"]) == approx((5, 7, -2)) and r["se"] == approx(0, abs=1e-8)
-    from statsmodels.regression.linear_model import OLS
     from statsmodels.discrete.discrete_model import Logit
+    from statsmodels.regression.linear_model import OLS
     from statsmodels.treatment.treatment_effects import TreatmentEffect
     X, _, t, y = _confounded()
     A = np.c_[np.ones(len(t)), X]
@@ -7767,7 +7768,7 @@ def test_sequential_fit_crf():
     r = np.random.default_rng(0)                                           # one minimum, wherever it begins
     far = sq.fit_crf(X, y, n, 3, l2=0.5, tol=1e-6, start={"W": r.normal(0, 3, (4, 3)), "A": r.normal(0, 3, (3, 3))})
     assert far["W"] == approx(fit["W"], abs=1e-4) and far["A"] == approx(fit["A"], abs=1e-4)
-    from sklearn.linear_model import LogisticRegression                    # links off: logistic regression, word by word
+    from sklearn.linear_model import LogisticRegression  # links off: logistic regression, word by word
     off = sq.fit_crf(X, y, n, 3, l2=0.5, links=False, tol=1e-6)
     skl = LogisticRegression(C=2.0, fit_intercept=False, tol=1e-10, max_iter=5000).fit(X, y)
     assert off["W"].T == approx(skl.coef_, abs=1e-4) and (off["A"] == 0).all()
@@ -10871,7 +10872,7 @@ def test_simulation_profile_arrivals():
     assert M.simulation.profile_arrivals([0.5, 1.5, 3, 4], [1, 2], slot=1, until=2.5)[-1] == np.inf
     w = np.cumsum(np.random.default_rng(2).standard_exponential((3, 50)), 1)
     assert np.allclose(M.simulation.profile_arrivals(w, [2.0] * 5), w / 2 * 60)          # a constant rate is a rescaling
-    from datasets import load_ed_queue                                                 # the generator's own arrivals
+    from datasets import load_ed_queue  # the generator's own arrivals
     log, truth = load_ed_queue(n=300, seed=5, return_truth=True)
     door = np.random.default_rng(np.random.SeedSequence(5).spawn(2)[0])
     mine = M.simulation.profile_arrivals(np.cumsum(door.standard_exponential(300)), truth["arrivals_per_hour"])
@@ -15088,8 +15089,8 @@ def test_active_active_loop():
 
 
 # ── robustness (31.07.01) ───────────────────────────────────────────────────────────────────────────────────────────
-from shared.methods import robustness as rob  # noqa: E402
 from datasets import load_imaging as _load_imaging  # noqa: E402
+from shared.methods import robustness as rob  # noqa: E402
 
 _RW, _RX = [[1.0, -2.0], [0.5, 0.0]], np.array([[[0.6, 0.2], [0.4, 0.5]]])
 
@@ -15716,3 +15717,101 @@ def test_distillation_error_split():
     assert (e["between"], e["within"]) == (approx(1), approx(1))
     shift = dst.error_split([0.1, 0.3, -0.1, -0.3], [1.1, 1.3, 0.9, 0.7], [0, 0, 1, 1])                                   # an overall shift is left out
     assert (shift["between"], shift["within"]) == (approx(1), approx(1))
+
+
+# ── agenteval ───────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import agenteval as aev  # noqa: E402
+
+
+def test_agenteval_failure_bound():
+    assert aev.failure_bound(0, 3) == approx(1 - 0.05 ** (1 / 3)) and aev.failure_bound(0, 3) == approx(0.6315968, abs=1e-7)  # Hand-derived
+    assert aev.failure_bound(0, 59) == approx(0.0495076, abs=1e-7)
+    t = aev.failure_bound(1, 5)
+    assert t == approx(0.6574083, abs=1e-7) and (1 - t) ** 5 + 5 * t * (1 - t) ** 4 == approx(0.05)
+    assert aev.failure_bound(0, 0) == 1 and aev.failure_bound(5, 5) == 1
+    assert aev.failure_bound(0, 10, level=0.5) == approx(1 - 0.5 ** 0.1)
+    with pytest.raises(ValueError):
+        aev.failure_bound(3, 2)
+
+
+def test_agenteval_runs_needed():
+    assert [aev.runs_needed(q) for q in (0.05, 0.10, 0.01, 0.5)] == [59, 29, 299, 5]                                     # Hand-derived
+    assert aev.runs_needed(0.5, level=0.75) == 2
+    for q in (0.2, 0.05, 0.01):                                     # the bound at runs_needed is at most q, one run fewer is above it
+        n = aev.runs_needed(q)
+        assert aev.failure_bound(0, n) <= q < aev.failure_bound(0, n - 1)
+    with pytest.raises(ValueError):
+        aev.runs_needed(0)
+
+
+def test_agenteval_pass_at_k():
+    assert aev.pass_at_k(0.5, 2) == approx(0.75) and aev.pass_at_k(0.039, 2) == approx(0.076479)                          # Hand-derived
+    assert aev.pass_at_k(0, 3) == 0 and aev.pass_at_k(1, 1) == 1
+    assert aev.pass_at_k([0.2, 0.6], 2) == approx([0.36, 0.84])
+    assert np.mean(aev.pass_at_k([0.2, 0.6], 3)) <= aev.pass_at_k(0.4, 3)            # Jensen: varying p lowers the average
+
+
+def test_agenteval_pass_hat_k():
+    assert aev.pass_hat_k(0.5, 2) == approx(0.25) and aev.pass_hat_k(0.9, 10) == approx(0.3486784, abs=1e-7)              # Hand-derived
+    assert aev.pass_hat_k(0.19, 3) == approx(0.006859) and aev.pass_hat_k(1, 7) == 1
+    assert np.mean(aev.pass_hat_k([0.2, 0.6], 3)) >= aev.pass_hat_k(0.4, 3)
+
+
+def test_agenteval_longest_streak():
+    assert aev.longest_streak([1, 1, 0, 1, 1, 1, 0]) == 3                                                                 # Hand-derived
+    assert aev.longest_streak([0, 0]) == 0 and aev.longest_streak([]) == 0 and aev.longest_streak([True] * 4) == 4
+    assert aev.longest_streak(np.array([False, True, True])) == 2
+
+
+def test_agenteval_streak_end():
+    f = [0, 1, 1, 0, 1, 1, 1]
+    assert aev.streak_end(f, 2) == 2 and aev.streak_end(f, 3) == 6 and aev.streak_end(f, 4) is None                       # Hand-derived
+    assert aev.streak_end([1], 1) == 0
+    with pytest.raises(ValueError):
+        aev.streak_end(f, 0)
+
+
+def test_agenteval_streak_probability():
+    assert aev.streak_probability(0.5, 2, 3) == approx([0, 0, 0.25, 0.375])                                               # Hand-derived
+    assert aev.streak_probability(0.95, 59, 59)[-1] == approx(0.95 ** 59) and 0.95 ** 59 == approx(0.0484945, abs=1e-7)
+    assert aev.streak_probability(1, 2, 2) == approx([0, 0, 1])
+    seqs = list(itertools.product([0, 1], repeat=6))                 # brute force: P(a run of 3 heads within 6 tosses at p = 0.3)
+    brute = sum(0.3 ** sum(s) * 0.7 ** (6 - sum(s)) for s in seqs if aev.longest_streak(s) >= 3)
+    assert aev.streak_probability(0.3, 3, 6)[-1] == approx(brute)
+    assert np.all(np.diff(aev.streak_probability(0.4, 3, 50)) >= -1e-15)
+
+
+def test_agenteval_expected_wait():
+    assert aev.expected_wait(0.5, 2) == approx(6) and aev.expected_wait(0.5, 1) == approx(2)                               # Hand-derived
+    assert aev.expected_wait(1, 5) == 5 and aev.expected_wait(0, 3) == math.inf
+    probs = aev.streak_probability(0.5, 2, 400)                       # E[T] = Σ_t P(T > t)
+    assert np.sum(1 - probs) == approx(6, abs=1e-9)
+
+
+def test_agenteval_stop_rule_replay():
+    r = aev.stop_rule_replay([1, 0, 1, 1, 0, 1, 0], 2)
+    assert (r["stop"], r["checked"], r["unchecked"], r["missed"], r["removed"], r["break_even"]) == (3, 4, 3, 2, 2, 1.5)  # Hand-derived
+    r = aev.stop_rule_replay([1, 0, 1, 1, 0, 1, 0], 2, fixed=[1, 1, 1, 1, 1, 1, 0])     # the fault at 4 was put right, the one at 6 not
+    assert (r["missed"], r["removed"], r["break_even"]) == (2, 1, 3.0)
+    assert aev.stop_rule_replay([1, 0, 1, 1, 0, 1, 0], 2, fixed=[0] * 7)["break_even"] == math.inf   # checking removes nothing
+    r = aev.stop_rule_replay([1, 0, 1], 2)
+    assert (r["stop"], r["checked"], r["unchecked"], r["missed"], r["removed"]) == (None, 3, 0, 0, 0) and math.isnan(r["break_even"])
+    assert aev.stop_rule_replay([1, 1, 1], 1)["break_even"] == math.inf
+    with pytest.raises(ValueError):
+        aev.stop_rule_replay([1, 0], 1, fixed=[1])
+
+
+def test_agenteval_segment_probability():
+    assert aev.segment_probability(4, 2, 2) == approx(1 / 6)                                                               # Hand-derived
+    assert aev.segment_probability(205, 8, 135) == approx(0.0328778, abs=1e-7)
+    assert aev.segment_probability(5, 0, 1) == 1 and aev.segment_probability(5, 3, 2) == 0
+    with pytest.raises(ValueError):
+        aev.segment_probability(3, 4, 2)
+
+
+def test_agenteval_span_probability():
+    assert aev.span_probability(3, 2, 2) == approx(2 / 3) and aev.span_probability(10, 3, 3) == approx(8 / 120)            # Hand-derived
+    assert aev.span_probability(205, 5, 27) == approx(0.0009545, abs=1e-7)
+    assert aev.span_probability(7, 1, 1) == 1 and aev.span_probability(5, 5, 5) == 1
+    subsets = list(itertools.combinations(range(12), 3))              # brute force over every 3-subset of 12 positions
+    assert aev.span_probability(12, 3, 4) == approx(sum(max(c) - min(c) <= 3 for c in subsets) / len(subsets))

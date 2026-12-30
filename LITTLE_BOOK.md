@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 200 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 201 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2240,3 +2240,15 @@ _(plain paragraph not yet written — teach-back pending)_
 > 📈 *All marked: {e3(1.0, *
 
 <sub>P1 · predict · `32_clinical_language/07_image_text/01_vision_language_retrieval_clip_style.ipynb`</sub>
+
+## 33 — Agents, Simulators and Foundation Models
+
+### Agent Evaluation & Harness Design
+
+A ward sister wants to stop checking every observation chart a new healthcare assistant fills in. She can check two ways: is every box filled in, a quick check of form, and are the readings right, a slow check of content. Here the assistant is the **agent**, an AI program that does a whole task on its own: it writes each notebook, a teaching document of text, code and results, and hands it back. The **harness** is the set of checks around it. The quick check is the **gates**, small programs that test a notebook's structure each time it is handed back; the slow one is the **reviewer**, a second AI that reads it for named faults. Each fault it names is a **finding**; the agent gets one **revision** to fix them, and a finding still there afterwards **stands**. Until 22 Dec 18:28 the reviewer named at most three faults per reading and read the whole notebook both times (**cap 3**); after, up to six at the first reading, and the second read only what the revision changed (**cap 6**).
+
+A run with no fault found is **clean**; the **failure rate** is the share that are not. Ten clean charts in a row do not show that the assistant never errs. They show only that error rates above a ceiling, the **95% bound**, would rarely produce them: less than 1 time in 20. Likewise, an **exact 95% interval** around a share is the range of true shares the record does not rule out. After 10 clean in a row the bound is 0.259; after 3, 0.632. Faults count too: with 5 faulty charts in 10 the ceiling is 0.778, and a clean stretch of 3 among them does not lower it. Getting it below 0.05, 1 in 20, takes 59 in a row, counted from a start fixed in advance. Waiting for a **streak**, an unbroken run of clean results, is a trap: an assistant who errs 1 time in 20 shows 59 in a row somewhere in 205 charts with chance 0.370. Stopping the checks saves time but lets faults through, so it pays only if the faults checking would have put right cost less than the checks saved. Last, **pass@k** is the chance that at least one of k tries is clean, which helps only if someone picks the good one; **pass^k**, the chance that all k are clean, is what an agent left alone needs. A task done right with chance 0.5 has pass@2 = 0.75 but pass^5 = 0.0312.
+
+> 📈 *Every failure counted, the record bounds failure below {BD[names[0]][3]:.3f}\n(gates), {BD[names[1]][3]:.3f} and {BD[names[2]][3]:.3f} (reviewer, after revision and at round 1);\nthe longest clean streaks alone would give {fb(STK[names[0]])}, {fb(STK[names[1]])} and {fb(STK[names[2]])}*
+
+<sub>P4 · decide · `33_agents_foundation/01_agent_evaluation/01_agent_evaluation_harness_design.ipynb`</sub>

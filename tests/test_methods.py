@@ -15815,3 +15815,133 @@ def test_agenteval_span_probability():
     assert aev.span_probability(7, 1, 1) == 1 and aev.span_probability(5, 5, 5) == 1
     subsets = list(itertools.combinations(range(12), 3))              # brute force over every 3-subset of 12 positions
     assert aev.span_probability(12, 3, 4) == approx(sum(max(c) - min(c) <= 3 for c in subsets) / len(subsets))
+
+
+# ── learnedsim (33.02.01) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import learnedsim as lsm  # noqa: E402
+from shared.methods import td as _td  # noqa: E402
+
+_STRIP = {"threat": np.array([[0, 1, 0]]), "terrain": np.zeros((1, 3), int), "threat_risk": 0.1, "step_cost": -0.04,
+          "terrain_cost": -0.08, "role1": None, "role1_reward": 0.3, "goal_reward": 1.0, "start": (0, 0), "goal": (0, 2),
+          "size": 3, "clock_limit": 4}
+_EPS = [{"states": [0, 1, 2], "actions": [3, 3], "end": "arrived"}, {"states": [0, 1], "actions": [3], "end": "hit"}]
+
+
+def test_learnedsim_rules():
+    r = lsm.rules(_STRIP)                                                                                                # Hand-derived
+    assert r["next"][0, 3] == 1 and r["T"][0, 3, 1] == 1 and r["h"][0, 3] == approx(0.1)
+    assert r["next"][0, 2] == 0 and r["h"][0, 2] == 0 and r["next"][1, 3] == 2 and r["h"][1, 3] == 0
+    assert lsm.rules(_STRIP, risk=0.4)["h"][0, 3] == approx(0.4)
+    assert np.allclose(r["T"].sum(2), 1)
+    from datasets import load_evac                                     # the generator's own kernel, as mdp.evac_model types it
+    spec = load_evac()
+    m, g = M.mdp.evac_model({**spec, "role1": None}, stabilised=False), lsm.rules(spec)
+    live = ~m["terminal"]
+    assert (g["next"][live] == m["next"][live]).all() and np.allclose(g["h"][live], m["hit"][live])
+
+
+def test_learnedsim_event_counts():
+    c = lsm.event_counts(_EPS, 3)                                                                                        # Hand-derived
+    assert c["N"][0, 3, 1] == 2 and c["N"][1, 3, 2] == 1 and c["n"][0, 3] == 2 and c["H"][0, 3] == 1
+    assert c["N"].sum() == 3 and c["H"].sum() == 1
+    eps = _td.play(_STRIP, np.tile([0, 0, 0, 1.0], (3, 1)), 50, seed=3, flag=False)      # always right: every move logged once
+    c = lsm.event_counts(eps, 3)
+    assert c["n"].sum() == sum(len(e["actions"]) for e in eps) and c["H"].sum() == sum(e["end"] == "hit" for e in eps)
+
+
+def test_learnedsim_count_simulator():
+    c = lsm.event_counts(_EPS, 3)
+    s = lsm.count_simulator(c["N"], c["H"])                                                                              # Hand-derived
+    assert s["T"][0, 3, 1] == 1 and s["h"][0, 3] == approx(0.5) and s["known"][1, 3] and not s["known"][1, 2]
+    assert s["T"][1, 2].sum() == 0 and s["known"].sum() == 2
+
+
+def test_learnedsim_pooled_risk():
+    c = lsm.event_counts(_EPS, 3)
+    p = lsm.pooled_risk(c["N"], c["H"], _STRIP)                                                                          # Hand-derived
+    assert (p["q"], p["entries"], p["hits"]) == (approx(0.5), 2, 1)
+    assert lsm.pooled_risk(np.zeros((3, 4, 3)), np.zeros((3, 4)), _STRIP)["q"] == 0
+
+
+def test_learnedsim_net_features():
+    X = lsm.net_features(2, 2)                                                                                           # Hand-derived
+    assert X.shape == (16, 8) and X[7].tolist() == [1, 0, 0, 1, 0, 0, 0, 1]
+    assert (X.sum(1) == 3).all()
+
+
+def test_learnedsim_net_loss_grad():
+    X = lsm.net_features(1, 3)
+    Y, H = np.zeros((12, 3)), np.zeros(12)
+    Y[3, 1], Y[7, 2], H[3] = 5, 2, 1
+    zero = [np.zeros((8, 4)), np.zeros(4), np.zeros((4, 3)), np.zeros(3), np.zeros(4), np.zeros(1)]
+    assert lsm.net_loss_grad(zero, X, Y, H)["loss"] == approx(math.log(6))                                               # Hand-derived
+    rng = np.random.default_rng(0)                                     # finite differences on a random network, penalty on
+    params = [rng.normal(0, 0.5, p.shape) for p in zero]
+    g = lsm.net_loss_grad(params, X, Y, H, l2=0.01)["grads"]
+    for i, p in enumerate(params):
+        for idx in [tuple(rng.integers(0, s) for s in p.shape) for _ in range(3)]:
+            old = p[idx]
+            p[idx] = old + 1e-6
+            up = lsm.net_loss_grad(params, X, Y, H, l2=0.01)["loss"]
+            p[idx] = old - 1e-6
+            down = lsm.net_loss_grad(params, X, Y, H, l2=0.01)["loss"]
+            p[idx] = old
+            assert g[i][idx] == approx((up - down) / 2e-6, rel=1e-4, abs=1e-8)
+
+
+def test_learnedsim_net_fit():
+    N, H = np.zeros((3, 4, 3)), np.zeros((3, 4))
+    N[0, 3, 1], H[0, 3] = 40, 4
+    f = lsm.net_fit(N, H, 1, 3)                                                                                          # Hand-derived
+    assert f["T"][0, 3, 1] > 0.95 and abs(f["h"][0, 3] - 0.1) < 0.02 and f["loss"][-1] < f["loss"][0]
+    assert np.allclose(f["T"].sum(2), 1) and f["loss"].shape == (6001,)
+    assert np.allclose(lsm.net_fit(N, H, 1, 3, steps=50, seed=1)["T"], lsm.net_fit(N, H, 1, 3, steps=50, seed=1)["T"])
+
+
+def test_learnedsim_journey():
+    r = lsm.rules(_STRIP)
+    right = np.tile([0, 0, 0, 1.0], (3, 1))
+    j = lsm.journey(r, right, 0, 2, 4)                                                                                   # Hand-derived
+    assert j["hit"][0] == approx(0.1) and j["arrive"][1] == approx(0.9) and j["arrive"].sum() + j["hit"].sum() == approx(1)
+    assert j["visits"][0, 3] == approx(1) and j["visits"][1, 3] == approx(0.9)
+    soft = np.tile([0, 0, 0.3, 0.7], (3, 1))
+    j = lsm.journey(r, soft, 0, 2, 2)
+    assert j["hit"][0] == approx(0.07) and j["out"][0].tolist() == approx([0.3, 0.63, 0])
+    assert j["arrive"][1] == approx(0.441) and j["hit"][1] == approx(0.021)
+    c = lsm.count_simulator(*[lsm.event_counts(_EPS, 3)[k] for k in ("N", "H")])
+    j = lsm.journey(c, soft, 0, 2, 2)                                  # left from cell 0 was never logged: 0.3 set aside
+    assert j["unknown"][0] == approx(0.3) and j["hit"][0] == approx(0.35)
+
+
+def test_learnedsim_relay():
+    r = lsm.rules(_STRIP)
+    left, right = np.tile([0, 0, 1.0, 0], (3, 1)), np.tile([0, 0, 0, 1.0], (3, 1))
+    a = lsm.relay(r, left, right, 2, 0, 2, 4)                                                                            # Hand-derived
+    assert (a["in_time"], a["crew_hit"], a["late"], a["unknown"]) == (approx(0.81), approx(0.19), approx(0, abs=1e-12), 0)
+    b = lsm.relay(r, left, right, 2, 0, 2, 3)
+    assert (b["in_time"], b["crew_hit"], b["late"]) == (approx(0), approx(0.19), approx(0.81))
+
+
+def test_learnedsim_step_tv():
+    r = lsm.rules(_STRIP)
+    assert lsm.step_tv(lsm.rules(_STRIP, risk=0.3), r)[0, 3] == approx(0.2)                                              # Hand-derived
+    half = {"T": r["T"].copy(), "h": r["h"]}
+    half["T"][0, 3] = [0.5, 0.5, 0]
+    assert lsm.step_tv(half, r)[0, 3] == approx(0.5) and lsm.step_tv(r, r).max() == 0
+    c = lsm.count_simulator(*[lsm.event_counts(_EPS, 3)[k] for k in ("N", "H")])
+    tv = lsm.step_tv(c, r)
+    assert tv[0, 2] == 1 and tv[0, 3] == approx(0.4) and tv[1, 3] == approx(0)
+
+
+def test_learnedsim_state_tv():
+    a = {"out": np.array([[0, 0.9, 0]]), "arrive": np.zeros(1), "hit": np.array([0.1]), "unknown": np.zeros(1)}
+    b = {"out": np.array([[0, 0.7, 0]]), "arrive": np.zeros(1), "hit": np.array([0.3]), "unknown": np.zeros(1)}
+    assert lsm.state_tv(a, b)[0] == approx(0.2)                                                                          # Hand-derived
+    b["out"] = np.array([[0, 0, 0.7]])
+    assert lsm.state_tv(a, b)[0] == approx(0.9)
+    r = lsm.rules(_STRIP)                                              # the simulation lemma on a slipping rule, risk off by 0.2
+    soft = np.tile([0.1, 0.1, 0.1, 0.7], (3, 1))
+    high = lsm.rules(_STRIP, risk=0.3)
+    j0, j1 = lsm.journey(r, soft, 0, 2, 6), lsm.journey(high, soft, 0, 2, 6)
+    tv = lsm.state_tv(j1, j0)
+    assert tv[0] == approx(0.7 * 0.2) and tv[-1] <= (j0["visits"] * lsm.step_tv(high, r)).sum() + 1e-12

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 201 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 202 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2252,3 +2252,11 @@ A run with no fault found is **clean**; the **failure rate** is the share that a
 > 📈 *Every failure counted, the record bounds failure below {BD[names[0]][3]:.3f}\n(gates), {BD[names[1]][3]:.3f} and {BD[names[2]][3]:.3f} (reviewer, after revision and at round 1);\nthe longest clean streaks alone would give {fb(STK[names[0]])}, {fb(STK[names[1]])} and {fb(STK[names[2]])}*
 
 <sub>P4 · decide · `33_agents_foundation/01_agent_evaluation/01_agent_evaluation_harness_design.ipynb`</sub>
+
+### Learned Simulators Against a Hand-Built One
+
+Before sending a vehicle on a plan nobody has tried, a planner would like to try it on a **simulator**: a stand-in for the ground that says, for a vehicle on a given square heading a given way, where it ends up and how likely it is to be hit. Three are built here from one **event log**, the record of past casualty journeys from the point of injury (P) to Role 2. The **counts** simulator reads the log literally, like a logbook: for each square and direction it repeats what happened on the trips that went that way, and is silent about any square and direction no trip took. The **hand-built** simulator is the map, which says where every move leads, plus one number from the log: the share of entries into squares under fire that ended in a hit. The **network** is a small neural network, a program that tunes many internal settings until it reproduces the log as closely as it can; like an apprentice who has read the logbook, it answers for every square and direction, including those never driven, by likeness to those that were. Its settings begin at random, so training it again on the same log from another random **start** can give another answer. The log here is synthetic: a program, the **generator**, made it by playing out rules fixed in advance, and those rules are the **answer key** each simulator is scored against; of the three only the hand-built sees any part of them, the map. **Total variation** is how far apart two forecasts are: the share of chance that would have to move to turn one into the other, from 0 (the same) to 1 (nothing in common). **One move ahead** is that distance for a single move, averaged over the moves of a journey; the **whole journey** is the distance between where the two put the casualty after 24 moves: still on the ground, at Role 2, hit, or, for the counts, beyond what the log can say (**no answer**). A **what-if** is a question about a plan the log never recorded. Here **casualty 1** makes the usual journey, P to Role 2; **casualty 2**, reported at P too, needs one more vehicle sent forward from Role 2 to fetch them. Role 1, the aid post on the map, plays no part. The **call** is whether to send that vehicle: sending pays when its chance of bringing casualty 2 in on time, divided by the chance its crew is hit, is larger than the **worth** of a crew hit, how many casualties brought in a planner judges one crew hit to cost; the worth equal to that ratio is the **break-even**. A **wrong call** is one the answer key would not make: holding when sending pays, or sending when it does not.
+
+> 📈 *Whole journey, 10 to 10,000 journeys: network {E3[*
+
+<sub>P5 · decide · `33_agents_foundation/02_learned_simulators/01_learned_simulators_against_a_hand_built_one.ipynb`</sub>

@@ -2,6 +2,22 @@
 
 Newest first. Every entry is a place a strong model got it subtly wrong. Read this as a syllabus of real pitfalls.
 
+## 32.07.01
+
+BUILT; 0 standing (round 2 PASS; round 1's one finding fixed: the memory count now includes the stored training means and scales, 19,139 numbers not 18,800); teach-back pending (🗣️ placeholder); tests a CLIP-style scan–note search on imaging scans and triage notes: precision at 10 was 0.896 against 0.065 by chance, and with every lesion scan marked in training it scored 0.657 on unmarked scans and picked the mark the note's corner named in 0.991 of picks.
+
+Lesson: A memory count covers everything the method reads at use: the search's stored means and scales added 339 numbers to the 18,800 weights and biases.
+
+Round 2:
+VERDICT: PASS
+Checks run, round 2 (cells 2 and 4, the only cells changed): round-1 F1 🔬 fixed: cell 2's Memory now reads "The trained search holds 19,139 numbers (by hand): 17,745 on the scan side (17,488 weights and biases, 256 training means, one overall SD) and 1,394 on the note side (1,312 weights and biases, 81 means, one SD)", and cell 4 counts the layers, `mean_<side>` and `scale_<side>` and prints the same totals; `clip_encode` in shared/methods/crossmodal.py reads exactly those keys (a `clip_fit` at the notebook's shapes gives 17,488 + 256 + 1 and 1,312 + 81 + 1, total 19,139, and encodes without `tau` or the loss history), and no 18,800 is left in the notebook. The new pseudocode line ("m keeps each side's training means and overall SD; training and clip_encode feed in (input - means) / SD") and the training-memory sentence match `clip_fit` (stored means and `(X - mean).std()`, standardised copies of all pairs, Adam's two running averages for every weight and bias, the penalty on weight matrices only). Then G-gate (validate.py PASS: G1–G16, HC-12, W3), 🔬 on all of cell 2 (the InfoNCE minimiser as in the contrastive2025 brief's Lemma 1, the mark-and-size argument, chance R/n, same starting weights and batch order within a draw) and cell 4 (softmax tables and loss 1.667 + 0.791 = 2.458 recomputed by hand; the 3-of-8 chance 0.375), FIGURES (cell 4's ranked scans; the title is a finding), TRUTH (fit is read from the generator's masks), ABSTAIN (none), BOX, RASHOMON, DOMINGOS, LOTTERY. 🗣️ not run: cell 2's Plain paragraph is a `_teachback:_` placeholder. GOAL, LEVEL, FORMULA, PREREG, ASA, AMRHEIN and PROSPECTIVE bind the experiment results and the clinical cell, which the revision did not change; SHALIZI, SHCHUR, ZENG and LLM do not apply.
+ATTEMPTS: 2 (no ledger row for 32.07.01 yet; learn/LOOP.md records the build and one revision; JAGGED: for the digest, not a finding)
+
+Round 1:
+VERDICT: REVISE
+F1: 🔬 — cell 2 (💻 Memory) and cell 4 (by-hand print) — "the search holds 18,800 numbers" counts only the encoders' weights and biases. The search cannot encode a note or a scan without the training means and overall scales that the 🔬 puts in front of both encoders: 339 more stored numbers (256 + 81 means, two scales). So it holds 19,139 (scan side 17,745, note side 1,394), not 18,800 (17,488 and 1,312) — cell 2: "Memory. The search holds 18,800 numbers: 17,488 on the scan side, 1,312 on the note side (by hand)"; cell 4 prints "the search holds 18,800 numbers: scan side 17,488 (256 x 64 + 64 + 64 x 16 + 16), note side 1,312 (81 x 16 + 16)", counted as `sum(w.size + c.size for w, c in m['a'])`; cell 2 🔬: "on inputs centred on the training means and divided by one overall SD per side"; `cx.clip_encode` subtracts `model['mean_<side>']` and divides by `model['scale_<side>']` before the first layer.
+ATTEMPTS: 1
+
 ## 32.06.01
 
 BUILT; 1 standing (round 2 REVISE: the equal 1,000-note error slopes are read as unable to tell copying apart, though the true-chance students already trained sit at 0.40 against 1.17); round 1's three fixed: speed now timed note to chance (9.5 times, not 1,866), both note counts reported for inherited errors, AUC defined with ties as half; tests distilling a transformer triage teacher into small students: on 1,000 notes the teacher's chances cost 21.9 less per 1,000 casualties than the records, in 5 of 5 draws.

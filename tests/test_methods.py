@@ -14682,6 +14682,18 @@ def test_crossmodal_filtered_ranks():
     assert xmod.filtered_ranks(S, [2], np.zeros((1, 4), bool)) == approx([3.5])
 
 
+def test_crossmodal_precision_at_k():
+    S, rel = [[3, 2, 2, 1]], [[0, 1, 0, 1]]
+    assert [xmod.precision_at_k(S, rel, k)[0] for k in (1, 2, 3, 4)] == approx([0, 0.25, 1 / 3, 0.5])  # Hand-derived
+    assert xmod.precision_at_k(S, rel, 9) == approx([0.5])  # k beyond the list: every item returned
+    S = np.random.default_rng(0).integers(0, 3, (200, 6)).astype(float)  # the mean over random tie orders, counted
+    R, r, hit = np.random.default_rng(2).random((200, 6)) < 0.4, np.random.default_rng(1), np.zeros(200)
+    for _ in range(2000):
+        order = np.lexsort((r.random(S.shape), -S), axis=1)
+        hit += np.take_along_axis(R, order[:, :3], 1).mean(1)
+    assert hit / 2000 == approx(xmod.precision_at_k(S, R, 3), abs=0.05)
+
+
 # ── metascience ─────────────────────────────────────────────────────────────────────────────────────────────────────
 from shared.methods import metascience as msc  # noqa: E402
 

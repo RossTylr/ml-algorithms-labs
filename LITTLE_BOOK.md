@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 199 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 200 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2232,3 +2232,11 @@ The notes are synthetic: a program (the *generator*) writes them by rules we kno
 > 📈 *A {NW(8)}-weight student taught on the teacher*
 
 <sub>P5 · decide · `32_clinical_language/06_distillation/01_knowledge_distillation.ipynb`</sub>
+
+### Vision-Language Retrieval — CLIP-Style
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *All marked: {e3(1.0, *
+
+<sub>P1 · predict · `32_clinical_language/07_image_text/01_vision_language_retrieval_clip_style.ipynb`</sub>

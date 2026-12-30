@@ -2,16 +2,17 @@
 
 Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four usage fields (input, output, cache read, cache creation).
 
-**Built** 204 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 360 · **Median tokens/built** 18687725 (builders and reviewers) · **Median main-session tokens/built** 3349761 (69 of 204 BUILT rows carry it) · **Median seconds/built** 3863
+**Built** 205 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 360 · **Median tokens/built** 18687725 (builders and reviewers) · **Median main-session tokens/built** 3381218 (70 of 205 BUILT rows carry it) · **Median seconds/built** 3863
 
-**pass^1** 9/204 (4%) — BUILT at the first attempt, over notebooks with any row  
-**pass@3** 204/204 (100%) — BUILT within three attempts, over the same notebooks  
-**Median usd/built** — (0 of 204 BUILT rows carry usd)
+**pass^1** 9/205 (4%) — BUILT at the first attempt, over notebooks with any row  
+**pass@3** 205/205 (100%) — BUILT within three attempts, over the same notebooks  
+**Median usd/built** — (0 of 205 BUILT rows carry usd)
 
 **Halts cleared** 1 — last 2026-12-01T19:42, by a person: verdict contract changed V9–V11; 00.01.03 reset; loop may build
 
 | ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-30T05:00 | 32.07.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 27055392 |  | 4730 |  |
 | 2026-12-30T03:41 | 32.06.01 | 2 | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 30862857 |  | 6523 |  |
 | 2026-12-30T01:52 | 32.05.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 31688083 |  | 6362 |  |
 | 2026-12-30T00:05 | 32.04.01 | 2 | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 24506037 |  | 12759 |  |
@@ -211,7 +212,6 @@ Rows before 2026-10-29 record tokens under the earlier single-field definition; 
 | 2026-12-02T01:15 | 00.05.01 | 2 | **BUILT** | 14/14 pass | REVISE | 1 | 0 | 0 | 14647869 |  | 2332 |  |
 | 2026-12-02T00:36 | 00.04.02 | 2 | **BUILT** | 14/14 pass | REVISE | 2 | 0 | 0 | 19307733 |  | 2851 |  |
 | 2026-12-01T23:48 | 00.04.01 | 2 | **BUILT** | 14/14 pass | REVISE | 1 | 0 | 0 | 18163231 |  | 3079 |  |
-| 2026-12-01T22:56 | 00.03.03 | 2 | **BUILT** | 14/14 pass | PASS | 0 | 0 | 0 | 10900382 |  | 2149 |  |
 
 ## Halts cleared — by a person; the halt window restarts after each
 

@@ -10,6 +10,9 @@ Conventions. A batch of pairs is two arrays with one row per pair, (XA[i], XB[i]
 layers, tanh between layers and linear at the end; inputs are centred on the training rows' mean and divided by their
 overall standard deviation (one number per side). A triple is a row (head, relation, tail) of integer indices.
 Optimiser: autoencoders.adam_step. Every random draw comes from default_rng(seed).
+
+Added for 32.07.01 (Vision-Language Retrieval — CLIP-Style), at the end of the file: precision_at_k, the share of a
+search's first k results that fit the query, with ties counted at their chance of being returned.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ from .autoencoders import _backward, _forward, _layers, adam_step
 from .contrastive import _softmax, _unit, info_nce
 
 __all__ = ["clip_loss_grad", "clip_fit", "clip_encode", "spectrogram", "kge_loss_grad", "kge_fit", "kge_scores",
-           "filtered_ranks"]
+           "filtered_ranks", "precision_at_k"]
 
 SEED = 42
 
@@ -240,3 +243,28 @@ def filtered_ranks(scores, target, known) -> np.ndarray:
     keep = ~np.asarray(known, bool)
     keep[q, t] = False
     return 1 + ((S > s) & keep).sum(1) + 0.5 * ((S == s) & keep).sum(1)
+
+
+# ── text-to-image retrieval, scored at the top of the list (32.07.01, Vision-Language Retrieval) ─────────────────────────
+def precision_at_k(S, relevant, k: int) -> np.ndarray:
+    """The share of the k items a search returns that fit the query, as an expected share when scores tie.
+
+    🗣️ Plain: type a description, take the first k pictures the search hands back, and count how many truly show what
+    was described; divide by k. If several pictures score exactly the same at the edge of the list, any of them could
+    have come back, so each counts by its chance of being handed back. Picking k pictures at random gives, on average,
+    the share of the whole collection that fits: that is the chance level.
+    💻 Developer: S (q, n) scores, higher better; relevant (q, n) bool. Per row: s_k = the k-th largest score; a = items
+    scoring above s_k, t = items level with it (within 1e-12); hits = relevant above s_k + (k − a)·(relevant level with
+    s_k)/t; returns (q,) hits/k. O(q·n) with np.partition, no full sort, so no tie order is chosen.
+    🔬 Technical: P@k = k⁻¹ E[Σ_{r≤k} 1(π(r) relevant)] with ties put in a uniformly random order. Under a random
+    ranking its expectation is R/n, the share of the n items that are relevant; its maximum is min(R, k)/k. Unlike
+    recall, it does not ask how many of the R relevant items were found.
+
+    Hand-derived: scores [[3, 2, 2, 1]], relevant [[0, 1, 0, 1]]: k = 1 → 0; k = 2 → the second place is a tie between
+    items 2 and 3, one relevant, so (0 + 1 × 1/2)/2 = 0.25; k = 3 → (0 + 2 × 1/2)/3 = 0.333333; k = 4 → 2/4 = 0.5.
+    """
+    S, R = np.asarray(S, float), np.asarray(relevant, bool)
+    k = min(int(k), S.shape[1])
+    sk = -np.partition(-S, k - 1, axis=1)[:, k - 1][:, None]
+    above, level = S > sk + 1e-12, np.abs(S - sk) <= 1e-12
+    return ((R & above).sum(1) + (k - above.sum(1)) * (R & level).sum(1) / level.sum(1)) / k

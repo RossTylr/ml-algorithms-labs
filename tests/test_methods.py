@@ -15945,3 +15945,138 @@ def test_learnedsim_state_tv():
     j0, j1 = lsm.journey(r, soft, 0, 2, 6), lsm.journey(high, soft, 0, 2, 6)
     tv = lsm.state_tv(j1, j0)
     assert tv[0] == approx(0.7 * 0.2) and tv[-1] <= (j0["visits"] * lsm.step_tv(high, r)).sum() + 1e-12
+
+
+# ── tabularfm ───────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import tabularfm as tabfm  # noqa: E402
+
+
+def _tfm_small(seed=0):
+    net = tabfm.pfn_init(4, 8, 2, 2, seed=seed, dtype=np.float64)
+    t = tabfm.prior_tables(3, 12, 4, seed=1)
+    Zc, Zq = tabfm.scale_columns(t["X"][:, :8], t["X"][:, 8:])
+    return net, t, Zc, Zq
+
+
+def test_tabularfm_prior_tables():
+    t = tabfm.prior_tables(40, 60, 6, seed=1)                                                                              # Hand-derived
+    assert t["X"].shape == (40, 60, 6) and t["y"].shape == t["p"].shape == (40, 60)
+    for b in range(40):
+        assert np.all(t["X"][b, :, t["d"][b]:] == 0)
+    assert np.abs(t["p"].mean(1) - t["prevalence"]).max() < 1e-6 and set(np.unique(t["y"])) <= {0.0, 1.0}
+    s = tabfm.prior_tables(20, 80, 5, seed=2, kinds=(1, 0, 0))
+    for b in range(20):
+        A = np.c_[np.ones(80), s["X"][b, :, :s["d"][b]]]
+        lo = np.log(s["p"][b] / (1 - s["p"][b]))
+        res = lo - A @ np.linalg.lstsq(A, lo, rcond=None)[0]
+        assert np.abs(res).max() < 1e-8
+
+
+def test_tabularfm_scale_columns():
+    Zc, Zq = tabfm.scale_columns([[1, 7], [2, 7], [3, 7]], [[5, 9], [10, 1]])                                               # Hand-derived
+    assert Zc[:, 0] == approx([-1.224745, 0, 1.224745], abs=1e-6) and np.all(Zc[:, 1] == 0) and np.all(Zq[:, 1] == 0)
+    assert Zq[0, 0] == approx(3.674235, abs=1e-6) and Zq[1, 0] == 4.0
+    assert tabfm.scale_columns([[1], [2], [3]], [[5]], clip=3.0)[1][0, 0] == 3.0
+
+
+def test_tabularfm_pfn_init():
+    count = lambda net: sum(v.size for v in net["p"].values())
+    assert count(tabfm.pfn_init(2, 4, 1, 1)) == 265 and count(tabfm.pfn_init(16, 64, 2, 2)) == 100_929                        # Hand-derived
+    with pytest.raises(ValueError):
+        tabfm.pfn_init(2, 6, 4, 1)
+
+
+def test_tabularfm_pfn_forward():
+    net, t, Zc, Zq = _tfm_small()
+    out = tabfm.pfn_forward(net, Zc, t["y"][:, :8], Zq)
+    for a in out["alpha"]:                                                                                                # Hand-derived
+        assert a.sum(-1) == approx(np.ones(a.shape[:-1]))
+    some = tabfm.pfn_forward(net, Zc, t["y"][:, :8], Zq[:, [3, 0]])["z"]                                                   # queries read alone
+    assert some == approx(out["z"][:, [3, 0]], abs=1e-10)
+    flat = dict(net, p=dict(net["p"], O=np.zeros_like(net["p"]["O"]), o=np.array([0.7])))
+    assert tabfm.pfn_forward(flat, Zc, t["y"][:, :8], Zq)["z"] == approx(np.full((3, 4), 0.7))
+
+
+def test_tabularfm_pfn_loss_grad():
+    net, t, Zc, Zq = _tfm_small()
+    yc, yq = t["y"][:, :8], t["y"][:, 8:]
+    flat = dict(net, p=dict(net["p"], O=np.zeros_like(net["p"]["O"]), o=np.zeros(1)))
+    g0 = tabfm.pfn_loss_grad(flat, Zc, yc, Zq, yq)                                                                         # Hand-derived
+    assert g0["loss"] == approx(math.log(2)) and g0["grads"]["o"][0] == approx(0.5 - yq.mean())
+    g = tabfm.pfn_loss_grad(net, Zc, yc, Zq, yq)
+    for name, arr in net["p"].items():                                                                                    # central differences
+        for j in range(0, arr.size, max(1, arr.size // 4)):
+            i = np.unravel_index(j, arr.shape)
+            old = arr[i]
+            arr[i] = old + 1e-6
+            up = tabfm.pfn_loss_grad(net, Zc, yc, Zq, yq)["loss"]
+            arr[i] = old - 1e-6
+            down = tabfm.pfn_loss_grad(net, Zc, yc, Zq, yq)["loss"]
+            arr[i] = old
+            assert (up - down) / 2e-6 == approx(g["grads"][name][i], abs=1e-7)
+
+
+def test_tabularfm_pfn_fit():
+    net = tabfm.pfn_init(1, 8, 1, 1, seed=0)
+    assert all(np.array_equal(v, net["p"][k]) for k, v in tabfm.pfn_fit(net, steps=0)["net"]["p"].items())                # Hand-derived
+    a, b = (tabfm.pfn_fit(net, steps=3, batch=4, n_context=(8, 16), n_query=8, seed=5)["net"]["p"] for _ in range(2))
+    assert all(np.array_equal(a[k], b[k]) for k in a)
+    prior = dict(kinds=(1, 0, 0), signal=(3.0, 3.0), prevalence=(0.5, 0.5))
+    fit = tabfm.pfn_fit(net, steps=300, batch=8, lr=3e-3, n_context=(16, 48), n_query=16, seed=1, prior=prior)
+    t = tabfm.prior_tables(64, 64, 1, seed=99, **prior)
+    Zc, Zq = tabfm.scale_columns(t["X"][:, :48], t["X"][:, 48:])
+    assert tabfm.pfn_loss_grad(fit["net"], Zc, t["y"][:, :48], Zq, t["y"][:, 48:])["loss"] < 0.65                        # a coin: 0.693
+
+
+def test_tabularfm_pfn_predict():
+    net = tabfm.pfn_init(4, 8, 2, 1, seed=3)
+    rng = np.random.default_rng(0)
+    X, y, Xt = rng.normal(size=(20, 3)), (rng.random(20) < 0.4).astype(float), rng.normal(size=(5, 3))
+    whole = tabfm.pfn_predict(net, X, y, Xt)                                                                               # Hand-derived
+    assert np.concatenate([tabfm.pfn_predict(net, X, y, Xt[:2]), tabfm.pfn_predict(net, X, y, Xt[2:])]) == approx(whole, abs=1e-6)
+    Zc, Zq = tabfm.scale_columns(X, Xt)
+    pad = lambda A: np.c_[A, np.zeros((len(A), 1))]
+    z = tabfm.pfn_forward(net, pad(Zc)[None], y[None], pad(Zq)[None])["z"][0]
+    assert whole == approx(1 / (1 + np.exp(-z.astype(float))), abs=1e-6)
+    assert tabfm.pfn_predict(net, X, y, Xt, orders=3).shape == (5,)
+    with pytest.raises(ValueError):
+        tabfm.pfn_predict(net, rng.normal(size=(20, 5)), y, rng.normal(size=(5, 5)))
+
+
+def test_tabularfm_xgb_tune():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(60, 2))
+    y = (rng.random(60) < 1 / (1 + np.exp(-2 * X[:, 0]))).astype(float)
+    s = {"max_depth": 1, "lr": 0.3}
+    t = tabfm.xgb_tune(X, y, [s], k=3, rounds=20, seed=1)                                                                 # Hand-derived
+    assert t["rounds"] == int(np.argmin(t["cv"][0])) and t["best"] == approx(t["cv"][0].min())
+    ref = en.xgb_fit(X, y, n_rounds=t["rounds"], **s)
+    assert en.xgb_predict(t["model"], X) == approx(en.xgb_predict(ref, X))
+    none = tabfm.xgb_tune(X, y, [s], k=3, rounds=0)
+    assert en.xgb_predict(none["model"], X[:3]) == approx(np.full(3, y.mean()))
+
+
+def test_tabularfm_logistic_tune():
+    X, y = np.array([[-1.0], [1.0], [-1.0], [1.0]]), np.array([0.0, 1.0, 0.0, 1.0])
+    lams = [1 / (2 * math.log(3)), 2 / (3 * math.log(2))]
+    t = tabfm.logistic_tune(X, y, lams, k=2, seed=None)                                                                  # Hand-derived
+    assert t["cv"] == approx([math.log(4 / 3), math.log(3 / 2)]) and t["best"] == approx(math.log(4 / 3))
+    assert t["penalty"] == approx(lams[0])
+    rng = np.random.default_rng(0)
+    Xr, yr = rng.normal(3.0, 2.0, size=(40, 3)), (rng.random(40) < 0.4).astype(float)
+    one = tabfm.logistic_tune(Xr, yr, [2.0], Xr[:5])
+    mu, sd = Xr.mean(0), Xr.std(0)
+    b = ssl.ridge_logistic((Xr - mu) / sd, yr, 2.0)
+    assert one["cv"] is None and one["beta"] == approx(b)
+    assert one["risk"] == approx(1 / (1 + np.exp(-(b[0] + ((Xr[:5] - mu) / sd) @ b[1:]))))
+    five = tabfm.logistic_tune(Xr, yr, [0.5, 2.0, 8.0])                                                                  # boosting's folds
+    folds = ev.stratified_kfold_indices(yr, 5, seed=42)
+    loss = 0.0
+    for tr, va in folds:
+        m, s = Xr[tr].mean(0), Xr[tr].std(0)
+        bb = ssl.ridge_logistic((Xr[tr] - m) / s, yr[tr], 2.0)
+        q = 1 / (1 + np.exp(-(bb[0] + ((Xr[va] - m) / s) @ bb[1:])))
+        loss -= np.sum(yr[va] * np.log(q) + (1 - yr[va]) * np.log(1 - q))
+    assert five["cv"][1] == approx(loss / 40) and five["penalty"] == [0.5, 2.0, 8.0][int(np.argmin(five["cv"]))]
+    with pytest.raises(ValueError):
+        tabfm.logistic_tune(Xr, np.r_[1.0, np.zeros(39)], [1.0, 2.0])

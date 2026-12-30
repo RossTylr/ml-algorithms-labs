@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 202 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 203 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2260,3 +2260,13 @@ Before sending a vehicle on a plan nobody has tried, a planner would like to try
 > 📈 *Whole journey, 10 to 10,000 journeys: network {E3[*
 
 <sub>P5 · decide · `33_agents_foundation/02_learned_simulators/01_learned_simulators_against_a_hand_built_one.ipynb`</sub>
+
+### Tabular Foundation Models Against Gradient Boosting
+
+There are two ways to get a risk score from a small table of past patients. *Tuned boosting* is like a new registrar who works out the rules from this clinic's records alone: it grows small decision trees (flowcharts of yes/no questions on the measurements) one after another, each correcting the errors of those before, and it sets its own dials (how deep each tree, how big each step) by practising on part of the records and marking itself on the rest (*cross-validation*). A *pretrained model* is like a locum who studied 144,000 made-up tables of patients before arriving and never changes what was learnt: handed this clinic's table, the locum reads it beside each new patient and gives that patient a chance of the disease straight away. Nothing is fitted to the table, so the locum is only as good as the likeness between the made-up tables and real ones. The made-up tables come from a recipe, the *prior*: from 1 to 16 measurements, an outcome whose log-odds (defined below) follow them along a straight line, a smooth curve or a few cut-offs, a weak or a strong link, a rare or a common outcome. The locum reads by *attention*: for each new patient it gives every past patient a share of its attention (the shares add up to 1) and blends what they hold, their outcomes included, in two rounds (*blocks*). A big share does not make that past patient's outcome count most: in the by-hand example, the outcome that moved a new patient's risk most belonged to the patient with the fourth-largest share of eight. *Logistic regression*, the third model, adds up each measurement times a weight fitted to the table; that total, the *log-odds*, is then turned into a chance between 0 and 1. A charge on large weights (the *penalty*) stops a few patients pushing a weight too far; its size is set as boosting's dials are, by cross-validation on the same parts of the records, and a copy with the charge fixed at 1 is marked beside it.
+
+All three are marked on 20,000 new patients against the *true risks* known to the generator (the program that made these synthetic patients), the answer key, so luck in who fell ill does not count. The *AUC* is the chance that a patient with the disease is ranked above one without it: 0.5 is a coin toss, 1 is perfect. *Log loss* is the average surprise at the outcome; it is low only when patients are ranked well *and* their chances are right. *Sensitivity* is the share of patients with the disease who are referred, *specificity* the share without it who are not. A risk is *calibrated* when it can be taken at its word: of patients told 0.2, about 2 in 10 have the disease. The *calibration slope* is 1 when risks are calibrated, above 1 when they are squeezed toward the average (too timid), and below 1 when they are spread too far (too bold). Each gap between two models is given with its *SE* (standard error): roughly how far the gap would shift on another set of tables of the same size, so a gap not much larger than its SE could be chance.
+
+> 📈 *AUC, networks minus boosting: {gs(25, *
+
+<sub>P1 · predict · `33_agents_foundation/03_tabular_foundation/01_tabular_foundation_models_against_gradient_boosting.ipynb`</sub>

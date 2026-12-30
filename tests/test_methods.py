@@ -15493,3 +15493,99 @@ def test_incontext_reassign_tags():
     t = np.array([1, 1, 0, 0, 1])
     s = icl.reassign_tags(t, rng)
     assert s.sum() == t.sum() and (s != t).any()
+
+
+# ── vectorsearch (32.04.01) ─────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import vectorsearch as vsr  # noqa: E402
+
+VS_CHAIN = np.array([[0.0], [1.0], [3.0], [6.0]])                                                                             # rows 0–3 hold the points 0, 1, 3, 6
+
+
+def _vs_chain(compiled=True):
+    return vsr.hnsw_build(VS_CHAIN, M=2, ef_construction=4, levels=[0, 0, 0, 0], compiled=compiled)
+
+
+def _vs_cloud(n=500, d=6, seed=0):
+    rng = np.random.default_rng(seed)
+    cent = rng.normal(size=(4, d)) * 3
+    return cent[rng.integers(4, size=n)] + rng.normal(size=(n, d)), rng.normal(size=(30, d)) * 2
+
+
+def test_vectorsearch_exact_search():
+    r = vsr.exact_search([[0, 0], [1, 0], [0, 2]], [[0.9, 0.1]], k=2)                                                     # Hand-derived
+    assert r["I"].tolist() == [[1, 0]] and r["D"][0] == approx([0.02, 0.82]) and r["computed"].tolist() == [3]
+    rng = np.random.default_rng(0)
+    X, Q = rng.normal(size=(300, 5)), rng.normal(size=(40, 5))
+    full = ((Q[:, None] - X[None]) ** 2).sum(-1)
+    r = vsr.exact_search(X, Q, k=7, batch=16)
+    assert np.array_equal(r["I"], np.argsort(full, 1, kind="stable")[:, :7]) and r["D"] == approx(np.sort(full, 1)[:, :7])
+    assert vsr.exact_search([[1.0], [1.0], [0.0]], [[1.0]], k=2)["I"].tolist() == [[0, 1]]                                # ties by row
+    assert vsr.exact_search(X[:3], Q[:2], k=10)["I"].shape == (2, 3)                                                       # k capped at N
+
+
+def test_vectorsearch_knn_recall():
+    assert vsr.knn_recall([[0.1, 0.3], [0.2, 0.2], [0.1, np.inf]], [[0.1, 0.2]] * 3) == approx([0.5, 1.0, 0.5])          # Hand-derived
+    assert vsr.knn_recall([[0.0, 0.0]], [[0.0, 0.0]]) == approx([1.0])                                                     # ties count
+    assert vsr.knn_recall([[0.2 + 5e-10, 0.3]], [[0.1, 0.2]]) == approx([0.5])                                             # within tol
+
+
+def test_vectorsearch_hnsw_levels():
+    assert vsr.hnsw_levels(3, 16, u=[0.5, 0.95, 0.999]).tolist() == [0, 1, 2]                                              # Hand-derived
+    lv = vsr.hnsw_levels(200000, 4, seed=1)
+    assert (lv >= 1).mean() == approx(0.25, abs=0.004) and (lv >= 2).mean() == approx(0.0625, abs=0.002)                   # P(ℓ ≥ l) = M^−l
+    assert np.array_equal(vsr.hnsw_levels(50, 8, seed=3), vsr.hnsw_levels(50, 8, seed=3))
+    with pytest.raises(ValueError):
+        vsr.hnsw_levels(5, 1)
+
+
+def test_vectorsearch_hnsw_build():
+    for compiled in (False, True):
+        ix = _vs_chain(compiled)                                                                                              # Hand-derived
+        assert [ix["links0"][i, :ix["deg0"][i]].tolist() for i in range(4)] == [[1], [0, 2], [1, 3], [2]]
+        assert ix["computed"] == 9 and ix["per_insert"].tolist() == [0, 1, 3, 5] and ix["entry"] == 0 and ix["top"] == 0
+    X, _ = _vs_cloud()
+    a, b = vsr.hnsw_build(X, M=5, ef_construction=20, compiled=False), vsr.hnsw_build(X, M=5, ef_construction=20)
+    assert np.array_equal(a["links0"], b["links0"]) and np.array_equal(a["linksU"], b["linksU"]) and a["computed"] == b["computed"]
+    assert a["entry"] == int(np.argmax(a["levels"])) and a["top"] == a["levels"].max()                                     # first on the top layer
+    assert a["deg0"].max() <= 10 and a["degU"].max() <= 5 and (a["deg0"][1:] >= 1).all()
+    for i in range(len(X)):                                                                                                # no self-links, no repeats
+        row = a["links0"][i, :a["deg0"][i]]
+        assert i not in row and len(set(row.tolist())) == len(row)
+    with pytest.raises(ValueError):
+        vsr.hnsw_build(X, levels=[0, 1])
+
+
+def test_vectorsearch_hnsw_search():
+    for compiled in (False, True):
+        r = vsr.hnsw_search(_vs_chain(compiled), [[5.2]], k=1, ef=1, trace=True, compiled=compiled)                           # Hand-derived
+        assert r["I"].tolist() == [[3]] and r["D"][0] == approx([0.64]) and r["computed"].tolist() == [4]
+        assert r["trace"][0][:, 2].tolist() == [0, 1, 2, 3] and r["trace"][0][:, 3] == approx([27.04, 17.64, 4.84, 0.64])
+    X, Q = _vs_cloud()
+    ix = vsr.hnsw_build(X, M=5, ef_construction=20)
+    ex = vsr.exact_search(X, Q, k=5)
+    full = vsr.hnsw_search(ix, Q, k=5, ef=len(X))
+    assert vsr.knn_recall(full["D"], ex["D"]) == approx(np.ones(len(Q))) and (full["computed"] >= len(X)).all()           # ef ≥ N: exact
+    a, b = vsr.hnsw_search(ix, Q, k=5, ef=6, compiled=False), vsr.hnsw_search(ix, Q, k=5, ef=6)
+    assert np.array_equal(a["I"], b["I"]) and np.array_equal(a["computed"], b["computed"])
+    assert (np.diff(b["D"], axis=1) >= 0).all() and (b["computed"] < len(X)).all()
+    tr = vsr.hnsw_search(ix, Q[:2], k=5, ef=6, trace=True)
+    assert [len(t) for t in tr["trace"]] == b["computed"][:2].tolist()                                                     # one row per computation
+    assert vsr.hnsw_search(_vs_chain(), [[5.2]], k=6, ef=1)["I"][0].tolist()[4:] == [-1, -1]                                 # fewer than k found
+
+
+def test_vectorsearch_hnsw_edges():
+    assert vsr.hnsw_edges(_vs_chain()).tolist() == [[0, 1], [1, 0], [1, 2], [2, 1], [2, 3], [3, 2]]                          # Hand-derived
+    X, _ = _vs_cloud()
+    ix = vsr.hnsw_build(X, M=5, ef_construction=20)
+    assert len(vsr.hnsw_edges(ix, 0)) == ix["deg0"].sum() and len(vsr.hnsw_edges(ix, 1)) == ix["degU"][:, 0].sum()
+    assert np.isin(vsr.hnsw_edges(ix, 1), np.where(ix["levels"] >= 1)[0]).all()                                            # layer 1 holds only its own
+
+
+def test_vectorsearch_hnsw_reachable():
+    ix = _vs_chain()
+    assert vsr.hnsw_reachable(ix).tolist() == [True, True, True, True]                                                    # Hand-derived
+    ix["links0"][1] = [0, -1, -1, -1]
+    ix["deg0"][1] = 1
+    assert vsr.hnsw_reachable(ix).tolist() == [True, True, False, False]
+    X, _ = _vs_cloud()
+    assert vsr.hnsw_reachable(vsr.hnsw_build(X, M=5, ef_construction=20)).all()

@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 196 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 197 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2192,3 +2192,15 @@ A reader that has learnt the guideline by heart gives the same answers as one th
 > 📈 *(central figure)*
 
 <sub>P1 · predict · `32_clinical_language/03_retrieval_generation/01_retrieval_augmented_generation_retrieval_faithfulness.ipynb`</sub>
+
+### Vector Search — HNSW
+
+A **guideline index** here is a large pile of short guideline passages, each filed under one complaint, its **section** (cardiac, respiratory, neurological, abdominal, musculoskeletal, minor illness). To find the passages that read most like a triage note, the note and every passage are turned into a list of 32 numbers, a point on a map (a *vector*), drawn so that texts using words that tend to turn up together land close to each other. The **distance** between two points says how unalike two texts are; the nearest passages count as the best matches. **Exact search** measures the distance from the note to every passage and keeps the ten nearest. It never misses one of the ten nearest, but its work grows with the index: one **distance computation** (one note compared with one passage) for every passage.
+
+**HNSW** (*hierarchical navigable small world*) searches a **graph**: here, the passages and the signposts between them, called **links**, each passage pointing to a few passages near it, like towns joined by roads. It searches by asking the way instead of knocking on every door. A search starts at one fixed passage, the *entry point*, measures the passages its links point to, moves to whichever is nearest the note, and repeats until no link leads nearer. Every passage sits on the bottom **layer**; a few also sit on higher layers, with long-distance links, like motorways above A-roads above lanes, so the search crosses the map in a few big steps before walking the lanes. A passage keeps up to **M** links on each higher layer it sits on, and up to twice that on the bottom layer. On the bottom layer the search keeps two lists. The **shortlist** holds the nearest passages found so far, at most **ef** of them (the *search breadth*); the *to-open list* holds the passages that have joined the shortlist but whose links have not yet been read. While the shortlist has room, every passage measured joins both lists; once it is full, a passage joins only if it is nearer than the farthest one on the shortlist, which it then pushes off the shortlist (if that one is still on the to-open list, it stays there). Each step takes the nearest passage off the to-open list, reads its links, and measures the passages they point to that it has not yet measured on this layer. The search stops when the nearest passage left on the to-open list is farther than every passage on the shortlist, which can happen only once that passage has been pushed off. A longer shortlist costs more distance computations, and here missed fewer passages (Experiment 1). When the index is built, each new passage finds its neighbours with a shortlist of its own, the *build shortlist*.
+
+**Recall at 10** is the share of exact search's ten nearest passages that the fast search also returned: 1 means all ten, 0 means **none of the ten**. The fast search can fail in a way exact search cannot: it stops wherever no link points nearer the note, even if the nearest passages lie in another part of the map, like a walker who reaches the bottom of the wrong valley. Each result is repeated on five **draws** (a fresh index and 1,000 fresh notes each); the **standard error** (SE) says how far an average over the draws could move by chance.
+
+> 📈 *(central figure)*
+
+<sub>P4 · decide · `32_clinical_language/04_vector_search/01_vector_search_hnsw.ipynb`</sub>

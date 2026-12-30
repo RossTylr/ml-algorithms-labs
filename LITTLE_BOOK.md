@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 197 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 198 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2204,3 +2204,17 @@ A **guideline index** here is a large pile of short guideline passages, each fil
 > 📈 *(central figure)*
 
 <sub>P4 · decide · `32_clinical_language/04_vector_search/01_vector_search_hnsw.ipynb`</sub>
+
+### Structured Extraction & LLM Evaluation
+
+**Structured extraction** is a ward clerk copying a triage note onto a form, box by box: the patient's age, the symptoms, when they started (the *onset*) and the closing finding ("obs stable", "looks unwell" and so on). Here the clerk is a small **language model**, a program that learns from examples to write the next word; it fills the form one word at a time. We wrote the notes ourselves from a fixed pattern, so we know exactly what each one says (the **known contents**), and every box is plainly right or wrong. **Agreement** is the share of notes in which a box matches.
+
+A box the note does not fill should say "not stated". To test that, we take a note and leave one thing out: its age, its onset or its finding. Writing "not stated" there is right (the model *abstains*); writing a value is **inventing** it, what is often called hallucinating. Each word the model writes comes with its own chance for that word, its **sureness**. A **sureness bar** sends any box below the bar to a person, marked "unsure", instead of filling it. The **AUC** here is the chance that an invented value was written less surely than a right one: 1 means always, 0.5 a coin toss.
+
+Kalai and colleagues argue that models invent because they are marked like an exam in which a blank scores the same as a wrong answer, so a guess never loses. A **confidence target** changes the marking: a right box scores 1, "unsure" scores 0, and a wrong box loses marks (nine of them at a target of 0.9), so a box is worth filling only when the chance of being right is above 0.9.
+
+Three models were each taught on 1,000 notes paired with their correct forms. A model's settings start as random numbers (its **starting point**); teaching then adjusts them, 64 examples at a time, taken in a shuffled order, so two models taught the same way can end up different. **A** saw only complete notes. **B** saw the same notes, from the same starting point, with some ages and some onsets left out and "not stated" in those boxes. **J** was taught as B was, on other notes and from another starting point. J is the **automatic judge**: it reads the note itself and passes a box of another model's form when its own form says the same. We mark the judge against the known answer as one marks a screening test: **sensitivity** is the share of wrong boxes it flags, **specificity** the share of right boxes it passes. Everything is repeated five times, each time with new notes, a new starting point and a new shuffle (a *draw*); the **standard error** (SE) says how far an average over the draws could move by chance.
+
+> 📈 *Invented: A {v[0]:.3f}, {v[2]:.3f}, {v[4]:.3f}; B {v[1]:.3f}, {v[3]:.3f}, {v[5]:.3f}*
+
+<sub>P1 · predict · `32_clinical_language/05_extraction/01_structured_extraction_llm_evaluation.ipynb`</sub>

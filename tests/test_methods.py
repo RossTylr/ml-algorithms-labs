@@ -15589,3 +15589,48 @@ def test_vectorsearch_hnsw_reachable():
     assert vsr.hnsw_reachable(ix).tolist() == [True, True, False, False]
     X, _ = _vs_cloud()
     assert vsr.hnsw_reachable(vsr.hnsw_build(X, M=5, ef_construction=20)).all()
+
+
+# ── extraction (32.05.01) ───────────────────────────────────────────────────────────────────────────────────────────
+from shared.methods import extraction as ext  # noqa: E402
+
+
+def test_extraction_read_record():
+    r = ext.read_record(['54', 'for a week', 'cough', 'fever', '<end>', 'obs stable'], ('age', 'onset'), '<end>', ('finding',))
+    assert r == {'age': '54', 'onset': 'for a week', 'list': ['cough', 'fever'], 'finding': 'obs stable'}                 # Hand-derived
+    assert ext.read_record(['54'], ('age', 'onset'), '<end>', ('finding',)) == {'age': '54', 'onset': '-', 'list': [], 'finding': '-'}
+    assert ext.read_record(['54', 'x', 'cough'], ('age', 'onset'), '<end>', ('finding',))['list'] == ['cough']          # no end: list runs on
+    assert ext.read_record(['54', 'x', '<end>'], ('age', 'onset'), '<end>', ('finding',), blank=None)['finding'] is None
+    assert ext.read_record(['<end>', 'x', '<end>', 'f'], ('age', 'onset'), '<end>', ('finding',))['list'] == []        # end looked for after the singles
+
+
+def test_extraction_field_outcomes():
+    o = ext.field_outcomes([54, 'not stated', 32, 'not stated', 'unsure', 61], [54, 70, 'not stated', 'not stated', 61, 62])
+    assert o.tolist() == ['right', 'missed', 'invented', 'abstained', 'unsure', 'wrong']                                  # Hand-derived
+    assert ext.field_outcomes(['unsure'], ['not stated']).tolist() == ['unsure']
+    s = ext.field_outcomes([frozenset({'a', 'b'}), frozenset({'a'})], [frozenset({'b', 'a'}), frozenset({'a', 'c'})])
+    assert s.tolist() == ['right', 'wrong']                                                                                 # list fields as sets
+    assert ext.field_outcomes(['-', 'x'], ['n', 'n'], none='n', unsure='?').tolist() == ['invented', 'invented']
+
+
+def test_extraction_list_agreement():
+    a = ext.list_agreement([['a', 'b'], ['a', 'a', 'c'], ['d']], [['b', 'a'], ['a', 'b', 'c'], ['e']])
+    assert a['exact'].tolist() == [True, False, False] and a['omitted'].tolist() == [0, 1, 1]                           # Hand-derived
+    assert a['extra'].tolist() == [0, 0, 1] and a['sensitivity'] == approx(4 / 6) and a['precision'] == approx(0.8)
+    e = ext.list_agreement([[]], [['a']])
+    assert e['omitted'].tolist() == [1] and e['sensitivity'] == 0.0 and np.isnan(e['precision'])
+
+
+def test_extraction_withhold():
+    assert ext.withhold(['54', 'for a week', '32'], [0.999, 0.909, 0.958], 0.95).tolist() == ['54', 'unsure', '32']       # Hand-derived
+    assert ext.withhold(['a', 'b'], [0.2, 1.0], 0.0).tolist() == ['a', 'b']
+    assert ext.withhold(['a', 'b'], [0.2, 1.0], 1.01, unsure='?').tolist() == ['?', '?']
+    assert ext.withhold([frozenset({'a'})], [0.5], 0.4).tolist() == [frozenset({'a'})]
+
+
+def test_extraction_confidence_score():
+    assert ext.confidence_score(['right', 'invented', 'unsure', 'abstained'], 0.75) == approx(-0.25)                     # Hand-derived
+    assert ext.confidence_score(['right', 'invented', 'unsure', 'abstained'], 0.0) == approx(0.5)
+    assert ext.confidence_score(['wrong', 'missed'], 0.9) == approx(-9.0)
+    q, t = 0.8, 0.75                                                                                                       # expected score q − (1 − q)·t/(1 − t)
+    assert ext.confidence_score(['right'] * 8 + ['wrong'] * 2, t) == approx(q - (1 - q) * t / (1 - t))

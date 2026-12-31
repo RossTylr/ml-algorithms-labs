@@ -146,7 +146,7 @@ The clerk is a program, called a database **engine**, and this notebook hands th
 
 The trap: once cards are joined, a patient sits on as many lines as they hold drugs, so counting lines is not counting patients. pandas, Python's table library, can do the same steps, so one answer can check the other. To judge the score, **sensitivity** is the share of held-out patients with an adverse event who are flagged, **specificity** the share without one who are not, and the **AUC** the chance that a held-out patient with an event scores above one without (a coin toss scores one half, a perfect score 1). The records are made by a program, a **generator**, whose rule for adverse events is known, so the query can be checked against the truth.
 
-> 📈 *Derivation: the 3 certain pairs rated {R.ae_rate.max():.3f}; {top0.drug_a} + {top0.drug_b}\n(no effect) {top0.ae_rate:.3f}; {sm.drug_a} + {sm.drug_b} ranked {sm[*
+> 📈 *Derivation: the 3 certain pairs rated {R.ae_rate.max():.3f}; {top0.pair}, no effect\nin the generator, {top0.ae_rate:.3f}; {sm.pair} ranked {sm[*
 
 <sub>P4 · predict · `01_programming_data_foundations/06_sql/01_sql_for_health_data.ipynb`</sub>
 

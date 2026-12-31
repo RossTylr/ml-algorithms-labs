@@ -124,26 +124,37 @@ def run_query(con, sql: str) -> pd.DataFrame:
     return pd.read_sql_query(sql, con) if isinstance(con, sqlite3.Connection) else con.execute(sql).df()
 
 
-def pipeline_sql(upto: str = "scores", min_n: int = 20, tiebreak: str = "asc") -> str:
+def pipeline_sql(upto: str = "scores", min_n: int = 20, tiebreak: str = "asc", stored_rates: bool = False) -> str:
     """The pipeline as one SQL query: WITH every stage up to `upto` as a CTE, then SELECT * FROM `upto`.
 
     🗣️ Plain: one written request, in steps that each build on the last: keep the drug lines of the patients we learn
     from (filter); list every pair of drugs each of them takes (join); for each pair, count the patients and the
     adverse events (aggregate); for each patient kept back, find their riskiest pair (window); and give every kept-back
-    patient a score, 0 when they hold no pair seen in at least min_n patients (CTE).
+    patient a score, 0 when they hold no pair seen in at least min_n patients (CTE). With stored_rates the first three
+    steps are left out: the rates were worked out earlier and kept in a table, and the request only scores.
     💻 Developer: stages in STAGES order: drugs → pairs → rates → held → ranked → scores. min_n is the HAVING floor;
     tiebreak 'asc' or 'desc' orders tied pairs by name inside ROW_NUMBER, so the pair named is reproducible; 'none'
     leaves the choice among tied pairs to the engine. Run with run_query(con, pipeline_sql(...)). The self-join emits Σ k_i(k_i − 1)/2 rows for k_i drugs per patient.
+    stored_rates=True starts the chain at held and reads `rates` from a table of that name, filled once by
+    con.execute('CREATE TABLE rates AS ' + pipeline_sql('rates', min_n)): min_n acts there, not in the scoring query, and
+    upto must be held, ranked or scores.
     🔬 Technical: rates = γ_{a,b; COUNT, SUM, AVG}(σ_{a<b}(D ⋈_{patient_id} D)) with D = σ_{split=derivation}(P ⋈ R);
     score_i = max over the pairs patient i holds of the derivation rate, 0 if none (LEFT JOIN and COALESCE); AVG of a
-    0/1 column is the share with an event. Standard SQL; no engine-specific function.
+    0/1 column is the share with an event. Standard SQL; no engine-specific function. The scores depend on the
+    derivation patients only through the rates relation, so storing it changes the plan and the time, not the answer.
 
     Hand-derived: on the eight patients of test_queries_pipeline_sql (derivation {nsaid, warfarin} event, {doac, nsaid,
     opioid} event, {nsaid, opioid}, {nsaid, opioid, paracetamol}, {paracetamol, warfarin}; held out {doac, nsaid,
     opioid}, {nsaid, opioid}, {doac, warfarin}) with min_n 1: 7 pairs, nsaid+opioid 1 event in 3 (0.333); scores 1.0
-    (doac+nsaid; doac+opioid if tiebreak 'desc'; either if 'none'), 0.333 and 0.0 with no pair.
+    (doac+nsaid; doac+opioid if tiebreak 'desc'; either if 'none'), 0.333 and 0.0 with no pair. With those 7 rates
+    stored, stored_rates=True gives the same three scores and pairs; with the doac+nsaid row deleted from the table, the
+    first patient still scores 1.0, now for doac+opioid.
     """
     names = list(STAGES)[: list(STAGES).index(upto) + 1]
+    if stored_rates:
+        names = [s for s in names if s in ("held", "ranked", "scores")]
+        if not names:
+            raise ValueError(f"stored_rates leaves only the scoring stages held, ranked and scores, not {upto!r}")
     ctes = ",\n".join(f"{k} AS (\n  {STAGES[k][1].format(min_n=int(min_n), ties=TIES[tiebreak])})" for k in names)
     return f"WITH {ctes}\nSELECT * FROM {upto}"
 

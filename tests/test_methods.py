@@ -2632,6 +2632,24 @@ def test_queries_pipeline_sql():
     assert (d.loc[6, "drug_a"], d.loc[6, "drug_b"]) == ("doac", "opioid") and d.score.tolist() == s.score.tolist()
 
 
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_queries_pipeline_sql_stored_rates(engine):
+    """Scoring alone, from a stored rates table: the by-hand eight's scores and pairs, with no learning stage in the query."""
+    if engine == "duckdb":
+        pytest.importorskip("duckdb")
+    con, sql = qy.connect(_eight(), engine=engine), qy.pipeline_sql(min_n=1, stored_rates=True)
+    con.execute("CREATE TABLE rates AS " + qy.pipeline_sql("rates", min_n=1))
+    assert sql.startswith("WITH held AS") and "derivation" not in sql and "GROUP BY" not in sql
+    s = qy.run_query(con, sql).set_index("patient_id").sort_index()
+    assert s.score.tolist() == approx([1.0, 1 / 3, 0.0]) and (s.loc[6, "drug_a"], s.loc[6, "drug_b"]) == ("doac", "nsaid")
+    assert pd.isna(s.loc[8, "drug_a"])
+    con.execute("DELETE FROM rates WHERE drug_a = 'doac' AND drug_b = 'nsaid'")  # the query reads the table, not the patients
+    s = qy.run_query(con, sql).set_index("patient_id").sort_index()
+    assert s.score.tolist() == approx([1.0, 1 / 3, 0.0]) and (s.loc[6, "drug_a"], s.loc[6, "drug_b"]) == ("doac", "opioid")
+    with pytest.raises(ValueError):
+        qy.pipeline_sql("rates", stored_rates=True)
+
+
 def test_queries_stage_counts():
     c = qy.stage_counts(qy.connect(_eight()), min_n=1).set_index("stage")
     assert c.rows.tolist() == [12, 9, 7, 5, 4, 3]

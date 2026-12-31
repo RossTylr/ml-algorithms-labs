@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 00.03.02
+
+Distributions and sampling: fix: 1 → 0 standing; F1 fixed (the claim that daily counts share one rate only on May–September weekdays now gives the generator's own window, days 107–288, with 1.25 on weekdays and 1 on weekend days); nothing new; review cell cleared
+
+check.txt:
+VERDICT: PASS
+Checks run, round 2 (cell 2, the only cell changed; no code or output changed): round-1 F1 TECHNICAL is fixed. The false "only where r_d is constant: May–September weekdays" is gone, and cell 2 now says the cosine is negative "on days 107–288 of the year (mid-April to mid-October), and there r_d is 1.25 on every weekday and 1 on every weekend day". Recomputed from the generator's formula, the window is exactly days 107 to 288 (390 weekdays at 1.25, 156 weekend days at 1.00), the surge is above zero on every other day, and all 329 May–September weekdays lie inside it. The rest of cell 2 was attacked under G-gate (13 of 13 pass, no warning), GOAL, LEVEL, BOX and Registers. Recomputed and true: the DKW bound, the patients needed for a given relative precision (39.5 for the share over 21 days against 0.43 for the mean, in line with the 10.0-fold width in Experiment 1), Le Cam's bound, the chi-square form of the dispersion index, the direction of the Lilliefors correction, and the rounding gap of 0.05 max f. The Developer calls and costs match shared/methods/probability.py. The Plain paragraph is the teach-back placeholder.
+ATTEMPTS: 2 (JAGGED: at least two attempts, for the digest only)
+
+standing.txt:
+F1: TECHNICAL (🔬, false mathematical claim) — cell 2 (explainer), last sentence of the Technical paragraph's *Assumptions* — "Daily counts share one Poisson rate only where r_d is constant: May–September weekdays" is false — The notebook's own rate formula r_d = (1+0.25·weekday)(1+0.4·max(0, cos(2π(d_year−15)/365))) sets the surge term to zero for d_year 107–288, i.e. 17 April to 15 October. So 390 weekdays over the three years share the constant weekday rate 1.25, not only the 329 May–Sep weekdays that Experiment 2 uses. The 156 weekend days in the same window share a second constant rate, 1.00. Experiment 2's restriction to May–Sep weekdays is still valid (its output prints "winter-surge factor on them 1.00"), but the "only … May–September weekdays" claim in the Technical paragraph is wrong.
+
 ## 00.03.01
 
 Probability fundamentals and Bayes: fix: 2 → 2 standing; F1 (re-run advice and its fold errors given without their assumption) and F2 (spread said not to shrink with the number screened) both fixed as raised; two new, in the rewritten cells: the added caveat lists what the 3.25-fold and 3.54-fold errors rest on but leaves out the prevalence of 0.01 (cell 16), and the notebook says the generator re-runs the sample when it only builds a near-copy biomarker (cells 2, 14, 15, 16)

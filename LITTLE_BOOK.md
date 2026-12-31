@@ -24,7 +24,7 @@ _(plain paragraph not yet written — teach-back pending)_
 
 _(plain paragraph not yet written — teach-back pending)_
 
-> 📈 *{len(te)} test patches — rank 1 ({H + W + 1} numbers): reader B {B_.bits[1]:.3f} bits; reader A first reaches 0.95 bits at rank {A_.index[A_.bits >= 0.95][0]}*
+> 📈 *{len(te)} test patches, stored as {H + W + 1} numbers each (rank 1): {A_.bits[1]:.3f} bits with the cut-off set on full patches, {B_.bits[1]:.3f} with it re-set at rank 1*
 
 <sub>P1 · predict · `00_mathematical_foundations/01_linear_algebra/03_svd_low_rank_approximation.ipynb`</sub>
 

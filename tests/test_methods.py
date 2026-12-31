@@ -16161,3 +16161,75 @@ def test_seriesfm_cluster_mean():
     v = r.normal(size=30)[g] + 0.1 * r.normal(size=120)
     means = np.bincount(g, weights=v) / 4
     assert sfm.cluster_mean(v, g)[1] == approx(means.std(ddof=1) / math.sqrt(30))
+
+
+def test_metascience_agreement():
+    r = msc.agreement([1, 1, 0, 0], [1, 0, 0, 0])
+    assert r["table"].tolist() == [[2, 0], [1, 1]] and r["p_o"] == approx(0.75) and r["p_e"] == approx(0.5)
+    assert r["kappa"] == approx(0.5) and r["kappa_max"] == approx(0.5) and r["p_pos"] == approx(2 / 3) and r["p_neg"] == approx(0.8)
+    assert r["kappa"] == approx(M.evaluation.cohens_kappa([1, 1, 0, 0], [1, 0, 0, 0]))
+    r = msc.agreement([1] + [0] * 9, [0, 1] + [0] * 8)
+    assert r["p_o"] == approx(0.8) and r["p_e"] == approx(0.82) and r["kappa"] == approx(-1 / 9)
+    assert r["p_pos"] == 0 and r["p_neg"] == approx(16 / 18)
+    r = msc.agreement([0, 0, 0], [0, 0, 0])
+    assert r["p_o"] == 1 and r["p_e"] == 1 and math.isnan(r["kappa"])
+    with pytest.raises(ValueError):
+        msc.agreement([0, 1], [0])
+
+
+def test_metascience_kappa_bootstrap():
+    A = [[1, 0], [1, 0], [1, 0], [0, 0]]
+    B = [[1, 0], [1, 0], [0, 0], [1, 0]]
+    assert msc.kappa_bootstrap([a[0] for a in A], [b[0] for b in B], n_boot=50)["est"] == approx(-1 / 3)
+    assert msc.kappa_bootstrap(A, B, "within", n_boot=50)["est"] == approx(-1 / 3)
+    assert msc.kappa_bootstrap(A, B, "pooled", n_boot=50)["est"] == approx(7 / 15)
+    assert msc.kappa_bootstrap(A, B, n_boot=50)["est"] == approx(M.evaluation.cohens_kappa(np.ravel(A), np.ravel(B)))
+    r = msc.kappa_bootstrap([[1, 0]] * 3, [[1, 0]] * 3)
+    assert r["est"] == 1 and r["se"] == 0 and (r["lo"], r["hi"]) == (1, 1) and r["undefined"] == 0
+    r = msc.kappa_bootstrap([[1], [0, 0, 1]], [[1], [0, 1, 1]], n_boot=200)   # ragged units, pooled
+    assert r["est"] == approx(M.evaluation.cohens_kappa([1, 0, 0, 1], [1, 0, 1, 1]))
+    r = msc.kappa_bootstrap([1, 0], [1, 0], n_boot=400)    # a resample of one unit twice has p_e = 1: dropped and counted
+    assert 0 < r["undefined"] < 400 and np.nanmax(r["reps"]) == 1
+    nan = float("nan")                                     # an item a unit does not have counts nowhere
+    A3, B3 = [[1, 0], [1, nan], [0, 1]], [[1, 1], [0, nan], [0, 1]]
+    assert msc.kappa_bootstrap(A3, B3, "within", n_boot=50)["est"] == approx(1 / 4)
+    assert msc.kappa_bootstrap([a + [0] for a in A3], [b + [0] for b in B3], "within", n_boot=50)["est"] == approx(1 / 4)
+    assert msc.kappa_bootstrap(A3, B3, "pooled", n_boot=50)["est"] == approx(1 / 6)
+    assert msc.kappa_bootstrap([[1, 0], [1], [0, 1]], [[1, 1], [0], [0, 1]], n_boot=50)["est"] == approx(1 / 6)
+    with pytest.raises(ValueError):
+        msc.kappa_bootstrap(A, B, "other")
+
+
+def test_metascience_matched():
+    assert msc.matched([("🔬", [2]), ("DOMINGOS", [7, 16]), ("LEVEL", [16])],
+                       [("DOMINGOS", [16]), ("🔬", [3]), ("GOAL", [])]) == ([False, True, False], [True, False, False])
+    assert msc.matched([("GOAL", [])], [("GOAL", [])]) == ([False], [False])
+
+
+def test_metascience_round1_named():
+    assert msc.round1_named("round-1 F2 is fixed for log loss but not for AUC") == [2]
+    assert msc.round1_named("Round-1 F1, F2 and F3 are fixed: cell 6") == [1, 2, 3]
+    assert msc.round1_named("Round-1 F1 to F4 are fixed") == [1, 2, 3, 4]
+    assert msc.round1_named("the sentence that replaced round 1's F4") == [4]
+    assert msc.round1_named("round-1 F1–F5") == [1, 2, 3, 4, 5]
+    assert msc.round1_named("both round-1 findings are fixed, but") == [1, 2]
+    assert msc.round1_named("Round-1 findings citing the Clinical Reading: 0.56") == []
+    assert msc.round1_named("round-1 F1 is fixed in cells 6 and 7") == [1]
+
+
+def test_metascience_label_permutation_chi2():
+    r = msc.label_permutation_chi2(["a", "a", "b", "b"], [[2, 0], [2, 0], [0, 2], [0, 2]], n_perm=3000)
+    assert r["stat"] == approx(8) and r["table"].tolist() == [[4, 0], [0, 4]] and r["groups"] == ["a", "b"]
+    assert r["resid"] == approx(np.array([[1, -1], [-1, 1]]) * math.sqrt(2))
+    assert r["p"] == approx(1 / 3, abs=0.03) and r["expected"] == approx(8 / 3, abs=0.2)
+    r = msc.label_permutation_chi2(["a", "b"], [[1, 0, 0], [0, 1, 0]], n_perm=10)   # an empty kind is dropped
+    assert r["table"].shape == (2, 2) and r["stat"] == approx(2)
+
+
+def test_metascience_share_bootstrap():
+    r = msc.share_bootstrap([1, 0], [2, 2], n_boot=40_000)
+    assert r["est"] == approx(0.25) and r["se"] == approx(math.sqrt(0.0625 / 2), abs=0.01)
+    assert np.mean(r["reps"]) == approx(0.25, abs=0.01) and set(np.unique(r["reps"])) <= {0, 0.25, 0.5}
+    r = msc.share_bootstrap([[1, 0]] * 3, [[2, 2]] * 3)
+    assert r["diff_est"] == approx(0.5) and r["diff_se"] == 0 and (r["diff_lo"], r["diff_hi"]) == (0.5, 0.5)
+    assert r["est"].tolist() == [0.5, 0]

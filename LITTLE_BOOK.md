@@ -1,6 +1,6 @@
 # The Little Book of Clinical ML
 
-*One idea and one figure per page. Generated from 204 built notebooks; regenerated on every build.*
+*One idea and one figure per page. Generated from 205 built notebooks; regenerated on every build.*
 
 ## 00 — Mathematical Foundations
 
@@ -2284,3 +2284,11 @@ All are marked on 400 new patients, 99 of whom deteriorate: their heart rate cli
 > 📈 *Over 24 hours: seasonal rule {cm(S[SEAS][*
 
 <sub>P4 · predict · `33_agents_foundation/04_series_foundation/01_time_series_foundation_models.ipynb`</sub>
+
+### Science About This Repo, Extended — Builder Errors & Reviewer Agreement
+
+_(plain paragraph not yet written — teach-back pending)_
+
+> 📈 *Two blind reviews of the same {n} notebooks: the same check in the same cell, kappa {KC[*
+
+<sub>P4 · explain · `33_agents_foundation/05_repo_science/01_science_about_this_repo_extended_builder_errors_reviewer_agreement.ipynb`</sub>

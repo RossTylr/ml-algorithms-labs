@@ -2,7 +2,7 @@
 
 Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four usage fields (input, output, cache read, cache creation).
 
-**Built** 210 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Fix pass** 5 · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 363 · **Median tokens/built** 18957539 (builders and reviewers) · **Median main-session tokens/built** 3397996 (75 of 210 BUILT rows carry it) · **Median seconds/built** 3925
+**Built** 210 · **Re-verdict to built** 2 (harness or human) · **Accepted** 0 (human) · **Fix pass** 6 · **Revise cycles** 0 · **Blocked** 0 · **Findings standing** 363 · **Median tokens/built** 18957539 (builders and reviewers) · **Median main-session tokens/built** 3397996 (75 of 210 BUILT rows carry it) · **Median seconds/built** 3925
 
 **pass^1** 9/210 (4%) — BUILT at the first attempt, over notebooks with any row  
 **pass@3** 210/210 (100%) — BUILT within three attempts, over the same notebooks  
@@ -12,6 +12,7 @@ Rows before 2026-10-29 record tokens under the earlier single-field definition; 
 
 | ts | id | attempt | verdict | gates | skeptic | standing | abst | expl | tokens | usd | s | understood |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-31T17:11 | 00.04.01 | 1 · fix | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 4476489 |  | 1996 |  |
 | 2026-12-31T16:38 | 00.03.02 | 1 · fix | **BUILT** | 13/13 pass | PASS | 0 | 0 | 0 | 2817112 |  | 751 |  |
 | 2026-12-31T16:25 | 00.03.01 | 1 · fix | **BUILT** | 13/13 pass | REVISE | 2 | 0 | 0 | 7573862 |  | 1638 |  |
 | 2026-12-31T15:57 | 00.02.01 | 1 · fix | **BUILT** | 13/13 pass | REVISE | 1 | 0 | 0 | 7600657 |  | 1573 |  |
@@ -211,7 +212,6 @@ Rows before 2026-10-29 record tokens under the earlier single-field definition; 
 | 2026-12-02T20:27 | 02.01.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 17569173 |  | 2569 |  |
 | 2026-12-02T18:50 | 01.09.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 33704343 |  | 4974 |  |
 | 2026-12-02T17:27 | 01.08.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 21533952 |  | 2983 |  |
-| 2026-12-02T16:37 | 01.07.01 | 2 | **BUILT** | 14/14 pass | REVISE | 3 | 0 | 0 | 25791082 |  | 3496 |  |
 
 ## Halts cleared — by a person; the halt window restarts after each
 

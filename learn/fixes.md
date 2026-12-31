@@ -2,6 +2,20 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 00.04.01
+
+Gradient descent variants: fix: 1 → 1 standing; F1 (changed calls blamed on one patient per step, not on the rate) fixed, with each variant now run at its best rate over five patient orders; one new, in the changed cells: batch's best rate of 16 is only the best of a sweep that doubles the rate, and 13.58, which the notebook also runs, does far better in the same 20 epochs, so "above its limit" and "16 calls left different" come from the grid (cells 9, 10, 16)
+
+Lesson: A best setting read off a coarse sweep belongs to the sweep: say "best of the rates tried" and check between its neighbours before building a result on it (merged into the bullet on counts read off a grid).
+
+check.txt:
+VERDICT: REVISE
+F1: TECHNICAL (false claim) — cell 10, first sentence; repeated in cell 16's Experiment 2 bullet and cell 9's figure titles — "After 20 epochs the lowest loss came at rate … 16 for batch (0.00089, 16)" is false. Experiment 2 swept rates that double each time, so 16 is only the best of a coarse set, and neither cell 10 nor cell 16 says so. Batch did much better in the same 20 epochs at 13.58, a rate cell 9 also runs. So two reported results come from the spacing of the rates, not from batch: that its best rate sits above its limit (figure title: "1.06 × its limit"), and that at its best rate it left 16 calls different, against 2–16 for SGD and 3–16 for mini-batch. — Evidence: cell 9's sweep goes from 8 straight to 16, with the limit 15.09 in between. Its 13.58 run is printed only after 2,000 steps ("excess loss 0.00e+00 … review calls off 0"). I re-ran that path and read it at step 20, which is 20 epochs for batch: excess loss 0.0000133 and 0 calls off, against 0.0008879 and 16 at rate 16. That loss is also below the lowest for SGD (9.586e-05) and mini-batch (9.105e-05). Every rate I tried from 11 to 15.5, in steps of 0.5, ended with a lower loss than 16. When I swept SGD and mini-batch at four rates per doubling (seed 42), their best rates stayed at 0.0078125 and 0.5, so only batch's is wrong.
+ATTEMPTS: 2
+
+standing.txt:
+F1: DOMINGOS — cell 16 (clinical), "What a clinician would do differently" — it lists "one patient per step at a fixed rate" among the causes that "each changed 45 to 343 of 2,000 calls". The notebook's own Experiment 2 shows that the rate, not SGD itself, drives those changed calls. Experiment 1 ran every variant at rate 0.5, which was mini-batch's best rate and 64 times SGD's best. — Evidence: Experiment 2's saved table (cell 9) shows SGD at fixed rates 0.003906 and 0.007812 changing 2 and 3 calls, and at every rate from 0.001953 to 0.25 changing 2 to 34 calls, all under 45. The same clinical cell's Results bullet says SGD at 0.0078125 "left 3". I re-ran seeds 42–46 at those two rates and SGD changed 2–16 calls, the same as mini-batch's 3–16 at its best rate. The sentence that follows, "at a fixed rate SGD's lists varied with patient order (Experiment 1)", was tested at rate 0.5 only.
+
 ## 00.03.02
 
 Distributions and sampling: fix: 1 → 0 standing; F1 fixed (the claim that daily counts share one rate only on May–September weekdays now gives the generator's own window, days 107–288, with 1.25 on weekdays and 1 on weekend days); nothing new; review cell cleared

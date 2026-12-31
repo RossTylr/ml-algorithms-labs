@@ -237,6 +237,23 @@ def test_optimisation_box_ip():
     assert opt == approx(2) and x.sum() == 2 and np.array([2, 3, 4]) @ x <= 6   # {2, 3} and {2, 4} both fit
 
 
+def test_optimisation_box_ip_ties():
+    X, opt = op.box_ip_ties([1, 1, 1], [[2, 3, 4]], [6])
+    assert opt == approx(2) and X.tolist() == [[1, 1, 0], [1, 0, 1]]              # Hand-derived
+    X, opt = op.box_ip_ties([1, 1], [[1, 2], [2, 1]], [2, 2])                     # either patient alone, never both
+    assert opt == approx(1) and X.tolist() == [[1, 0], [0, 1]]
+    rng = np.random.default_rng(0)                                                # against every subset of small problems
+    for n in range(3, 11):
+        A, v = rng.integers(0, 9, (2, n)), rng.integers(1, 4, n)
+        C = A.sum(1) // 2
+        Z = np.array(list(itertools.product((0, 1), repeat=n)))
+        Z = Z[(Z @ A.T <= C).all(1)]
+        worth = Z @ v
+        X, opt = op.box_ip_ties(v, A, C)
+        assert opt == approx(worth.max()) and sorted(X.tolist()) == sorted(Z[worth == worth.max()].tolist())
+        assert (X == op.box_ip(v, A, C)[0]).all(1).sum() == 1                     # box_ip returns exactly one of them
+
+
 def test_optimisation_kkt_residuals():
     r = op.kkt_residuals([1, 1, 1], [[2, 3, 4]], [6], [1, 1, 0.25], [0.25])
     assert all(v == approx(0) for v in r.values())

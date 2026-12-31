@@ -15,7 +15,7 @@ from __future__ import annotations
 import numpy as np
 
 __all__ = ["minibatch_descent", "minibatch_gradient_noise", "stable_rate_limit", "constant_rate_floor",
-           "fractional_knapsack", "lagrangian_dual", "dual_subgradient", "box_lp", "box_ip", "kkt_residuals",
+           "fractional_knapsack", "lagrangian_dual", "dual_subgradient", "box_lp", "box_ip", "box_ip_ties", "kkt_residuals",
            "one_marker_logistic", "lr_schedule", "descend"]
 
 
@@ -236,6 +236,48 @@ def box_ip(value, A, capacity):
     v, A, C = _as_problem(value, A, capacity)
     res = milp(-v, constraints=LinearConstraint(A, -np.inf, C), integrality=np.ones(len(v)), bounds=Bounds(0, 1))
     return np.round(res.x), float(-res.fun)
+
+
+def box_ip_ties(value, A, capacity, tol: float = 1e-6):
+    """Every whole-patient list as good as the best, where box_ip returns only one of them.
+
+    🗣️ Plain: different lists can book the same, largest number of patients, and a solver hands back one without saying
+    so. Go through the patients one at a time, booking or leaving out each; drop a half-made list as soon as the prices
+    show that nothing added to it can match the best; keep every finished list that does match it.
+    💻 Developer: returns (X, optimum), X a K×n array of 0/1, one row per tied list; lists that book earlier patients
+    come first. Needs A ≥ 0; tol, for fitting and for tying, is HiGHS's mixed-integer tolerance. Depth-first over
+    patients j = 0…n−1, carrying the worth booked, the capacity left and the patients booked; a branch is dropped when
+    worth + lam·left + Σ_{k≥j} max(0, v_k − a_k·lam) < optimum, with lam from box_lp and the optimum from box_ip.
+    O(m + n) per step; the steps, like the tied lists themselves, can be exponentially many in n (n identical patients
+    with room for half of them tie in C(n, n/2) ways). Memory O(n² + K·n).
+    🔬 Technical: once patients 0…j−1 are decided, worth w and capacity C′ left, weak duality on the undecided ones caps
+    every completion at w + λᵀC′ + Σ_{k≥j} (v_k − a_kᵀλ)₊ for any λ ≥ 0, so a branch capped below the optimum holds no
+    best list and none is lost. At λ* the cap at the root is the LP optimum, the lowest any prices give.
+
+    Hand-derived: value [1, 1, 1], A = [[2, 3, 4]], C = [6]: 2 + 3 = 5 and 2 + 4 = 6 fit, 3 + 4 = 7 and all three do
+    not, so the optimum is 2 patients and the tied lists are [1, 1, 0] and [1, 0, 1].
+    """
+    v, A, C = _as_problem(value, A, capacity)
+    best = v @ box_ip(v, A, C)[0]
+    lam = np.maximum(box_lp(v, A, C)[1], 0.0)
+    rest = np.append(np.cumsum(np.maximum(v - A.T @ lam, 0)[::-1])[::-1], 0.0)   # the most the patients from j on can add
+    done, stack = [], [(0, 0.0, C, ())]
+    while stack:
+        j, worth, left, booked = stack.pop()
+        if worth + lam @ left + rest[j] < best - tol:
+            continue
+        if j == len(v):
+            done.append((worth, booked))
+            continue
+        stack.append((j + 1, worth, left, booked))
+        if (A[:, j] <= left + tol).all():
+            stack.append((j + 1, worth + v[j], left - A[:, j], booked + (j,)))
+    best = max(worth for worth, _ in done)
+    lists = [booked for worth, booked in done if worth >= best - tol]
+    X = np.zeros((len(lists), len(v)))
+    for row, booked in zip(X, lists):
+        row[list(booked)] = 1.0
+    return X, float(best)
 
 
 def kkt_residuals(value, A, capacity, x, lam) -> dict:

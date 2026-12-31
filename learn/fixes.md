@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 00.05.01
+
+Entropy, divergence and mutual information: fix: 1 → 0 standing; F1 fixed (0.3007 bits is now given to the 12 biomarkers and age together, and the biomarkers alone to 0.2953, both printed in cell 9); nothing new; review cell cleared
+
+check.txt:
+VERDICT: PASS
+Checks run, round 2 (cells 1, 9 and 10, the only cells whose source changed): round-1 F1 Technical is fixed. Cell 10 now gives 0.3007 bits to "the 12 biomarkers and age" together and 0.2953 to the biomarkers alone, cell 9 prints both, and outside the review cell nothing still credits 0.3007 to the panel. Recomputed without the notebook's Normal approximation (bm_02's likelihood integrated over the generator's clipped age, two ways), the biomarkers alone carry 0.29525 bits, so 0.2953 is right at the digits shown. "Age adds only by narrowing bm_02's spread" is true of the generator: age is drawn independently of disease and enters no other biomarker. The other claims in cell 10 were recomputed and hold: KL is infinite for 468 + 101 = 569 patients; rescaling to the training prevalence removes 94% of the case-control model's excess KL over the full-data model; KL and log loss put the five finite models in the same order. A fresh run of a copy reproduced every saved text output and figure. The changed cells were also attacked under G-gate (13 of 13 pass, no warning), GOAL, LEVEL, TRUTH, PREREG, FIGURES (cell 9), BOX, RASHOMON, DOMINGOS and SHALIZI; they hold no p-value (ASA, AMRHEIN), abstention, Plain paragraph, graph, deep or language model, and the Clinical Reading (FORMULA, PROSPECTIVE) did not change.
+ATTEMPTS: 2 (JAGGED: at least two attempts, for the digest only)
+
+standing.txt:
+F1: 🔬 — cell 10 (Experiment 2 result) and the cell 9 print "panel's information (truth) 0.3007 bits", in /Users/rosstaylor/Code/ml-algorithms-labs/Repo/ml-algorithms-labs/00_mathematical_foundations/05_information_theory/01_entropy_divergence_mutual_information.ipynb — "matching the 0.3007 bits the whole panel carries (explainer, result (iii))" is false: 0.3007 is the information in the panel together with age, not in the panel alone — 0.3007 is computed as pr.gaussian_shift_mi(np.sqrt((SHIFT ** 2).sum()), PREV), which gives bm_02 its full 1.2 shift. The technical explainer defines that only "on the age-adjusted readings". The 0.3006 it is said to match is the mean KL of true_risk, which subtracts bm_02's age term. So both numbers are I(D; panel, age). The notebook's own Experiment 3 says bm_02 without age is weaker: its spread is "SD 1.0434", so its separation is 1.2/1.0434. On that basis the panel alone carries about 0.295 bits. Recomputing gives 0.2953 with the notebook's Normal approximation and 0.2952 when bm_02's likelihood is integrated over the generator's age distribution, against 0.3000 with age on the same draw. Age tells you nothing about disease by itself, but it adds about 0.005 bits once bm_02 is known, and that is larger than the 4-decimal precision the cell reports.
+
 ## 00.04.02
 
 Constrained optimisation: fix: 2 → 2 standing; F1 (overrun shares read from the one list the solver returned) and F2 (a false general claim about tied fractional lists) both fixed, with every tied best list now found and simulated; two new, in the rewritten cells: the advice quotes a price range measured with staff-hours as the only limit for a week that also has a bed limit (cell 16), and a sentence true of 4 of 83 single lists reads as one about the group planning the fewest bed-days (cell 15)

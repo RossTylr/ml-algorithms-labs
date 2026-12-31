@@ -14,6 +14,12 @@ fifth notebook built.
     python scripts/next.py --n 5           # five paths
     python scripts/next.py --module 04     # restrict to a module
     python scripts/next.py --json          # path + id + title + teachback flag
+    python scripts/next.py --fix --json    # the fix pass (/fix-next): next built notebook still carrying findings
+
+Fix pass (--fix): status "built", a review cell holding at least one F-line, and a latest ledger row not written by a fix
+(`by: fix`), in the same build order. A notebook the fix pass has taken is not offered again until a later row (a rebuild,
+a person's /skeptic) supersedes its fix row. Notebooks whose dataset is the repo's own record (`ledger`) are held back
+unless --meta: fixing one re-runs it on a record the fix pass itself is changing.
 
 Lane: if scratch/lane exists (git-ignored, one per worktree), only notebooks whose id starts with one of its
 space-separated prefixes are offered — whole id parts, so `13` takes 13.03.01 and `28.05` takes 28.05.01, but `1` takes
@@ -73,9 +79,46 @@ def built_count() -> int:
     return len({r["id"] for r in map(json.loads, filter(str.strip, LEDGER.read_text().splitlines())) if r.get("verdict") in ("BUILT", "ACCEPTED")})
 
 
+def topics_in_order(manifest: dict):
+    """(module, topic number, topic) in build order: topics without an `order:` first, by tier, module and topic."""
+    return sorted(((m, i, t) for m in manifest["modules"] for i, t in enumerate(m["topics"], 1)),
+                  key=lambda x: (x[2].get("order", 0), x[0]["tier"], float(x[0].get("order", x[0]["id"])), x[1]))
+
+
+def last_rows() -> dict[str, dict]:
+    """Each notebook's latest ledger row."""
+    if not LEDGER.exists():
+        return {}
+    return {r["id"]: r for r in map(json.loads, filter(str.strip, LEDGER.read_text().splitlines())) if "id" in r}
+
+
+def review_findings(nb) -> int:
+    """F-lines in the notebook's review cell: its reviewer's findings still standing (0 with no review cell)."""
+    import review
+    cell = next((c for c in nb.cells if C.part(c) == C.REVIEW), None)
+    return len(review.standing(cell.source)) if cell else 0
+
+
+def fix_candidates(manifest: dict, module: str | None, lane: tuple[str, ...] = (), meta: bool = False):
+    """Built notebooks still carrying findings that the fix pass has not taken, in build order (see the module doc)."""
+    last = last_rows()
+    for m, i, t in topics_in_order(manifest):
+        if module and m["id"] != module:
+            continue
+        for p in sorted((ROOT / f"{m['id']}_{m['slug']}" / f"{i:02d}_{t['slug']}").glob("*.ipynb")):
+            nb = nbformat.read(p, as_version=4)
+            meta_ = nb.metadata.get("ml_mastery", {})
+            nid = meta_.get("id", "")
+            if meta_.get("status") != "built" or not in_lane(nid, lane):
+                continue
+            if (meta_.get("dataset") == "ledger" and not meta) or last.get(nid, {}).get("by") == "fix":
+                continue
+            if n := review_findings(nb):
+                yield p, meta_, nb.cells[0].source.splitlines()[0].lstrip("# ").strip(), n
+
+
 def candidates(manifest: dict, module: str | None, lane: tuple[str, ...] = ()):
-    topics = sorted(((m, i, t) for m in manifest["modules"] for i, t in enumerate(m["topics"], 1)),
-                    key=lambda x: (x[2].get("order", 0), x[0]["tier"], float(x[0].get("order", x[0]["id"])), x[1]))
+    topics = topics_in_order(manifest)
     total = sum(len(t["notebooks"]) for m in manifest["modules"] for t in m["topics"])
     n_built = built_count()
     for m, i, t in topics:
@@ -100,15 +143,25 @@ def main() -> int:
     ap.add_argument("--n", type=int, default=1)
     ap.add_argument("--module")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--fix", action="store_true", help="the fix pass: built notebooks still carrying reviewer findings")
+    ap.add_argument("--meta", action="store_true", help="with --fix: offer the notebooks whose dataset is the ledger too")
     a = ap.parse_args()
     try:
         manifest = load_manifest()
     except ManifestError as e:
         print(e, file=sys.stderr); return 1
+    lane = () if a.module else lane_prefixes()  # --module overrides the lane
+    if a.fix:
+        out = [{"path": str(p.relative_to(ROOT)), "id": meta["id"], "title": title, "standing": n}
+               for _, (p, meta, title, n) in zip(range(a.n), fix_candidates(manifest, a.module, lane, a.meta))]
+        if not out:
+            print("NONE", file=sys.stderr); return 1
+        for rec in out:
+            print(json.dumps(rec) if a.json else rec["path"])
+        return 0
     base = built_count()
     last = standing()
     out = []
-    lane = () if a.module else lane_prefixes()  # --module overrides the lane
     for i, (p, meta, title, before) in enumerate(candidates(manifest, a.module, lane)):
         if i >= a.n:
             break

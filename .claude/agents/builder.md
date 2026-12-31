@@ -90,5 +90,9 @@ part, source and text output, without images (`--cells 3 7` for some). Then:
   (copy the notebook there before your first edit if it is missing). Re-audit against the new output every cell that quotes
   a number a changed output printed.
 - A fix that adds words cuts as many elsewhere in the cells in scope: W2 is clear when you finish.
+- The review cell (last, tagged `review`) belongs to the loop: never edit, move or remove it.
+- A 🗣️ paragraph that is exactly `_teachback: Ross writes this_` stays exactly so; a finding against it is not fixed: say so.
+- An existing `shared/methods` function keeps its results, because other built notebooks call it: a fix that needs other
+  behaviour adds a function, or a keyword whose default gives the old result, with its test.
 - Validate: `python scripts/validate.py <path>`; G15 runs on the whole notebook. Report the gate ledger verbatim, then one
   line per finding: fixed (which cells) or not fixed (why).

@@ -4,10 +4,12 @@
 
     python scripts/review.py <path> --findings <file> [--date YYYY-MM-DD]   # set: replaces the review cell, or appends one
     python scripts/review.py <path> --clear                                  # remove it (a person's /skeptic PASS)
+    python scripts/review.py <path> --print                                  # print its F-lines (the fix pass's input)
 
 The findings file is the reviewer's output, or any text holding its F-lines. Only F-lines (and lines continuing them)
 are kept; VERDICT, U-lines (Unknowns are never findings) and ATTEMPTS are dropped. Prints the number now standing.
-/build-next writes it after the last review round; /skeptic, typed by a person, replaces or clears it.
+/build-next writes it after the last review round; /skeptic, typed by a person, replaces or clears it; /fix-next reads it
+with --print, then replaces or clears it after its check.
 """
 from __future__ import annotations
 
@@ -65,10 +67,15 @@ def main() -> int:
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--findings", help="file holding the reviewer's output")
     g.add_argument("--clear", action="store_true")
+    g.add_argument("--print", action="store_true", help="print the review cell's F-lines, one blank line apart; change nothing")
     ap.add_argument("--date", default=date.today().isoformat())
     a = ap.parse_args()
     path = Path(a.path) if Path(a.path).is_absolute() else ROOT / a.path
     nb = nbformat.read(path, as_version=4)
+    if a.print:
+        cell = next((c for c in nb.cells if C.part(c) == C.REVIEW), None)
+        print("\n\n".join(standing(cell.source)) if cell else "")
+        return 0
     found = [] if a.clear else standing(Path(a.findings).read_text())
     set_review(nb, found, a.date)
     nbformat.write(nb, path)

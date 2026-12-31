@@ -42,6 +42,7 @@ The maths lives in `shared/methods/` (tested against hand-derived values); a not
 ```
 A notebook with `metadata.ml_mastery.status == "stub"` is unbuilt.
 Status follows the verdict: the builder leaves `status: "stub"`; the loop sets `"built"` when every gate passes (the reviewer's remaining findings travel in the review cell) and `"blocked"` when a gate still fails after two builder attempts; only a human `/skeptic` PASS after a hand edit sets `"accepted"`, which counts as built but is tallied apart in the ledger.
+Fix pass (`/fix-next`, after the build): one more revision for a built notebook whose review cell still holds findings, earliest in build order first (`scripts/next.py --fix`). A fresh builder works those findings only; a fresh reviewer checks the revision under the round-2 rules; the review cell is cleared on PASS or replaced on REVISE; status stays `built`; a revision that breaks a gate is reverted. Its records are kept apart from the build's (`learn/FIXLOG.md`, `learn/fixes.md`, ledger rows `by: fix`) because 29.06.01, 33.01.01 and 33.05.01 read the build's record as data; those three are not offered without `--meta`.
 Live gates: G1 title · G2 seven parts tagged, in order, filled · G3 setup · G4 registers once, in the explainer · G5 figures rendered · G8 the clinical cell's four headings · G11 imports · G12 saved output from one run · G13 abstention · G14 pre-registration · G15 every number traced to an output · G16 the review cell, if any, last and not empty · HC-12 exactly one `# CENTRAL`. Warnings W1 (descriptive titles) and W2 (over 1,500 words outside the explainer).
 
 ## Working on a notebook
@@ -94,9 +95,10 @@ scripts/scaffold.py          manifest → tree + seven-part stubs + READMEs + IN
 scripts/execute.py           run a notebook in place with nbclient; print every output; save figures
 scripts/validate.py          gates G1–G16, HC-12 (+W1, W2, W3 warnings)
 scripts/review.py            writes or replaces a notebook's review cell
-scripts/next.py              next stub in build order; teach-back on the jagged edge
+scripts/next.py              next stub in build order; teach-back on the jagged edge; --fix: next built notebook with findings standing
 scripts/ledger.py            ledger.jsonl → LEDGER.md; digest recurrence report
-scripts/run.sh               N × /build-next, each notebook in a fresh Claude Code session
+scripts/run.sh               N × /build-next (SKILL=fix-next: N × /fix-next), each notebook in a fresh Claude Code session
+learn/FIXLOG.md, fixes.md    the fix pass's log and digest, apart from LOOP.md and digest.md
 scripts/show.py              a notebook as text (cells, parts, text outputs, no images); --changed against a copy
 scripts/tokens.py            tokens one /build-next notebook used, from this session's transcripts
 scripts/little_book.py       built 🗣️ paragraphs + # CENTRAL figures → LITTLE_BOOK.md

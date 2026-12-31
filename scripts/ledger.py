@@ -7,6 +7,7 @@
     python scripts/ledger.py digest     # each named check, by distinct notebooks raised against (D-10); edits no file
     python scripts/ledger.py digest-add --id 00.01.01 --summary "..." --lesson "..." round2.txt round1.txt
                                         # a new entry at the top of learn/digest.md, each round file verbatim
+    python scripts/ledger.py digest-add --to learn/fixes.md --id ... check.txt standing.txt   # the fix pass's own digest
     python scripts/ledger.py clear-halt "<what you did>"   # a person at a terminal, after reading learn/HALT; records, removes, commits
 """
 from __future__ import annotations
@@ -103,7 +104,8 @@ def summary() -> list[str]:
     # the agents' record: rows a builder run wrote. A re-verdict by the harness or a person changes a status, not what the
     # agents did, so it is counted apart and kept out of pass^1, pass@3 and the medians.
     built = [r for r in recs if r["verdict"] == "BUILT" and r.get("by", "builder") == "builder"]
-    reverdict = [r for r in recs if r["verdict"] == "BUILT" and r.get("by", "builder") != "builder"]
+    reverdict = [r for r in recs if r["verdict"] == "BUILT" and r.get("by", "builder") not in ("builder", "fix")]
+    fixes = [r for r in recs if r.get("by") == "fix"]  # /fix-next rows: one more revision of a built notebook, counted apart
     latest = {r["id"]: r for r in recs}
     blocked = [r for r in latest.values() if r["verdict"] == "BLOCKED"]  # a later ACCEPTED row (human PASS) lifts it
     accepted = {r["id"] for r in recs if r["verdict"] == "ACCEPTED"}  # counted apart, so pass^1 / pass@3 stay the agent's
@@ -123,7 +125,7 @@ def summary() -> list[str]:
         "Rows before 2026-10-29 record tokens under the earlier single-field definition; later rows sum the four "
         "usage fields (input, output, cache read, cache creation).", "",
         f"**Built** {len(built)} · **Re-verdict to built** {len(reverdict)} (harness or human) · **Accepted** {len(accepted)} (human) · "
-        f"**Revise cycles** {len(revise)} · **Blocked** {len(blocked)} · "
+        f"**Fix pass** {len(fixes)} · **Revise cycles** {len(revise)} · **Blocked** {len(blocked)} · "
         f"**Findings standing** {sum((r.get('findings_standing') or 0) for r in latest.values())} · "
         f"**Median tokens/built** {med(tok)} (builders and reviewers) · **Median main-session tokens/built** {med(main_tok)} "
         f"({len(main_tok)} of {len(built)} BUILT rows carry it) · **Median seconds/built** {med(sec)}", "",
@@ -188,13 +190,14 @@ def main() -> int:
     p.add_argument("--attempt", type=int, default=1); p.add_argument("--findings", default="")
     p.add_argument("--tokens", type=int); p.add_argument("--usd", type=float); p.add_argument("--seconds", type=int)
     p.add_argument("--abstained", type=int, default=0); p.add_argument("--exploratory", type=int, default=0)
-    p.add_argument("--by", default="builder", help="builder; human for a person's /skeptic; harness for a re-verdict")
+    p.add_argument("--by", default="builder", help="builder; human for a person's /skeptic; harness for a re-verdict; fix for /fix-next")
     p.add_argument("--findings-standing", type=int, help="reviewer findings left in the notebook's review cell")
     p.add_argument("--tokens-main", type=int, help="the /build-next session's own tokens (scripts/tokens.py)")
     sub.add_parser("summary")
     sub.add_parser("digest", help="recurrence report from learn/digest.md, for the D-10 decision; edits no file")
     d = sub.add_parser("digest-add", help="a new entry at the top of learn/digest.md, the round files verbatim")
     d.add_argument("--id", required=True); d.add_argument("--summary", required=True); d.add_argument("--lesson", default="")
+    d.add_argument("--to", help="the digest file (default learn/digest.md; the fix pass writes learn/fixes.md)")
     d.add_argument("rounds", nargs="*", help="reviewer output files, newest first (scratch/<id>/round2.txt round1.txt)")
     c = sub.add_parser("clear-halt", help="a person has dealt with learn/HALT: record it, remove the file, commit both")
     c.add_argument("reason", help="what you did")
@@ -204,7 +207,7 @@ def main() -> int:
     elif a.cmd == "digest":
         digest()
     elif a.cmd == "digest-add":
-        digest_add(a.id, a.summary, a.lesson, a.rounds)
+        digest_add(a.id, a.summary, a.lesson, a.rounds, path=a.to and ROOT / a.to)
     elif a.cmd == "clear-halt":
         clear_halt(a.reason)
     else:

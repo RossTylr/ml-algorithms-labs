@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# run.sh — N × /build-next, each notebook in a fresh Claude Code session.
+# run.sh — N × /build-next (or SKILL=fix-next: N × /fix-next), each notebook in a fresh Claude Code session.
 # A session that has built several notebooks carries all of them in every turn; a fresh one starts small, and everything
 # the loop needs (manifest, ledger, digest, learn/LOOP.md, the notebook) is on disk.
 #
-# Usage: scripts/run.sh [N]          N notebooks, default 1. Log and each session's JSON: scratch/run/.
+# Usage: scripts/run.sh [N]                  N notebooks, default 1. Log and each session's JSON: scratch/run/.
+#        SKILL=fix-next scripts/run.sh [N]   the fix pass; stops cleanly when next.py --fix has none left.
 # Stops, before a notebook starts, on: learn/HALT · the Mac unplugged at 6% or less · a session that ends without a
 # commit for a reason other than a usage limit. After a usage limit it waits for the reset and starts a fresh session,
-# which resumes the interrupted notebook from learn/LOOP.md (build-next step 0).
+# which resumes the interrupted notebook from learn/LOOP.md or learn/FIXLOG.md (step 0 of either skill).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 # A headless session stops its background subagents after 10 minutes by default, which would kill every builder.
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 N=${1:-1}
+SKILL=${SKILL:-build-next}
+PY=${PY:-.venv/bin/python}; [[ -x "$PY" ]] || PY=python3
 CLAUDE=${CLAUDE:-claude}
 OUT=scratch/run; mkdir -p "$OUT"
 caffeinate -is -w $$ &  # awake between sessions too; on mains only, and a closed lid without a display still sleeps
@@ -24,11 +27,14 @@ while (( done_n < N )); do
     pct=$(pmset -g batt | grep -Eo '[0-9]+%' | head -1 | tr -d %)
     (( pct <= 6 )) && { log "stopped: unplugged at ${pct}%"; exit 1; }
   fi
+  if [[ "$SKILL" == fix-next ]] && ! "$PY" scripts/next.py --fix > /dev/null 2>&1; then
+    log "done: fix pass has none left after $done_n notebook(s)"; exit 0
+  fi
   before=$(git rev-parse HEAD)
   f="$OUT/$(date +%Y%m%d-%H%M%S).json"
   log "session $((done_n + 1)) of $N started"
-  "$CLAUDE" -p "/build-next" --permission-mode auto --output-format json < /dev/null > "$f" 2>> "$OUT/run.log"
-  if [[ "$(git rev-parse HEAD)" != "$before" ]] && git log -1 --format=%s | grep -q '^nb('; then
+  "$CLAUDE" -p "/$SKILL" --permission-mode auto --output-format json < /dev/null > "$f" 2>> "$OUT/run.log"
+  if [[ "$(git rev-parse HEAD)" != "$before" ]] && git log -1 --format=%s | grep -qE '^(nb|fix)\('; then
     log "$(git log -1 --format=%s)"
     done_n=$((done_n + 1)); waits=0
     continue

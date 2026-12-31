@@ -312,3 +312,55 @@ def test_three_lanes_merge_one_after_another_with_every_digest_entry_ledger_row_
     names = re.findall(r"^def (test_\w+)", src, re.M)
     assert len(names) == len(set(names)) == 7  # T2 step 4: no test name twice
     assert read("LEDGER.md") == "a 16.02.01\n"  # ours: LEDGER.md is regenerated after the merge
+
+
+def test_next_fix_offers_built_notebooks_with_findings_once_in_build_order(tmp_path):
+    # a fresh scaffold of module 00: the fix pass takes built notebooks whose review cell holds F-lines, each once
+    for d in ("scripts", "curriculum", "library", "datasets"):
+        shutil.copytree(os.path.join(ROOT, d), tmp_path / d, ignore=shutil.ignore_patterns("__pycache__"))
+    subprocess.run([sys.executable, "scripts/scaffold.py", "--module", "00"], capture_output=True, cwd=tmp_path, check=True)
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import nbformat
+    import review
+    la = tmp_path / "00_mathematical_foundations/01_linear_algebra"
+    def built(name, findings=(), dataset=None):
+        p = la / name; nb = nbformat.read(p, as_version=4); nb.metadata["ml_mastery"]["status"] = "built"
+        if dataset:
+            nb.metadata["ml_mastery"]["dataset"] = dataset
+        review.set_review(nb, list(findings), "2026-12-31"); nbformat.write(nb, p)
+    def fix(*args):
+        r = subprocess.run([sys.executable, "scripts/next.py", "--fix", "--json", "--n", "99", *args], capture_output=True, text=True, cwd=tmp_path)
+        return [(json.loads(l)["id"], json.loads(l)["standing"]) for l in r.stdout.splitlines()]
+    def ledger(*rows):
+        (tmp_path / "ledger.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    built("01_vectors_matrices_operations.ipynb", ["F1: GOAL — cell 3 — a — b", "F2: LEVEL — cell 16 — c — d"])
+    built("02_eigenvalues_decomposition.ipynb")  # built, no review cell: nothing to fix
+    built("03_svd_low_rank_approximation.ipynb", ["F1: BOX — cell 2 — e — f"], dataset="ledger")
+    assert fix() == [("00.01.01", 2)]  # the notebook whose data is the ledger is held back
+    assert fix("--meta") == [("00.01.01", 2), ("00.01.03", 1)]
+    ledger({"id": "00.01.01", "verdict": "BUILT", "by": "fix", "findings_standing": 2})
+    assert fix("--meta") == [("00.01.03", 1)]  # taken once: its latest row is a fix row
+    ledger({"id": "00.01.01", "verdict": "BUILT", "by": "fix"}, {"id": "00.01.01", "verdict": "BUILT", "by": "builder"})
+    assert fix() == [("00.01.01", 2)]  # a later row (a rebuild) supersedes the fix row
+    out = subprocess.run([sys.executable, "scripts/review.py", str(la / "01_vectors_matrices_operations.ipynb"), "--print"],
+                         capture_output=True, text=True, cwd=tmp_path).stdout
+    assert out.strip() == "F1: GOAL — cell 3 — a — b\n\nF2: LEVEL — cell 16 — c — d"
+
+
+def test_ledger_counts_fix_rows_apart_from_reverdicts(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import argparse
+
+    import ledger
+    monkeypatch.setattr(ledger, "LEDGER", tmp_path / "ledger.jsonl")
+    monkeypatch.setattr(ledger, "MD", tmp_path / "LEDGER.md")
+    monkeypatch.setattr(ledger, "HALT", tmp_path / "HALT")
+    def add(**kw):
+        base = dict(id="00.01.01", path="p", attempt=2, verdict="BUILT", gates="13/13 pass", skeptic="REVISE", findings="",
+                    tokens=None, usd=None, seconds=None, abstained=0, exploratory=0, by="builder", findings_standing=3)
+        ledger.add(argparse.Namespace(**{**base, **kw}))
+    add()
+    add(attempt=1, skeptic="PASS", by="fix", findings_standing=0)
+    head = "\n".join(ledger.summary())
+    assert "**Built** 1 ·" in head and "**Re-verdict to built** 0" in head and "**Fix pass** 1" in head
+    assert "**Findings standing** 0" in head  # the fix row is the latest: its count is what stands

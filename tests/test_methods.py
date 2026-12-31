@@ -2986,6 +2986,18 @@ def test_engineering_validate():
         eg.validate(_row(hr="88"))
 
 
+def test_engineering_average_alarms():
+    ref, days = [1, 2, 3], [[2, 2, 2, 2], [4, 4, 4, 4]]
+    assert eg.average_alarms(days, ref).tolist() == [False, True]                                                          # Hand-derived
+    assert eg.average_alarms(days, ref, k=5).tolist() == [False, False]                                                    # Hand-derived
+    gaps = [[4, np.nan, np.nan, np.nan], [np.nan] * 4]                       # one reading: limits 2 ± 3; none: cannot ring
+    assert eg.average_alarms(gaps, ref).tolist() == [False, False] and eg.average_alarms(gaps, ref, k=1.9).tolist() == [True, False]
+    two = eg.average_alarms([days, days], [ref, [3, 4, 5]])                  # a leading axis: each run has its own reference
+    assert two.tolist() == [[False, True], [True, False]]
+    g = np.random.default_rng(0)                                             # normal readings, a long reference: about 2Φ(−2) of days ring
+    assert eg.average_alarms(g.normal(0, 1, (20000, 4)), g.normal(0, 1, 400000), k=2).mean() == approx(0.0455, abs=0.005)
+
+
 def test_engineering_function_source():
     assert eg.function_source(eg.scale) == "def scale(X, mean, sd):\n    return (X - mean) / sd"
 

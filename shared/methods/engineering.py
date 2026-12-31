@@ -1,8 +1,8 @@
 """shared.methods.engineering — testing, modular code and packaging (module 01, Software Engineering, 01): a long-stay
 risk score written twice, once as the old all-in-one script and once as a package of small functions, and the tools
 that test it: deliberately broken copies of a function (mutants), pytest run for real in a fresh process on a package
-written to a temporary folder, Hypothesis hunting for an input that breaks a stated property, and a run-time check of
-the extract against the package's type annotations.
+written to a temporary folder, Hypothesis hunting for an input that breaks a stated property, a run-time check of
+the extract against the package's type annotations, and a daily check of the arriving values' average.
 
 No generator in datasets/ emits a raw hospital extract with units and recording faults, so `raw_extract` renders the
 standard-normal features of datasets.synthetic.regression_variants as one, and every parameter of it is an assumption:
@@ -28,7 +28,7 @@ import pandas as pd
 from . import regression as rg
 
 __all__ = ["raw_extract", "clean", "fit_scaler", "fit_scaler_draft", "scale", "Model", "fit", "score", "ship", "legacy_risk_script",
-           "validate", "function_source", "mutants", "run_pytest", "hunt", "batches", "scaler_promises"]
+           "validate", "average_alarms", "function_source", "mutants", "run_pytest", "hunt", "batches", "scaler_promises"]
 
 SEED = 42
 Unit = Literal["g/L", "g/dL"]
@@ -272,6 +272,34 @@ def validate(raw: pd.DataFrame) -> pd.DataFrame:
     if bad.any():
         raise ValueError(f"albumin_unit: {int(bad.sum())} row(s) not in {get_args(Unit)}: {sorted(set(raw['albumin_unit'][bad]))}")
     return raw
+
+
+def average_alarms(days, reference, k: float = 3.0) -> np.ndarray:
+    """Which days ring on a daily average check: those whose mean reading lies more than k standard errors from the
+    mean of a reference period (a Shewhart x-bar chart).
+
+    🗣️ Plain: a laboratory charts its daily control sample and stops the analyser when the result strays too far from
+    the usual one. This does the same with the patients' own values. A period when nothing was wrong says what the
+    usual average is and how much patients differ; a day rings when its average is further from usual than the luck of
+    which patients came in would often carry it. Tighter limits ring sooner after a small error, and more often when
+    nothing is wrong.
+    💻 Developer: days (…, D, n) readings, one row per day; reference (…, m) the reference period's readings; NaN in
+    either is left out. centre, sd = nanmean(reference), nanstd(reference, ddof=1); returns bool (…, D):
+    |nanmean(day) − centre| > k · sd / √(readings that day). A day with no reading cannot ring. O(size of both arrays).
+    🔬 Technical: ring on day t when |x̄_t − μ̂₀| > k·σ̂₀/√n_t. For independent normal readings, known μ₀ and σ₀, and a
+    lasting shift δ, P(ring on a day) = Φ(√n·|δ|/σ₀ − k) + Φ(−√n·|δ|/σ₀ − k), which at δ = 0 is the false-ring rate
+    2Φ(−k). Estimating μ₀ from m readings adds variance σ₀²/m to x̄_t − μ̂₀, so the rate actually met is higher. The
+    limits assume an unchanged mix of patients: a change in who arrives moves x̄_t as an analyser error does.
+
+    Hand-derived: reference [1, 2, 3] has mean 2 and SD 1, so four readings a day and k = 3 give limits 2 ± 3/√4 = 0.5
+    to 3.5: average_alarms([[2, 2, 2, 2], [4, 4, 4, 4]], [1, 2, 3]) = [False, True]; k = 5 widens them to −0.5 to 4.5:
+    [False, False].
+    """
+    X, ref = np.asarray(days, float), np.asarray(reference, float)
+    n = np.maximum((~np.isnan(X)).sum(-1), 1)
+    mean = np.where(np.isnan(X).all(-1), np.nan, np.nansum(X, -1) / n)
+    centre, sd = np.nanmean(ref, -1)[..., None], np.nanstd(ref, -1, ddof=1)[..., None]
+    return np.abs(mean - centre) > k * sd / np.sqrt(n)
 
 
 def function_source(fn) -> str:

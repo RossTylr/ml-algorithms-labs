@@ -8,7 +8,8 @@ of it is an assumption (EXTRACT, RISK). NHS numbers are drawn from the 999 range
 Object ids follow git's object format exactly (SHA-1 of "<type> <length>\\0" + content), so a blob, tree or commit made
 here has the id `git hash-object` gives the same bytes. Storage is a model: loose objects are zlib level 1 of the
 object, as git writes them; the pack is zlib level 6 of each blob or of a line-level delta against the same file in the
-parent commit, where git's own packing uses byte-level deltas against bases it picks by a size-and-name heuristic.
+parent commit, where git's own packing uses byte-level deltas against bases it picks by a size-and-name heuristic
+(git_pack_bytes hands the same commits to git itself and returns the size of its pack, to check the model).
 DVC is modelled, not run: md5 of each file, a cache keyed by md5, and a small pointer file committed to git."""
 from __future__ import annotations
 
@@ -16,11 +17,14 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import zlib
 from difflib import SequenceMatcher
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -29,7 +33,8 @@ from . import classification as cl
 from . import evaluation as ev
 
 __all__ = ["nhs_check_digit", "find_nhs_numbers", "admissions_extract", "extract_csv", "object_id", "Repo", "merge3",
-           "line_delta", "dvc_add", "dvc_checkout", "run_config", "run_script", "run_isolated"]
+           "line_delta", "delta_inserts", "git_pack_bytes", "dvc_add", "dvc_checkout", "run_config", "run_script",
+           "run_isolated"]
 
 SEED = 42
 # ASSUMED: one year of weekly admissions; ages, vital signs and lactate drawn around a shared severity z ~ N(0, 1)
@@ -237,6 +242,34 @@ def _apply_delta(base: bytes, delta: bytes) -> bytes:
             out += delta[i:i + n]
             i += n
     return bytes(out)
+
+
+def delta_inserts(base: bytes, target: bytes) -> list:
+    """Where in target the new bytes fall: the (start, stop) byte ranges that a line_delta against base has to store.
+
+    🗣️ Plain: lay this week's file beside last week's and mark every stretch that last week's file does not hold. A few
+    short marks mean little has to be stored again; one mark from start to finish means the whole file does.
+    💻 Developer: decode line_delta(base, target): a copy moves the position on by the copied lines' bytes; an insert
+    is one (start, stop) range. O(size of both files). The ranges' total length ÷ len(target) is the share that is new.
+    🔬 Technical: the complement in target of the lines that also occur in base, wherever they sit there, so a line that
+    only moved is not new. Lines end at newline or carriage-return bytes; in compressed bytes those fall at arbitrary
+    places, so a line there is just the stretch up to the next such byte.
+
+    Hand-derived: base b"a\\nb\\nc\\n", target b"x\\na\\nb\\ny\\nc\\n" → [(0, 2), (6, 8)]: x and y are new, 4 of the 10 bytes; a
+    target equal to base gives [].
+    """
+    b, d, out, i, at = base.splitlines(keepends=True), line_delta(base, target), [], 0, 0
+    while i < len(d):
+        op, i = d[i:i + 1], i + 1
+        if op == b"C":
+            s, i = _read_varint(d, i)
+            k, i = _read_varint(d, i)
+            at += sum(map(len, b[s:s + k]))
+        else:
+            n, i = _read_varint(d, i)
+            out.append((at, at + n))
+            at, i = at + n, i + n
+    return out
 
 
 def _hunks(base: list, side: list) -> list:
@@ -456,6 +489,43 @@ class Repo:
             idmap[c] = new.commit("_", files, f["message"], parents=[idmap[p] for p in f["parents"]], when=f["when"])
         new.refs = {b: idmap[c] for b, c in self.refs.items()}
         return new, idmap
+
+
+def git_pack_bytes(repo: Repo) -> int:
+    """The size of the pack git itself makes of a Repo's commits: a check on Repo.packed_bytes, which is a model.
+
+    🗣️ Plain: hand the same commits to git itself, let it check them and squeeze them into the one file it would send to
+    anyone who copies the project, and weigh that file.
+    💻 Developer: in a temporary folder, git init --bare; write every loose object (Repo already keeps git's own format)
+    under its id and point the branches; git fsck --full --strict (ValueError if git rejects an id or a link); git repack
+    -a -d -f on one thread, so the size repeats; return the bytes of the .pack file. Needs git on the PATH; the user's git
+    settings and GIT_* variables are left out, so no other repository is read or touched. O(bytes) plus git's delta search.
+    🔬 Technical: git deltas at byte level, against bases it picks by type, name and size, and deflates the result, where
+    packed_bytes takes a line delta against the first parent. Agreement on one history is evidence for the model there,
+    not for other files.
+
+    Hand-derived: one empty commit is two objects, the empty tree and the commit's text. The pack is a 12-byte header, 1
+    byte + 8 (nothing, deflated), 2 bytes + the deflated text, and a 20-byte trailer: 43 bytes + the deflated text.
+    """
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_DEFAULT_HASH="sha1")
+    with tempfile.TemporaryDirectory() as d:
+        def git(*args):
+            r = subprocess.run(["git", f"--git-dir={d}", *args], cwd=d, env=env, capture_output=True, text=True)
+            if r.returncode:
+                raise ValueError(f"git {' '.join(args)}: {(r.stderr or r.stdout).strip()}")
+        git("init", "--quiet", "--bare")
+        for oid, (_, z) in repo.objects.items():
+            folder = Path(d, "objects", oid[:2])
+            folder.mkdir(exist_ok=True)
+            (folder / oid[2:]).write_bytes(z)
+        for name, cid in repo.refs.items():
+            ref = Path(d, "refs", "heads", name)
+            ref.parent.mkdir(parents=True, exist_ok=True)
+            ref.write_text(cid + "\n")
+        git("fsck", "--full", "--strict")
+        git("-c", "pack.threads=1", "repack", "-a", "-d", "-f", "--quiet")
+        return sum(p.stat().st_size for p in Path(d, "objects", "pack").glob("*.pack"))
 
 
 def dvc_add(cache: dict, data, path: str) -> bytes:

@@ -5,7 +5,9 @@ import inspect
 import itertools
 import math
 import os
+import shutil
 import sys
+import zlib
 
 import numpy as np
 import pytest
@@ -2761,6 +2763,36 @@ def test_versioning_line_delta():
     assert d == b"C\x00\x03" + b"I\x02d\n" and len(d) == 7 and vc._apply_delta(b"a\nb\nc\n", d) == b"a\nb\nc\nd\n"
     base, tgt = b"".join(b"row %d\n" % i for i in range(300)), b"".join(b"row %d\n" % i for i in range(0, 400, 2))
     assert vc._apply_delta(base, vc.line_delta(base, tgt)) == tgt
+
+
+def test_versioning_delta_inserts():
+    assert vc.delta_inserts(b"a\nb\nc\n", b"x\na\nb\ny\nc\n") == [(0, 2), (6, 8)]                                 # Hand-derived
+    assert vc.delta_inserts(b"a\nb\nc\n", b"a\nb\nc\n") == [] and vc.delta_inserts(b"", b"a\nb\n") == [(0, 4)]
+    base, tgt = b"".join(b"row %d\n" % i for i in range(300)), b"".join(b"row %d\n" % i for i in range(0, 400, 2))
+    runs = vc.delta_inserts(base, tgt)                                       # rows 300 to 398 are new, in one run at the end
+    assert runs == [(tgt.index(b"row 300\n"), len(tgt))]
+    known = set(base.splitlines(keepends=True))
+    assert sum(b - a for a, b in runs) == sum(len(x) for x in tgt.splitlines(keepends=True) if x not in known)
+
+
+def test_versioning_git_pack_bytes(monkeypatch, tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    r = vc.Repo()
+    text = r.read(r.commit("main", {}, "empty"))[1]
+    assert abs(vc.git_pack_bytes(r) - (43 + len(zlib.compress(text, 6)))) <= 4              # Hand-derived, to a few bytes between zlib builds
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "elsewhere"))                              # as inside a git hook: must be ignored
+    rows = [b"%d,%d\n" % (i, i * i % 977) for i in range(3000)]
+    for w in range(1, 7):
+        r.commit("main", {"extract.csv": b"".join(rows[:500 * w]), "report.md": b"week %d\n" % w}, f"week {w}")
+    size = vc.git_pack_bytes(r)
+    assert size == vc.git_pack_bytes(r) and not (tmp_path / "elsewhere").exists()
+    assert 0.8 < size / r.packed_bytes() < 1.25 and size < r.loose_bytes() / 2              # near the model; deltas found
+    bad = r.clone()
+    oid = next(o for o, (kind, _) in bad.objects.items() if kind == "blob")
+    bad.objects[oid] = ("blob", zlib.compress(b"blob 1\0x", 1))                             # contents that do not match the id
+    with pytest.raises(ValueError):
+        vc.git_pack_bytes(bad)
 
 
 def test_versioning_dvc_add():

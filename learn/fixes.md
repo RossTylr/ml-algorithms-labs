@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 00.06.01
+
+Stability, precision and solvers: fix: 1 → 0 standing; F1 fixed (the clinical cell now defines the exact fit, the generator's repeat and the 2^-30 steps, and says the 248.0271 gap is not rounding); nothing new; review cell cleared
+
+check.txt:
+VERDICT: PASS
+Checks run, round 2 (cell 16, the only cell changed; no code, output or figure changed): round-1 F1 is fixed. The Terms now say the exact fit "uses exact fractions, with no rounding" and define the repeat; the Experiment 2 bullet says that fit was trained on repeats about 2.0e-06 from reading 1, tested on the data generator's, about 0.05 away, and that its 248.0271 gap "is not rounding"; the 64-bit bullet explains the doses as whole steps of 2^-30 units (about a billionth). Every number in the cell matches the saved outputs, which show the 32-bit normal equations' gap jumping at exactly two of the 11 tested κ. Recomputed at κ 1e6 with the notebook's own functions: the exact fit's gap is 0.0425, and 248.0271 on the generator's repeats; the other three solvers stay at 0.0422 to 0.0425 where the 32-bit normal equations reach 8.4994; the repeat's typical distance from reading 1 is 1.9e-06 in training and 0.052 in the generator's test patients; with ridge α at 1e-04, 0.01 and 1 no gap passes 0.0916, 32-bit QR included. Cell 16 was also attacked under G-gate (13 of 13 pass, no warning), GOAL, LEVEL, FORMULA, Registers (plain and technical), BOX, RASHOMON, DOMINGOS, SHALIZI and PROSPECTIVE; it makes no significance claim (ASA, AMRHEIN) and no GNN, deep time-series, architecture or language-model claim (SHCHUR, ZENG, LOTTERY, LLM).
+ATTEMPTS: 2 (JAGGED: at least two attempts, for the digest only)
+
+standing.txt:
+F1: 🗣️ — cell 16 (Clinical Reading: Results, Experiment 2 bullet; "What they must not conclude", bullet 4) — The Terms list does not define three things the bullets rely on. (1) "exact" / "exact fit": the yardstick solved in exact fractions, with no rounding. (2) "the generator's repeat": test patients whose repeat differs from reading 1 by 0.05 × noise, while the training repeats differ by only 2.0e-06 × noise at κ 1e6. (3) "2^-30-unit steps". This notebook is about rounding. A nurse who reads "At κ 1.0e+06 the exact fit's gap with the generator's repeat was 248.0271" will take the 248-point miss as a rounding failure. In fact it comes from the one fit that has no rounding at all. — Evidence: the Terms line defines only 32-bit/64-bit, relative error, Kahan summation, κ, normal equations/QR, weights, ridge term α and gap. The 248.0271 in the cell 9 output (column "exact shifted") is computed from `nu.least_squares_exact`, which solves in exact fractions. Only the cell 10 prose and the 🔬 paragraph say that the generator's repeat is r1 + 0.05 × noise, and neither is part of the Clinical Reading.
+
 ## 00.05.01
 
 Entropy, divergence and mutual information: fix: 1 → 0 standing; F1 fixed (0.3007 bits is now given to the 12 biomarkers and age together, and the biomarkers alone to 0.2953, both printed in cell 9); nothing new; review cell cleared

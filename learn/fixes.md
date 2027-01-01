@@ -2,6 +2,20 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 05.05.01
+
+Support vector machines: fix: 2 → 0 standing; F1 (weighting the rare diagnosis said to move only the cut-off, when it turned the boundary 10.3° and changed the ranking) fixed, with a moved cut-off now scored beside it; F2 (past and later patients called independent draws, when they are two parts of one fixed-composition sample) fixed
+
+check.txt:
+VERDICT: PASS
+Checks run on changed cells 2, 14, 15 and 16: round-1 F1 fixed, F2 fixed; G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, registers (Technical, Plain), FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, PROSPECTIVE. Nothing substantiated.
+ATTEMPTS: 2
+
+standing.txt:
+F1: TECHNICAL — cell 16 ("What a clinician would do differently", bullet 2), resting on cell 2 (Technical, *Scores*) and cell 15 — An assumption is presented as a result. "Weighting diagnosis 1 just moves the cut-off" takes Lin's (2002) result about the best possible scoring rule, over all functions, and states it as true of the fitted linear SVM. A straight boundary cannot follow the generator's curved contour on rare_positive, and the fitted SVM's ranking changed, not only its cut-off. Cell 15 calls the weighted fit "close to ... the cut that pricing targets", but it falls 0.077 short on sensitivity, about 10 of 130 cases. — Evidence: cell 14's saved table at C = 1 gives AUC 0.8749 at equal price and 0.8654 weighted, with 25 and 121 support vectors. A pure cut-off shift would leave AUC unchanged. Cell 14's figure shows the weighted boundary as a straight line beside the generator's curved 0.5 line. The weighted fit's sensitivity and specificity are 0.6692 and 0.9296, against 0.7462 and 0.9276 for the generator's own cut at 0.030. A re-run of the notebook's own setup, with nothing edited, shows the weighted w turned 10.3° from the equal-price w. Moving only the cut-off on the equal-price score, so that it flags the same 472 later patients, gives sensitivity 0.6923 and specificity 0.9302, at least as good as weighting.
+
+F2: TECHNICAL — cell 2 (Technical, *This generator*, last sentence) — "Past and later patients are independent draws from the same generator" is false. — Evidence: cell 1's `replay`, confirmed as an exact reproduction of the generator by "replay = generator: True" in cells 4 and 14, fixes each cluster's size in advance with `nk = [int(n * w[k % 2] / cpc) ...]` and only then shuffles. Rows 0–399 and rows 400–5,999 are therefore one fixed-composition sample split without replacement. On separable there are exactly 3,000 patients per cluster. On rare_positive there are exactly 120 diagnosis-1-cluster patients across all 6,000, so the past count fixes the later count. The moons and rings generators (sklearn make_moons, make_circles) also place patients at evenly spaced positions along each arc, not independently. The numerical effect is small, but the sentence is false as written.
+
 ## 05.04.01
 
 Decision trees, splitting, pruning and gain ratio: fix: 2 → 1 standing; F1 (trees said to rank no better than the clinician's rule, from one fitted tree) and F2 (missed patients drawn on the wrong side of the generator's line) both fixed, with all 12 chosen trees now scored against the rule; one new: "only 4 of the 12 found more patients" counts near-ties as wins and losses, and its sensitivities are interpolated between cut-offs, which the prose does not say (cells 12, 13, 16)

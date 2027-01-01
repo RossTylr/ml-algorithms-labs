@@ -1104,6 +1104,16 @@ def test_classification_linearly_separable():
     assert cl.linearly_separable([0.3, 1.2, 2.5], [0, 0, 0])
 
 
+def test_classification_logistic_separated():
+    y = [0, 0, 1, 1]
+    assert cl.logistic_separated([0, 1, 1, 2], y).tolist() == [True, False, False, True]      # the two at 1 on the line
+    assert not cl.linearly_separable([0, 1, 1, 2], y)                                          # which is not complete
+    assert not cl.logistic_separated([0, 2, 1, 3], y).any() and cl.logistic_separated([0, 1, 2, 3], y).all()
+    practice = np.array([[0, 0], [0, 0], [1, 0], [1, 0], [0, 1], [0, 1]])                      # a (reference), b, c
+    assert cl.logistic_separated(practice, [1, 1, 0, 1, 0, 1]).tolist() == [True, True, False, False, False, False]
+    assert not cl.logistic_separated(practice, [0, 1, 0, 1, 0, 1]).any()
+
+
 def test_classification_knn_predict():
     X, y = [0, 1, 10], [0, 0, 1]
     assert cl.knn_predict(X, y, [2, 8], k=1).tolist() == [0, 1] and cl.knn_predict(X, y, [8], k=3).tolist() == [0]

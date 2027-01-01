@@ -9,7 +9,8 @@ import re
 import numpy as np
 
 __all__ = ["sigmoid", "log_loss", "log_loss_gradient", "log_loss_hessian", "logistic_fit", "logistic_predict_proba",
-           "logistic_lambda_max", "logistic_path", "linearly_separable", "knn_predict", "knn_neighbours", "knn_proba",
+           "logistic_lambda_max", "logistic_path", "linearly_separable", "logistic_separated", "knn_predict",
+           "knn_neighbours", "knn_proba",
            "gini", "best_split", "split_scores", "tree_fit", "tree_apply", "tree_predict_proba", "ccp_path", "tree_prune",
            "tree_rules",
            "gaussian_nb_fit", "gaussian_nb_predict_proba", "word_counts", "multinomial_nb_fit", "bernoulli_nb_fit",
@@ -212,6 +213,41 @@ def linearly_separable(X, y) -> bool:
     r = linprog(np.zeros(A.shape[1]), A_ub=-(s[:, None] * A), b_ub=-np.ones(len(s)),
                 bounds=[(None, None)] * A.shape[1], method="highs")
     return bool(r.status == 0)
+
+
+def logistic_separated(X, y) -> np.ndarray:
+    """Which patients an unpenalised logistic regression pushes towards a risk of exactly 0 or 1: True for each patient
+    whom some combination of its columns separates. If any is True, the model has no finite best fit.
+
+    🗣️ Plain: the model looks for the weights that make these patients' outcomes most likely. If some mix of the
+    columns points the right way for a few patients and the wrong way for nobody, turning that mix up always fits
+    better, so its weights grow for ever and those few patients' risks run to 0 or 1. One GP practice whose patients
+    all stayed long is enough, even the practice left without a column as the reference.
+    💻 Developer: s = ±1 labels, A = [1 | X], each column divided by its largest absolute value; linear programme over
+    (β, t): maximise Σ tᵢ subject to sᵢ·aᵢᵀβ ≥ tᵢ and 0 ≤ tᵢ ≤ 1, β free (scipy.optimize.linprog, HiGHS, sparse
+    constraints); returns t > 0.5, one boolean per patient. O(LP in n constraints, n + d + 1 variables).
+    🔬 Technical: the log-likelihood has a finite maximiser iff no β has sᵢaᵢᵀβ ≥ 0 ∀i with > 0 for some i, that is,
+    neither complete nor quasi-complete separation (Albert and Anderson 1984); it is unique iff A has full column rank,
+    which is not checked here. Such β form a convex cone, so one of them separates every patient that any of them does
+    and, scaled up, reaches tᵢ = 1 for each: the optimum counts them. All True is complete separation, the only kind
+    linearly_separable detects.
+
+    Hand-derived: x = [0, 1, 1, 2], y = [0, 0, 1, 1]: the cut at 1 is wrong for nobody and leaves the two patients at 1
+    on the line → [True, False, False, True]; x = [0, 2, 1, 3], same y → nobody. Practices a, b, c with outcomes [1, 1],
+    [0, 1], [0, 1], one-hot with a dropped: no single column separates, but intercept 1, b −1, c −1 gives a's two
+    patients +1 and everyone else 0 → only a's two are True; with a's outcomes [0, 1] → nobody.
+    """
+    from scipy import sparse
+    from scipy.optimize import linprog
+    A, s = _A(X), np.where(np.asarray(y) > 0, 1.0, -1.0)
+    size = np.abs(A).max(0)
+    S = sparse.csr_matrix(s[:, None] * (A / np.where(size > 0, size, 1.0)))
+    n, d = S.shape
+    r = linprog(np.r_[np.zeros(d), -np.ones(n)], A_ub=sparse.hstack([-S, sparse.identity(n)], format="csr"),
+                b_ub=np.zeros(n), bounds=[(None, None)] * d + [(0, 1)] * n, method="highs")
+    if r.status != 0:                                  # feasible at 0 and bounded by n, so only a numerical failure
+        raise RuntimeError(f"linear programme not solved: {r.message}")
+    return r.x[d:] > 0.5
 
 
 def knn_predict(X_train, y_train, X_test, k: int) -> np.ndarray:

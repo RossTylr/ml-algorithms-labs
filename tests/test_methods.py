@@ -3452,6 +3452,18 @@ def test_pipelines_load():
         pl.load(S, B, "merge")
 
 
+def test_pipelines_load_corrected_batch():
+    first = pd.DataFrame({"patient_id": [0, 1], "hour": [0, 0], "hr": [80.0, 70.0]})
+    fewer = pd.DataFrame({"patient_id": [0], "hour": [0], "hr": [82.0]})                 # the correction leaves patient 1 out
+    assert pl.load(pl.load(None, first), fewer)["hr"].tolist() == [82, 70]               # upsert: patient 1's row stays
+    assert pl.load(None, fewer)["hr"].tolist() == [82]
+    S = pd.DataFrame({"patient_id": [0, 2], "hour": [0, 0], "hr": [90.0, 60.0]})
+    full = first.assign(hr=[82.0, 71.0])                                                 # the correction keeps every key
+    assert pl.load(pl.load(S, first), full).equals(pl.load(S, full))
+    for m in ("append", "insert"):
+        assert not pl.load(pl.load(S, first, m), full, m).equals(pl.load(S, full, m))
+
+
 def test_pipelines_digest():
     S = pd.DataFrame({"patient_id": [0, 0, 1], "hour": [0, 1, 0], "hr": [80.0, 81.0, 70.0]})
     d = pl.digest(S)

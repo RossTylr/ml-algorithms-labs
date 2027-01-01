@@ -303,17 +303,20 @@ def load(store: pd.DataFrame | None, batch: pd.DataFrame, mode: str = "upsert") 
     twice stores it twice. 'insert' adds only rows whose patient-hour is not yet stored, so a second load changes
     nothing, including when the second load carries corrections. 'upsert' (update or insert) replaces any stored row
     for the same patient-hour with the new one, so a second load of the same day leaves the store as one load did, and
-    a corrected load replaces the old rows.
+    a corrected load replaces the rows it sends again. A stored row that the corrected load leaves out stays.
     💻 Developer: append: concat([store, batch]); insert: concat([store, batch rows whose key is not in store]);
     upsert: concat([store rows whose key is not in batch, batch]); then a stable sort by (patient_id, hour). store None
     is the empty store. O((n + m) log(n + m)).
     🔬 Technical: with S the stored rows and B the batch, keyed by k = (patient_id, hour): append S ⊎ B (multiset);
     insert S ∪ {b ∈ B : k(b) ∉ k(S)}; upsert {s ∈ S : k(s) ∉ k(B)} ∪ B. insert and upsert are idempotent, L(L(S, B), B)
-    = L(S, B); append is not. Of the three, only upsert gives L(L(S, B), B′) = L(S, B′) for a corrected B′.
+    = L(S, B); append is not (B ≠ ∅). For a corrected B′, upsert gives L(L(S, B), B′) = L(S, B′) for every S if and only
+    if k(B) ⊆ k(B′): a row of B whose key B′ lacks stays. insert fails it once B′ changes a row that B added; append
+    fails it for every B ≠ ∅.
 
     Hand-derived: store {(0, 0): hr 80}; batch {(0, 0): hr 82, (0, 1): hr 85}: append gives 3 rows, hr [80, 82, 85];
     insert gives 2 rows, hr [80, 85]; upsert gives 2 rows, hr [82, 85]; loading the batch again leaves insert and upsert
-    unchanged and gives append 5 rows.
+    unchanged and gives append 5 rows. Batch {(0, 0): hr 80, (1, 0): hr 70} loaded into an empty store, then a corrected
+    batch {(0, 0): hr 82}: upsert leaves 2 rows, hr [82, 70], where the corrected batch alone gives 1.
     """
     if store is None or store.empty:
         return batch.sort_values(KEY, kind="stable").reset_index(drop=True)

@@ -1456,7 +1456,7 @@ def gpc_sample(X, y, sd: float, ell: float, mean: float = 0.0, n_samples: int = 
     return {"X": X, "y": y, "sd": float(sd), "ell": float(ell), "mean": float(mean), "L": L, "samples": out}
 
 
-def gpc_sample_predict(model: dict, X_new, draws: bool = False) -> dict:
+def gpc_sample_predict(model: dict, X_new, draws: bool = False, score_seed: int | None = None) -> dict:
     """New patients' chances averaged over gpc_sample's draws: the exact posterior's answer, up to Monte Carlo error.
 
     🗣️ Plain: each drawn set of past patients' scores implies a best guess of a new patient's score, with a little
@@ -1465,15 +1465,19 @@ def gpc_sample_predict(model: dict, X_new, draws: bool = False) -> dict:
     symmetric bell says.
     💻 Developer: A = K⁻¹k* (by the Cholesky factor); per draw s, μₛ = m + (fₛ − m)ᵀA; v = sd² − Σk*∘A (the same for
     every draw); p = meanₛ σ(μₛ/√(1 + πv/8)). Returns {"p", "mean" (meanₛ μₛ), "sd" (√(varₛ μₛ + v)), "v"}, and with
-    draws=True also "p_draws" (n_samples × s, each draw's chance), whose quantiles give a range for the chance and whose
-    spread says how unsure the chance itself is. O(n²·s) time for s new patients, O(n_samples·s) memory.
+    draws=True also "p_draws" (n_samples × s, each draw's chance, already averaged over v, so its spread leaves v out:
+    use it for p and its Monte Carlo error, or where v is near 0). With score_seed set, also "p_star" (n_samples × s): σ(μₛ + √v·z), z a standard
+    Normal drawn afresh per draw and patient, so the full spread of the new patient's score is in it; its quantiles are
+    the range for the chance. O(n²·s) time for s new patients, O(n_samples·s) memory.
     🔬 Technical: p(f* | y) = ∫N(f*; m + k*ᵀK⁻¹(f − m), k** − k*ᵀK⁻¹k*)p(f | y)df, estimated by the draws; the inner
     Gaussian integral of σ uses the probit-matching approximation, whose error is small when v is (v is the spread left
     once the past patients' scores are known, small near them). Far from every past patient k* → 0, so every μₛ = m and
-    p = σ(m/√(1 + π·sd²/8)): 0.5 when m = 0.
+    p = σ(m/√(1 + π·sd²/8)): 0.5 when m = 0. Each p_draws column is E[σ(f*) | f], which collapses to that constant far
+    away; each p_star column is a sample from the posterior of σ(f*) itself, which there is σ of the prior N(m, sd²).
 
     Hand-derived: gpc_sample's one patient (y = 1 at 0, sd 1): at x* = 0, v = 0 up to jitter, so p is the draws' mean
-    σ(f), near 0.58675807, and p_draws[:, 0] is σ of each draw; far away, p = 0.5 exactly and every p_draws is 0.5.
+    σ(f), near 0.58675807, and p_draws[:, 0] is σ of each draw; far away, p = 0.5 exactly and every p_draws is 0.5,
+    while p_star is σ(z), with 5th and 95th percentiles σ(∓1.64485363) = 0.16181, 0.83819.
     """
     from scipy.linalg import cho_solve
     Xs = _X(X_new)
@@ -1483,4 +1487,6 @@ def gpc_sample_predict(model: dict, X_new, draws: bool = False) -> dict:
     v = np.maximum(model["sd"] ** 2 - np.sum(ks * A, 0), 0.0)
     pd_ = sigmoid(mu / np.sqrt(1 + np.pi * v / 8))
     out = {"p": pd_.mean(0), "mean": mu.mean(0), "sd": np.sqrt(mu.var(0) + v), "v": v}
+    if score_seed is not None:
+        out["p_star"] = sigmoid(mu + np.sqrt(v) * np.random.default_rng(score_seed).standard_normal(mu.shape))
     return {**out, "p_draws": pd_} if draws else out

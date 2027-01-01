@@ -1438,6 +1438,10 @@ def test_classification_gpc_sample_predict():
     assert p["p"][0] == approx(cl.sigmoid(m["samples"][:, 0]).mean(), abs=1e-6)       # at a past patient v = 0
     d = cl.gpc_sample_predict(m, [0, 100], draws=True)["p_draws"]
     assert d.shape == (20000, 2) and d[:, 0] == approx(cl.sigmoid(m["samples"][:, 0]), abs=1e-6) and (d[:, 1] == 0.5).all()
+    far = cl.gpc_sample_predict(m, [0, 100], score_seed=1)                            # with the score's own spread: σ(N(0, 1)) far away
+    assert "p_draws" not in far and far["p"] == approx(p["p"]) and "p_star" not in p
+    assert far["p_star"][:, 0] == approx(d[:, 0], abs=1e-3)                           # at a past patient v = 0, so nothing is added
+    assert np.quantile(far["p_star"][:, 1], [0.05, 0.95]) == approx([0.16181, 0.83819], abs=0.01)
 
 
 # ── ensembles ───────────────────────────────────────────────────────────────────────────────────────────────────────

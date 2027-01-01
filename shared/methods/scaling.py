@@ -119,29 +119,38 @@ def fit_and_score(make_model, X_train, y_train, X_new, kind: str | None = "stand
     return _score(m, transform(Xnew, c, s))
 
 
-def oof_scores(make_model, X, y, folds, kind: str = "standard", leaky: bool = False) -> np.ndarray:
-    """Out-of-fold scores from cross-validation, the scaler fitted inside each fold (clean) or on every patient (leaky).
+def oof_scores(make_model, X, y, folds, kind: str = "standard", leaky: bool | str = False) -> np.ndarray:
+    """Out-of-fold scores from cross-validation, the scaler fitted inside each fold (clean) or on every patient (leaky);
+    leaky="centre" or "spread" leaks that half of the scaler only.
 
     🗣️ Plain: to estimate how well a model ranks patients it has not seen, hide one group, learn from the rest, score
     the hidden group, and repeat until every patient has been hidden once. Clean: the ruler is set from the patients
-    the model learns from each time. Leaky: the ruler is set once from every patient, the hidden ones included.
-    💻 Developer: for (train, test) in folds: (c, s) = fit_scaler(X[train]) clean, or fit_scaler(X) once if leaky;
-    out[test] = score of make_model().fit(transform(X[train]), y[train]) on transform(X[test]). Every patient must be in
-    exactly one test fold. O(folds × fit cost).
+    the model learns from each time. Leaky: the ruler is set once from every patient, the hidden ones included. A ruler
+    has a zero and a unit; either can be set from every patient while the other is not, to see which one a model notices.
+    💻 Developer: for (train, test) in folds: (c, s) = fit_scaler(X[train]) clean, or fit_scaler(X) if leaky is True;
+    "centre" takes c from fit_scaler(X) and s from fit_scaler(X[train]), "spread" the reverse; out[test] = score of
+    make_model().fit(transform(X[train]), y[train]) on transform(X[test]). Every patient must be in exactly one test
+    fold. O(folds × fit cost).
     🔬 Technical: clean CV estimates the error of the procedure "scale on n(K−1)/K patients, then fit"; the leaky
     version lets each held-out x enter (ĉ, ŝ), so its score is a function of itself through the scaler. The scaler uses
-    no labels; with K folds, ĉ_leaky − ĉ_fold = (x̄_test − x̄_train)/K, of order σ/√n.
+    no labels; with K folds, ĉ_leaky − ĉ_fold = (x̄_test − x̄_train)/K, of order σ/√n. A model that reads only
+    differences between patients (Euclidean nearest neighbours, an RBF kernel of fixed width) never sees c, since
+    (x − c)/s − (x' − c)/s = (x − x')/s: for it "centre" equals clean and "spread" equals leaky, up to rounding.
 
     Hand-derived: X = [0, 2, 4, 10], folds ({0, 1} | {2, 3}) and ({2, 3} | {0, 1}), a model scoring by its first scaled
     column: clean → fold 1 fits (1, 1) so [4, 10] → [3, 9]; fold 2 fits (7, 3) so [0, 2] → [−7/3, −5/3]. Leaky → (4, √14)
-    for all → [−4, −2, 0, 6]/√14 = [−1.0690, −0.5345, 0, 1.6036].
+    for all → [−4, −2, 0, 6]/√14 = [−1.0690, −0.5345, 0, 1.6036]. "centre" → (4, 1) and (4, 3) → [−4/3, −2/3, 0, 6];
+    "spread" → (1, √14) and (7, √14) → [−7, −5, 3, 9]/√14 = [−1.8708, −1.3363, 0.8018, 2.4054].
     """
+    if leaky not in (False, True, "centre", "spread"):
+        raise ValueError('leaky must be True, False, "centre" or "spread"')
     X, y = _X(X), np.asarray(y)
     out = np.full(len(y), np.nan)
-    c, s = fit_scaler(X, kind)
+    c_all, s_all = fit_scaler(X, kind)
     for tr, te in folds:
-        if not leaky:
-            c, s = fit_scaler(X[tr], kind)
+        c, s = fit_scaler(X[tr], kind)
+        c = c_all if leaky in (True, "centre") else c
+        s = s_all if leaky in (True, "spread") else s
         m = make_model().fit(transform(X[tr], c, s), y[tr])
         out[te] = _score(m, transform(X[te], c, s))
     if np.isnan(out).any():

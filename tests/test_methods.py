@@ -3618,6 +3618,25 @@ def test_scaling_oof_scores():
     assert sg.oof_scores(_FirstColumn, X, y, folds, leaky=True) == approx(np.array([-4, -2, 0, 6]) / math.sqrt(14))
     with pytest.raises(ValueError):
         sg.oof_scores(_FirstColumn, X, y, folds[:1])
+    assert sg.oof_scores(_FirstColumn, X, y, folds, leaky="centre") == approx([-4 / 3, -2 / 3, 0, 6])
+    assert sg.oof_scores(_FirstColumn, X, y, folds, leaky="spread") == approx(np.array([-7, -5, 3, 9]) / math.sqrt(14))
+    with pytest.raises(ValueError):
+        sg.oof_scores(_FirstColumn, X, y, folds, leaky="both")
+
+
+def test_scaling_oof_scores_leaked_centre_is_invisible_to_distances():
+    """Nearest neighbours and a fixed-width RBF kernel read only x − x': a leaked centre changes no score, and the
+    leaked spread alone is the whole leak."""
+    from sklearn.neighbors import KNeighborsClassifier
+    from sklearn.svm import SVC
+    rng = np.random.default_rng(0)
+    y = np.arange(60) % 3 == 0
+    X = rng.normal(size=(60, 4)) * [1, 10, 0.1, 3] + y[:, None]
+    folds = [(np.flatnonzero(np.arange(60) % 5 != j), np.flatnonzero(np.arange(60) % 5 == j)) for j in range(5)]
+    for make in (lambda: KNeighborsClassifier(5), lambda: SVC(gamma=0.25)):
+        s = {leaky: sg.oof_scores(make, X, y.astype(int), folds, leaky=leaky) for leaky in (False, "centre", "spread", True)}
+        assert s["centre"] == approx(s[False], abs=1e-9) and s["spread"] == approx(s[True], abs=1e-9)
+        assert np.abs(s[True] - s[False]).max() > 1e-3
 
 
 # ── encoding ────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -8,7 +8,7 @@ import numpy as np
 
 __all__ = ["mean", "variance", "standardise", "welch_t", "permutation_test", "bootstrap_ci", "cohens_d",
            "pearson_r", "spearman_rho", "partial_corr", "correlation_interval", "compare_correlations", "median",
-           "quantile", "iqr", "mad", "trimmed_mean", "skewness", "excess_kurtosis", "describe", "welch_test",
+           "quantile", "iqr", "mad", "trimmed_mean", "skewness", "excess_kurtosis", "describe", "total_limit", "welch_test",
            "mann_whitney", "sample_means", "clt_moments", "berry_esseen", "clt_interval", "median_se",
            "two_proportion_test", "power_two_proportions", "n_two_proportions", "design_effect",
            "bootstrap_distribution", "permutation_distribution", "jackknife", "lognormal_median_interval",
@@ -375,6 +375,32 @@ def describe(x, prop: float = 0.1) -> dict:
     return {"n": len(x), "mean": mean(x), "median": median(x), "trimmed_mean": trimmed_mean(x, prop),
             "sd": math.sqrt(variance(x)), "iqr": iqr(x), "mad": mad(x), "skewness": skewness(x),
             "excess_kurtosis": excess_kurtosis(x)}
+
+
+def total_limit(x, N: int, risk=0.05):
+    """Upper prediction limit for a future total: the level that the sum of the next N values passes with probability
+    about `risk`, worked out from the n values already seen.
+
+    🗣️ Plain: how many bed-days to set aside for the next 1000 patients if the plan may be overrun only 1 time in 20.
+    Past patients' average stay times 1000 is the middle of what the next 1000 may use, so a plan set there is overrun
+    about half the time. The limit adds room for two things: the average was read from a limited number of past
+    patients, and the next patients will be different people. The average's own 95% interval allows only for the first.
+    💻 Developer: N·mean(x) + Φ⁻¹(1 − risk)·√(variance(x)·(N + N²/n)); O(n). risk = 0.5 returns N·mean(x). risk may be
+    an array: one limit for each risk.
+    🔬 Technical: for n past and N future i.i.d. values with variance σ², and S the sum of the future ones, S − N·x̄ has
+    mean 0 and variance Nσ² + N²σ²/n: chance among the N to come, then the error of x̄, the larger part once N > n. By
+    the CLT and Slutsky's lemma P(S > limit) → risk as n, N → ∞. At finite n a right-skewed parent makes S pass the
+    limit slightly more often than `risk`, because a low x̄ tends to come with a low s. Values that rise together (stays
+    lengthening in a winter wave) give S more variance than Nσ², and the limit is then too low. If one unit short costs
+    r idle ones, a plan p's expected cost E[r(S − p)⁺ + (p − S)⁺] is least where P(S > p) = 1/(1 + r), the newsvendor
+    rule, so risk = 1/(1 + r).
+
+    Hand-derived: total_limit([1, 2, 3, 4], 4): x̄ 2.5, s² 5/3, √(5/3 × (4 + 16/4)) = √(40/3) = 3.65148372, so
+    10 + 1.64485363 × 3.65148372 = 16.00615624; with risk = 0.5 it is 10; total_limit([5, 5, 5], 10) = 50.
+    """
+    from scipy.special import ndtri
+    out = N * mean(x) + ndtri(1 - np.asarray(risk, float)) * math.sqrt(variance(x) * (N + N * N / len(x)))
+    return out if np.ndim(risk) else float(out)
 
 
 # ── hypothesis tests: parametric, rank-based, exact (02.02.01) ──────────────────────────────────────────────────────

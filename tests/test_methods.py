@@ -602,6 +602,15 @@ def test_statistics_describe():
     assert d["sd"] == approx(math.sqrt(1902.5))
 
 
+def test_statistics_total_limit():
+    assert st.total_limit([1, 2, 3, 4], 4) == approx(16.00615624) and st.total_limit([1, 2, 3, 4], 4, risk=0.5) == approx(10)
+    assert st.total_limit([5, 5, 5], 10) == approx(50)
+    assert st.total_limit([1, 2, 3, 4], 4, risk=np.array([0.5, 0.05])) == approx([10, 16.00615624])
+    rng = np.random.default_rng(0)                                  # the next 80 Normal values pass it about 1 time in 20
+    over = [rng.normal(10, 3, 80).sum() > st.total_limit(rng.normal(10, 3, 100), 80) for _ in range(5000)]
+    assert np.mean(over) == approx(0.05, abs=0.012)
+
+
 def test_statistics_welch_test():
     r = st.welch_test([1, 2, 3], [4, 5, 6])
     assert (r["diff"], r["se"], r["t"], r["df"]) == (approx(-3), approx(math.sqrt(2 / 3)), approx(-3.67423461), approx(4))

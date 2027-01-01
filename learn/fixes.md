@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 04.08.01
+
+Monotonic constraints and calibration: fix: 1 → 0 standing; F1 (only the true curve said to be calibrated, when any pooling that gives each pool its own mean is too) fixed, with a note that a small calibration error does not show closeness to the true curve; one sentence on the staircase's lowest step corrected
+
+check.txt:
+VERDICT: PASS
+Checks run on the one changed cell (cell 2): round-1 F1 is fixed (calibrated iff E[m(S) | g(S)] = g(S), with g = m as the finest such map, not the only one); G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, 🔬, 🗣️, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, SHCHUR, ZENG, LOTTERY, LLM, PROSPECTIVE: nothing substantiated.
+ATTEMPTS: 2
+
+standing.txt:
+F1: 🔬 — cell 2 (explainer, 🔬 *Setting*) — states "a re-mapped risk g(S) is calibrated iff g = m on the support of S", which is false. g = m is enough for calibration, but it is not required: any g with E[D | g(S)] = g(S) is calibrated, and that includes a constant g ≡ prevalence and any coarsening of m. A staircase is exactly that kind of coarsening, so the error hits this method directly. — The notebook contradicts itself: the same cell's *Isotonic estimator* paragraph says the staircase "is calibrated by construction" on its own sample, even though it is a step function and not m. The 🗣️ and Clinical *Terms* define calibrated as "of 100 patients told 0.20, about 20 have the disease", which a flat 0.1490 for every patient meets. ECE as defined in the 🔬 *Measures* paragraph is 0 in the population for that constant. The correct statement is: calibrated iff E[m(S) | g(S)] = g(S); g = m is the finest calibrated map, not the only one. That is why Experiment 1 needs the separate gap to the generator's curve (0.0214) alongside ECE.
+
 ## 04.07.01
 
 RANSAC and Huber: fix: 1 → 0 standing; F1 (the explainer's least-squares shift counted the share of mistyped records twice, 1.19% for 12.50%) fixed; one claim about solver rounds narrowed to the settings where it held

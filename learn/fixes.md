@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 04.06.01
+
+Conditional quantiles: fix: 1 → 0 standing; F1 (the generator's own bed-day price and a cut-off of 200 records given as rules for practice) fixed in the clinical cell: the price is now tied to the assumed scatter, and the text says the runs give no record cut-off
+
+check.txt:
+VERDICT: PASS
+Checks run on cell 16, the only changed cell: round-1 F1 (LEVEL) fixed, G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, registers, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, SHCHUR, ZENG, LOTTERY, LLM, PROSPECTIVE.
+ATTEMPTS: 2
+
+standing.txt:
+F1: LEVEL — cell 16 (Clinical Reading › "What a clinician would do differently", bullets 1 and 3) — two numbers that this generator fixes are given to clinicians as practice rules, with nothing limiting them to the synthetic data: "Book to a predicted 90th centile, not the mean, at 12.39 bed-days per patient instead of 7.75 (Experiment 2)" and "with 200 past admissions or fewer fit on more". The only sentence that limits a claim to the generator ("Log stay won here because the generator builds stays on it") covers the choice of scale. It does not cover the bed-day cost or the record cut-off. — The ratio 12.39/7.75 ≈ 1.60 was not measured on any ward. It comes from the assumed scatter: cell 1 prints "90th centile = median x 1.7802 … mean = median x 1.1066", and 1.7802/1.1066 ≈ 1.61 follows from SD 0.45 alone. The 200 cut-off comes from cell 14's 13-column fits to this generator. That same output shows no break at 200: overruns were 12.90 at 200 records and still 11.33 at 400, against a target of 10.
+
 ## 04.03.01
 
 Bias–variance and overfitting: fix: 1 → 0 standing; F1 (a figure title and curves led with the 20-patient mean miss at degrees 10 to 15, which has no finite expectation) fixed: medians throughout, the mean drawn to degree 9 only. Left alone, outside the scope: cell 12's printed table still shows 4.721e+14 as a mean, unmarked

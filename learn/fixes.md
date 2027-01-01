@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 04.03.01
+
+Bias–variance and overfitting: fix: 1 → 0 standing; F1 (a figure title and curves led with the 20-patient mean miss at degrees 10 to 15, which has no finite expectation) fixed: medians throughout, the mean drawn to degree 9 only. Left alone, outside the scope: cell 12's printed table still shows 4.721e+14 as a mean, unmarked
+
+check.txt:
+VERDICT: PASS
+Checks run on changed cells 6 and 7: round-1 F1 (fixed: the 20-patient mean is plotted to degree 9 only, degrees 10-15 are hatched "no finite expected miss", the right panel and its title use medians), G-gate, GOAL, LEVEL, TRUTH, PREREG, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI.
+ATTEMPTS: 2
+
+standing.txt:
+F1: FIGURES — cell 6 (Experiment 1 figure: right-panel title, and the 20-patient mean curves at degrees 10–15 in both panels) — The title leads with a number that, by the notebook's own account, has no target. The title reads "Degree 15 on new patients: 4.72e+14 (20 patients), 3529 (50), 0.0240 (300)", and the curves behind it are plotted as "mean of 1,000 studies" with no marking. The notebook says elsewhere that this mean does not settle on any value: it is an artefact of the 1,000 studies drawn, not a finding. Removing it would not change the panel's conclusion that more patients flatten the right arm, because the medians show the same thing. — Evidence: cell 2 (Technical) says that for p ≥ 10 at n = 20 the expected miss is infinite and "Monte Carlo means there grow with R and are set by the most extreme studies". Cell 9 heads its table "(from degree 10 they estimate no finite expectation)" and prints "degree 15 77.2", meaning one study supplied 77.2 per 100 of the degree-15 total. The CENTRAL figure in cell 9 hatches degrees 10–15 as "no finite expected miss". Cell 7's prose switches to the median for this same number ("a median of 50,622 at 15"), yet the cell 6 figure plots and titles the mean without any mark.
+
 ## 04.02.01
 
 Multiple linear regression and multicollinearity: fix: 2 → 2 standing; F1 (severity quoted as a multiplier, the generator's own form, as advice for real wards) and F2 (one slope per kind of patient called the true rise) both fixed, the first with a check a team can run on its own records; two new, in the text written for those fixes: the check's chance range, 0.65 to 1.54, is for the coefficient in log days but stands beside two multipliers, so a team comparing those would put every difference down to chance (cell 16); "a patient's true rise is 0.11 of the average stay" is the slope at that severity, where one more point adds 0.1163 (cells 14, 15)

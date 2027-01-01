@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 04.07.01
+
+RANSAC and Huber: fix: 1 → 0 standing; F1 (the explainer's least-squares shift counted the share of mistyped records twice, 1.19% for 12.50%) fixed; one claim about solver rounds narrowed to the settings where it held
+
+check.txt:
+VERDICT: PASS
+Checks run on the one changed cell (cell 2): round-1 F1 fixed (E δ = c·E[δ | mistyped] = 0.1178, a 12.50% shift, matching cells 9 and 10); G-gate, GOAL, LEVEL, 🔬, 🗣️, DOMINGOS, SHALIZI; the other changed sentence ("from ε 2 down, a smaller ε took more rounds") matches cell 9's rounds column (9.950, 12.450, 15.725, 26.725, 39.625). Structural, figure and clinical-cell checks out of scope: those cells did not change.
+ATTEMPTS: 2
+
+standing.txt:
+F1: 🔬 — cell 2 (explainer), 🔬 *Bias* paragraph — The sentence "Least squares, with every record inside the cap, shifts by c·E δ" is false in the paragraph's own notation. *Model* defines δᵢ = 0 for a clean record, so E δ already includes the share c: E δ = c·(log 24 + log 10 − log 7)/3 = 0.1178. That makes c·E δ = 0.0118, a 1.19% shift. The least-squares shift is E δ, which is the same as c·E[δ | mistyped]. — Cell 9's code computes the least-squares value as `PI * np.mean(np.log(list(KINDS.values())))`, which is c times the mean shift over the three kinds, and prints "least squares 12.50%". The observed least-squares shift over 40 wards is 12.3946%. Cell 10 says "the explainer's formula (*Bias*) predicted 2.14%, 2.95% and 12.50%", but the formula as written predicts 1.19% for least squares.
+
 ## 04.06.01
 
 Conditional quantiles: fix: 1 → 0 standing; F1 (the generator's own bed-day price and a cut-off of 200 records given as rules for practice) fixed in the clinical cell: the price is now tied to the assumed scatter, and the text says the runs give no record cut-off

@@ -2,6 +2,22 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 05.06.01
+
+LDA and QDA: fix: 3 → 0 standing; F1 (QDA's bias said to have no part that grows with signed distance) fixed, both parts now fitted and set against theory; F2 (the smaller group "needs more patients than markers", when 13 or fewer cannot be fitted) fixed; F3 (LDA said to be biased whenever the Normal model is wrong) fixed, in other words than the finding's, whose own rule has a counterexample (one 0/1 column with equal variances)
+
+check.txt:
+VERDICT: PASS
+Checks run on changed cells 2, 14, 15 and 16: G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, registers (technical, plain, FIGURES), ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, SHCHUR, ZENG, LOTTERY, LLM, PROSPECTIVE; round-1 F1, F2 and F3 are fixed.
+ATTEMPTS: 2
+
+standing.txt:
+F1: TECHNICAL — cell 2 (explainer, Technical paragraph "Equal against unequal covariance"), used by cell 15 — "The estimated log-determinants and means add biases that do not grow with distance" is false. The inflated inverses also multiply the mean cross-terms, so QDA's linear part about x̄ has expected slope [c₁π₀ + c₀π₁]·Σ⁻¹(μ₁ − μ₀). With cell 14's c₁ 1.0491 and c₀ 1.0083, that is about 1.043 times the true slope, a bias that grows linearly with distance. Cell 15 sets the "predicted" −0.0204 (½(c₀ − c₁), the quadratic term alone) against the "measured" −0.0163 as if that term were the whole bias. — I re-ran cell 14's 40 refits on 2,000 (seeds 20,000–20,039). Regressing the mean QDA bias jointly on distance² and on LDA's βᵀ(x − x̄) gives −0.0179 and +0.031; the second term should be 0 if the claim held. In the farthest 1%, the mean QDA bias is −0.326 for the 122 patients on the disease side of the centre and −0.659 for the 78 on the other side. A bias that depends only on distance cannot produce that split.
+
+F2: TECHNICAL — cell 16 (Clinical Reading, "What a clinician would do differently", bullet 2) — "count the smaller group: it needs more patients than markers" sets the bar at 13 patients, because the hook and the Terms count twelve markers with age separate. The rank condition counts the 13 columns (age plus bm_01–bm_12; cell 2: "QDA cannot be fitted to a group of 13 or fewer"), so a group needs at least 14. — The same cell's Results bullet says "it could not be fitted with 13 or fewer in a group". Cell 9's output shows samples of 60 had 2–13 cases and QDA could not be fitted in any of the 40.
+
+F3: TECHNICAL — cell 2 (explainer, Technical paragraph "Relation to logistic regression") — "LDA also uses the Normal model of x, which makes it … biased when it is wrong" is stated as a universal rule. A shared covariance plus a linear true log-odds is enough for β = Σ⁻¹(μ₁ − μ₀) to be exact, so Normality is not required. — The same cell's "This generator" paragraph is a counterexample. Age is clipped to [18, 95] and rounded ("Clipping makes age slightly non-Normal"), so the Normal model is wrong here, yet "Population LDA reproduces it exactly, intercept included".
+
 ## 05.05.01
 
 Support vector machines: fix: 2 → 0 standing; F1 (weighting the rare diagnosis said to move only the cut-off, when it turned the boundary 10.3° and changed the ranking) fixed, with a moved cut-off now scored beside it; F2 (past and later patients called independent draws, when they are two parts of one fixed-composition sample) fixed

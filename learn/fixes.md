@@ -2,6 +2,22 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 29.03.01
+
+fix: 3 → 0 standing; F1 (NMI described as a two-way score), F2 (binary gain and the fitted model defined, 0.971 labelled) and F3 (which list leads under binary gain and MAP@20 depends on the order of tied patients, over 200 random orders) fixed
+
+check.txt:
+VERDICT: PASS
+Checks run on the round-1 F-lines (F1, F2 and F3 all fixed) and on changed cells 2, 10 and 13: G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, 🔬, 🗣️, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, SHCHUR, ZENG, LOTTERY, LLM, PROSPECTIVE, JAGGED.
+ATTEMPTS: 2
+
+standing.txt:
+F1: 🔬 — cell 2 (explainer, Plain paragraph, NMI sentence) — The paragraph defines NMI as "how much knowing a patient's group tells you about their true group, from 0 (nothing) to 1 (everything)". That describes a one-way share, I/H(truth). The same cell's 🔬 formula gives a two-way score, 2I/(H(U)+H(V)), which stays below 1 whenever the found groups split the true ones, even if the group tells you the true group exactly. The Plain paragraph claims something the 🔬 paragraph does not support. — Evidence is in the by-hand worked example (cells 3–4). The group removes 0.918 of the segments' 1.585 bits, a share of 0.58. Also H(both) = H(segment) = 1.585, so knowing the segment tells you the group completely. Yet the printed NMI is 0.734, which matches neither reading of the Plain sentence.
+
+F2: 🗣️ — cells 10 and 13 — "Binary" gain and "the fitted model" are used in reader-facing prose without being defined. The Plain paragraph defines only linear and exponential gain, and the Clinical Reading's Terms list has neither term. Binary gain is defined only as 1[g ≥ 3] in 🔬 notation and in a code comment in cell 9. The fitted model (least squares on the grade, fitted on 5,000 other patients) is described only in cell 9's code. — Cell 10 says "not clearly under binary gain (0.846, 0.845)". The cell 13 Results say "differed by 0.001 (binary)". The must-not-conclude bullet says "That the fitted model's 0.971 carries to practice", and 0.971 is not labelled either (it is exponential NDCG@20).
+
+F3: RASHOMON — cell 10 ("Every score ranked the lists alike") and cell 13 Results ("the gain did not reorder the lists") — Experiment 2's main result comes from just one tie order of the frailty index: record order. Cell 10 admits this ("The index's ties kept record order"), but the conclusion is not qualified. — Cell 11's saved output tested 200 equally valid random tie orders. Averaged over the 50 practices, the index's binary NDCG@20 ran 0.810 to 0.873 (median 0.844) and its MAP@20 ran 0.688 to 0.776 (median 0.736). Those ranges sit on both sides of age's 0.846 and 0.737. Exponential NDCG@20 stayed between 0.640 and 0.700, always below age's 0.767. So in every random order where the index beats age under binary gain or MAP, exponential gain puts age first: the gain does reorder the lists. Whether it does is decided by the tie order, so the notebook has not shown the answer is no.
+
 ## 29.02.01
 
 fix: 2 → 0 standing; F1 fixed: the reverse cost (a day over costs twice a day under) is now scored, and the low prediction MAPE rewards ties with that cost's own best (1.095), so the advice waits on the agreed cost; F2 fixed: R² is defined as 1 minus a ratio of MSEs, not a share

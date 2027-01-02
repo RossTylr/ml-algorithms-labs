@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 29.01.01
+
+fix: 1 → 0 standing; F1 fixed: "Precision fell", which read as PPV, now names sensitivity's sample-to-sample spread, and 32 and 68 are labelled as the fewest and most ill in a sample
+
+check.txt:
+VERDICT: PASS
+Round 2, cell 10 only (the one changed cell): standing F1 is fixed ("Precision" is gone, the spread is stated as sensitivity's, 32 and 68 are labelled fewest and most); checks run on it: G-gate, GOAL, LEVEL, TRUTH, PREREG, 🗣️ terms, ASA, AMRHEIN, DOMINGOS, and every number against cell 9's saved output.
+ATTEMPTS: 2
+
+standing.txt:
+F1: 🗣️ — cell 10 (Experiment 2 result) — The word "Precision" is never defined, and here it collides with a metric the notebook teaches. In classification metrics "precision" is the usual name for PPV. The same paragraph reports PPV falling from 0.662 to 0.022, so a reader takes "Precision fell" to mean PPV fell. The sentence actually means the sample-to-sample spread widened. The parenthesised "(32 to 68)" in the same sentence is the minimum-to-maximum range, but every other bracketed range in that paragraph is a middle 95%, and it is not labelled. — Cell 10 reads: "Precision fell with the number of ill: at 0.005 a sample held a median 50 (32 to 68), and sensitivity's middle 95% ran 0.605 to 0.836". "Precision" appears in no other cell. Cell 9 prints the 32–68 figure as "ill per sample, median (range): … 0.005: 50 (32–68)".
+
 ## 06.10.01
 
 fix: 3 → 1 standing; F1 (time ratio now given at each leaf limit), F2 (one-split isolation probability summed over the attributes on which a record is extreme) and F3 (leaf limits count draws in one forest, patients in the other; matched forest added) fixed; new: the two gain-for-time pairs have different bases and read as a trade, though rotation at 50 is both more accurate and quicker than at 20

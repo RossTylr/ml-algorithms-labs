@@ -2,6 +2,22 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 06.08.01
+
+fix: 2 → 1 standing; F1 (by-hand corrections added whole, not a tenth) and F2 (fitted, core and coded defined or replaced) fixed; new: cell 15 lost "In the gap", so missed, unneeded and cost figures per 1,000 patients with severity blank read as all patients or the most severe (cost rises 39.3 in the gap, 11.8 over everyone)
+
+Lesson: The words that name a rate's denominator are never spare: a cut that drops "in the gap" moves the figure to the patients named in the sentence before.
+
+check.txt:
+VERDICT: REVISE
+F1: 🗣️ — cell 15 (changed) — the revision deleted the words "In the gap," that said whom the missed/unneeded/cost figures describe, so they now read as applying to the wrong patients. — The text now runs: "The most severe paid: at severity 9 to 10, 0.207 were followed up instead of 0.701 with severity recorded ("coded" in the figure). Missed readmissions rose from 108.1 to 139.9 per 1,000, unneeded follow-ups fell from 171.2 to 115.1, and cost rose 39.3 (14.5 to 57.8, every sample)." Before the revision the second sentence began "In the gap, missed readmissions rose…". A first-time reader takes the figures as per 1,000 patients at severity 9 to 10 (the sentence before) or per 1,000 new patients. Cell 14 prints them as "missed, gap", "unneeded, gap" and "cost, gap": per 1,000 patients whose severity was blank, at every severity. Over all new patients the same output gives cost 502.2 → 514.0, a rise of 11.8, not 39.3.
+ATTEMPTS: 2
+
+standing.txt:
+F1: 🗣️ — cell 3 (by-hand steps 3–5), computed in cell 4 — the by-hand risks come from adding the whole correction, which is a learning rate of 1. The notebook never says so. Cell 2's Plain paragraph says each round "adds a tenth of the correction", and every model in the experiments uses learning_rate=0.1. So a nurse who follows the explainer cannot reproduce 0.499, and the "first question" risks shown are not what this notebook's method produces — cell 4 builds the comparison model with `SK = ... HistGradientBoostingClassifier(max_iter=1, learning_rate=1, ...)` and prints `sig(f0 + wl)`. Check: starting log-odds −0.5108 + 0.5063 → risk 0.499 (as printed); −0.5108 + a tenth of 0.5063 → 0.387. The same applies to 0.584/0.263 in step 4 and to 0.225 in step 5 (with a tenth it would be 0.279). The word "tenth" appears only in cell 2; cell 3 never mentions a learning rate or a whole correction.
+
+F2: 🗣️ — cells 3, 7, 15, 16 — three technical terms are used in plain prose but never defined: (a) "fitted" / "fits": first use in cell 3, "Eight of the ward's fitted patients"; again in cell 15 ("Fitted on complete records", "the fitted median") and cell 16 ("1,431 to 1,456 fitted patients", "fits on 95,760 patients"). The Plain paragraph names the quarter "set aside" but never names the patients the model learns from. (b) "core": cell 7, "100 rounds on one core took 0.817 seconds". (c) "coded", meaning "severity recorded": cell 15, "0.701 when coded"; cell 16 Results, "0.701 coded … against coded". The very next section of the same cell says "0.701 recorded" for the same figure, and a clinician may read "coded" as clinical coding.
+
 ## 06.07.01
 
 fix: 3 → 1 standing; F1 (length), F2 (GOSS sample described one way) and F3 (terms defined at first use) fixed; new: the prose now rightly says depth 3 gives at most 8 leaves, while cell 14's legend, table row and comment still say "8 leaves, level by level" (measured mean 6.86 leaves)

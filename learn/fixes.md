@@ -2,6 +2,24 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 06.10.01
+
+fix: 3 → 1 standing; F1 (time ratio now given at each leaf limit), F2 (one-split isolation probability summed over the attributes on which a record is extreme) and F3 (leaf limits count draws in one forest, patients in the other; matched forest added) fixed; new: the two gain-for-time pairs have different bases and read as a trade, though rotation at 50 is both more accurate and quicker than at 20
+
+Lesson: Two gains or cost multiples taken against different bases are not a trade-off: give the absolute figures of the options the reader chooses between.
+
+check.txt:
+VERDICT: REVISE
+F1: 🔬 — cell 16 (Clinical Reading, fourth bullet of "What a clinician would do differently"; same pairing in the Experiment 3 bullet under Results) — the revised cost-for-gain line offers a leaf limit of 20 "(+0.0033 AUC, 1.8 times the fitting time)" or 50 "(+0.0065, 2.2 times)" as if the larger gain cost more time. Each multiple has a different denominator (the random forest at that same limit), which the bullet does not say. In the notebook's own results the rotation forest at 50 is both more accurate and quicker to fit than at 20, so 20 is the worse choice on both counts and there is no trade between them. This misanswers the hook's "at what cost in time". — Cell 12 means table: rotation forest at 20, AUC 0.8057, 0.6638 s; at 50, AUC 0.8079, 0.4826 s. The multiple rises only because the random forest's time falls faster (0.3665 s to 0.2199 s), and part of the larger gain is the random forest's own AUC falling (0.8023 to 0.8015). Cell 12's right panel shows the rotation forest's time falling from 20 to 50. Neither cell 13 nor cell 16 says so.
+ATTEMPTS: 2
+
+standing.txt:
+F1: 🔬 — cell 16 (Clinical Reading: the Experiment 3 bullet under Results, and the fourth bullet of "What a clinician would do differently") — the fitting-time cost "1.8 times" is applied to the whole gain range of +0.0033 to +0.0065. But 1.8 is the fitting-time ratio at leaves of 20 only. The +0.0065 gain at leaves of 50 cost about 2.25 times. This misstates the cost-for-gain trade that the P4 hook asks about ("at what cost in time"). — Cell 12's saved means table: leaves of 20 give random forest 0.3136 s and rotation forest 0.5687 s (1.81×); leaves of 50 give 0.1813 s and 0.4082 s (2.25×). The right panel of the cell 12 figure shows the gap widening at 50. The text reads "Use the rotation forest for long stays only with standardised items and leaves of 20 or 50: +0.0033 to +0.0065 AUC for 1.8 times the fitting time".
+
+F2: 🔬 — cell 2 (🔬 Technical, "Why extremes are isolated quickly") — the sentence "one split isolates x with probability (1/d_N)(g/r)" is presented as the probability of isolation. It is only the probability that a cut on q isolates x. When x is also the unique extreme of other attributes in N, each of those adds its own (1/d_N)(g/r) term. So the stated value is a lower bound, and it is exact only when x is extreme on q alone. — The notebook's own by-hand records (cell 4 output) include such a case. Record E is the largest of the eight on age (89; next 79) and on severity (8.8; next 7.0). At the root, where all 5 items vary, E can be isolated by a cut on either, so its one-split probability is the sum of two terms.
+
+F3: 🔬 — cell 2 (🗣️ Plain, second paragraph) and cell 12 (Experiment 3 figure, x-axis "smallest final group (patients in a leaf)") — the two forests' leaf limits are presented as the same quantity, but they are not. For the random forest the limit counts resample draws, so a patient drawn twice counts twice. The rotation forest uses every patient once with no resample. An RF "leaf of 20" therefore holds fewer distinct patients than a rotation-forest leaf of 20. The per-leaf comparisons ("+0.0033 at 20, +0.0065 at 50, not 1 or 5"; "none with small leaves"; "rotation pays only once … its leaves are large enough") pair unequal leaf sizes. — The Plain paragraph says each RF tree learns from "a resample of the past patients (drawn at random, some twice, some not at all) … and stops splitting where a final group, a leaf, would hold fewer than a set number of past patients". The called code is shared/methods/ensembles.py. Line 468 grows each tree on `X[i], y[i]` with i drawn with replacement. Lines 377 and 425 apply `min_leaf` to row counts, duplicates included.
+
 ## 06.09.01
 
 fix: 1 → 0 standing; F1 fixed: the combiner's finite maximiser exists and is unique iff the design has full column rank and the outcome is neither completely nor quasi-completely separated (Albert and Anderson 1984)

@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 06.09.01
+
+fix: 1 → 0 standing; F1 fixed: the combiner's finite maximiser exists and is unique iff the design has full column rank and the outcome is neither completely nor quasi-completely separated (Albert and Anderson 1984)
+
+check.txt:
+VERDICT: PASS
+Checks run on the one changed cell (2): round-1 F1 is fixed (the text now requires full column rank and neither complete nor quasi-complete separation, and the in-sample paragraph agrees with it); G-gate, GOAL, LEVEL, TRUTH, 🔬, 🗣️, BOX, DOMINGOS, SHALIZI, RASHOMON — nothing substantiated. JAGGED: 2 attempts.
+ATTEMPTS: 2
+
+standing.txt:
+F1: 🔬 — cell 2 (explainer, 🔬 Technical, the *Stacking* paragraph; cells counted from 0) — the claim "the log-likelihood is concave, with a unique finite maximiser iff the outcome is not separated" is false as written. It leaves out two conditions: the design (the intercept plus the three logit columns) must have full column rank, and quasi-complete separation must also be excluded. Without them, "not separated ⟹ unique finite maximiser" fails. — Counterexample for rank: if two members give identical risks, then logit Z₁ = logit Z₂. ℓ(β) stays constant along β₁ + β₂ = c, so the maximisers form a line, not a point, even though nothing is separated. The notebook's own next paragraph says "under (quasi-)separation the likelihood has no finite maximum". That treats "separated" (complete) and quasi-separation as different things, so the stated iff gives a unique finite maximiser in the quasi-separated case, where none exists. The correct statement: the MLE exists and is unique iff X has full column rank and the data are neither completely nor quasi-completely separated (Albert and Anderson 1984).
+
 ## 06.08.01
 
 fix: 2 → 1 standing; F1 (by-hand corrections added whole, not a tenth) and F2 (fitted, core and coded defined or replaced) fixed; new: cell 15 lost "In the gap", so missed, unneeded and cost figures per 1,000 patients with severity blank read as all patients or the most severe (cost rises 39.3 in the gap, 11.8 over everyone)

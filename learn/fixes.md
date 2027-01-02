@@ -2,6 +2,24 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 06.07.01
+
+fix: 3 → 1 standing; F1 (length), F2 (GOSS sample described one way) and F3 (terms defined at first use) fixed; new: the prose now rightly says depth 3 gives at most 8 leaves, while cell 14's legend, table row and comment still say "8 leaves, level by level" (measured mean 6.86 leaves)
+
+Lesson: A corrected description must reach the figure legend, the printed table and the code comment that carry it, not only the prose: a cap on depth is not a leaf count.
+
+check.txt:
+VERDICT: REVISE
+F1: FIGURES — cell 15 (changed) against the cell 14 figure and table it reports; also cell 2 (changed) — the revision corrected how the depth-3 trees are described in the prose but not in the output the prose reads from, so the two now contradict each other. Cells 2 and 15 say depth 3 is a cap giving at most 8 leaves; the figure legend, the printed table and the code comment still say the trees have 8 leaves and grow level by level. The prose is right: the code only adds max_depth=3 to num_leaves=8, which caps depth and does not switch LightGBM to level-wise growth, and a cap of 3 does not guarantee 8 leaves. — cell 15: "*depth 3* allows three questions in a row, so at most 8 leaves" and "so did the depth limit"; cell 2: "trees capped at depth 3, so at most 8 leaves"; cell 14 legend and table row: "depth 3: 8 leaves, level by level", comment: "trees held to depth 3 (8 leaves, grown level by level)", setting: dict(num_leaves=8, max_depth=3). Re-run of the same 5 cohorts of 1,000 (scratch/06.07.01/leaves.py): depth-3 trees average 6.86 leaves, the best-first ones 8.0.
+ATTEMPTS: 2
+
+standing.txt:
+F1: G-gate — whole notebook (06_ensembles/07_lightgbm_catboost/01_lightgbm_catboost.ipynb), markdown outside the explainer (cells 0, 3, 5, 7, 8, 10, 11, 13, 15, 16, 17) — validate.py flagged W2: the prose outside the explainer runs 1,591 words, over the 1,500 limit. Every other gate passes. — validate.py prints "✓ W2 warn: 1,591 words of markdown outside the explainer (over 1,500)"; G1–G16, HC-12 and W3 pass.
+
+F2: 🔬 — cell 2 (the "[GOSS]" line of the 💻 pseudocode) and cell 6 (the Experiment 1 code comment) — GOSS's sample is described two ways, and one is false. The cell 6 comment says GOSS keeps "the 20% largest gradients and 10% of the rest". The pseudocode says "draw other_rate of the rest, weight (1 − top_rate)/other_rate". Read as a share of the rest, that weight gives the small-gradient patients a total weight of (1 − a)²n = 0.64n, not the (1 − a)n = 0.8n they stand for. Cell 2's own 🔬 paragraph has it right: b·n patients are drawn from the rest. That is 10% of all patients, one in eight of the rest. — 🔬 (iii): "samples b·n of the rest with weight (1 − a)/b"; cell 6: "keeps the 20% largest gradients and 10% of the rest"; arithmetic: 0.1 × 0.8n patients × (0.8/0.1) = 0.64n ≠ 0.8n.
+
+F3: 🗣️ — cells 7, 10, 13, 15 (first uses), with definitions only in cell 16 — "AUC" and "log loss" first appear undefined in the Experiment 1 result (cell 7). Cells 10, 13 and 15 use them again before cell 16's Terms block defines them; "log loss" is otherwise defined only in a setup code comment. "Leaf", "best-first" and "growth order" in Where it breaks (cell 15) are never defined in any plain-prose cell; only the 💻 and 🔬 paragraphs explain them. — cell 7: "Accuracy held: new-patient AUC 0.9855 to 0.9857, log loss 0.1225 to 0.1246"; cell 15: "LightGBM's defaults (31 leaves grown best-first, at least 20 patients a leaf) … growth order mattered, not only leaf count"; cell 16's Terms define log loss, AUC and depth 3, but not leaf or best-first.
+
 ## 06.05.01
 
 fix: 1 → 0 standing; F1 fixed: the starting estimate is now defined as a typical stay (an average on the log scale turned back into days), told apart from the ordinary average, so a reader can see why nobody is referred at round 0

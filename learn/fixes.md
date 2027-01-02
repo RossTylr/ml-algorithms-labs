@@ -2,6 +2,20 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 29.05.01
+
+fix: 2 → 0 standing; F1 (the 200 repeats are called resampled clinics from one synthetic population, in prose, legends and titles) and F2 (Platt's advantage over isotonic tied to fitting on 1,000 patients as well as to the curve's shape) fixed
+
+check.txt:
+VERDICT: PASS
+Checks run on changed cells 6, 7 and 10 (round-1 F1 and F2 both fixed): G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, registers (🔬, 🗣️), FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, SHCHUR, ZENG, LOTTERY, LLM, PROSPECTIVE, JAGGED (2 attempts).
+ATTEMPTS: 2
+
+standing.txt:
+F1: LEVEL — cell 7 (Experiment 1 result) and cell 6 (the CENTRAL figure's legend and the second figure's titles) — the 200 resamples of one synthetic population are called "other clinics" and "200 clinics", which reads as the result holding at 200 sites. The notebook's own Clinical Reading says they are not other sites. — Cell 7 says "Over 200 other clinics like this one ... (middle 90% of clinics 0.6318–0.7819)". The CENTRAL figure's legend says "this clinic; bars: 5th-95th centile of 200 clinics". The second figure's titles say "Platt's slope on later patients: median 1.017 (0.909-1.149) over 200 clinics" and "Calibration error over 200 clinics", and its legend says "Platt, fitted in each of 200 clinics of 1,000". None of these is qualified. Cell 10, against them, says: "A resampled clinic: 1,000 patients drawn from this clinic's own synthetic population; the 200 of them show chance variation, not other sites". The failure figure in cell 8 already says "200 resampled clinics", so the two parts of the notebook disagree.
+
+F2: DOMINGOS — cell 10, "What they must not conclude", bullet 3 — the only limit put on "Platt beats isotonic" is the shape of the curve. Yet the notebook's own outputs show isotonic's shortfall is fitting noise in a 1,000-patient sample, which more recalibration patients would shrink. Sample size is never named as a condition of the comparison. — The bullet reads: "this generator makes the score's calibration curve nearly Platt's S-shape (explainer); other shapes are untested here". The 🔬 paragraph says "Platt's form is nearly right here by construction", so Platt has almost no bias, and the gap between the two methods is isotonic's variance. Cell 6 shows that variance: isotonic beat Platt on ECE in 185 of 200 resamples when judged on its own 1,000 but in only 21 of 200 on later patients. Its staircase had 18 steps fitted to 162 patients with the disease, and it told 28.35 per 100 a risk of 0. The 1,000 appears only as "ASSUMED" in "Retrospective and synthetic", with no link to this comparison.
+
 ## 29.03.01
 
 fix: 3 → 0 standing; F1 (NMI described as a two-way score), F2 (binary gain and the fitted model defined, 0.971 labelled) and F3 (which list leads under binary gain and MAP@20 depends on the order of tied patients, over 200 random orders) fixed

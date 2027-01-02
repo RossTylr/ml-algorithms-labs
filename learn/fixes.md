@@ -2,6 +2,25 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 06.02.01
+
+fix: 3 → 2 standing; F1 (length), F2 (undefined AUC and clinician's index) and F3 (all five refits reported) fixed; new, both from the cut to 1,500 words: the clinical advice lost "within these synthetic discharges" though the near coin toss over F rests on sample 0's gap alone, and by-hand step 5 lost the plain reading of the correlation
+
+Lesson: Words cut to meet the limit must not be the ones that hold advice to its data or that say what a number means: cut repetition first, then re-read each shortened line as a new claim.
+
+check.txt:
+VERDICT: REVISE
+F1: LEVEL — cell 16, "What a clinician would do differently" — the revision cut the limit that held this advice to the synthetic data, so a result from one sample now reads as a rule for any ward — the lead was "Within these synthetic discharges, with a miss assumed to cost 3 follow-ups:" and is now "Under these assumed costs:". Under it, "Treat the F one ward chooses out of bag as a near coin toss" rests only on sample 0's gap, "540.8 to 541.4"; cell 6 prints that gap for no other sample.
+F2: 🗣️ (undefined term) — cell 3, step 5 — the revision cut the only plain-words reading of the correlation and left arithmetic a reader cannot follow — the step now reads "Correlation (0.778 − 0.444)/0.333 = 1.000. Bound ρ(1 − s²)/s² = 1.250". It does not say what is correlated, what 0.778, 0.444 and 0.333 are, or that ρ is the correlation. The deleted gloss was "the erring trees erred together"; the formula "(mean margin² − s²)/(mean sd)²" appears only in cell 4's output.
+ATTEMPTS: 2
+
+standing.txt:
+F1: G-gate — validator, W2 — there are 1,760 words of markdown outside the explainer, over the 1,500 limit — validate.py prints "W2 warn: 1,760 words of markdown outside the explainer (over 1,500)"; every other gate passes.
+
+F2: 🗣️ — cell 16 (Clinical Reading) — the cell uses "AUC" and "the clinician's index" without defining either. Its own Terms list leaves both out, and the 🗣️ paragraph is still a teachback, so nothing defines them in plain words — Results bullet 2 reads "refits without stay left AUC unchanged on average, without age it fell 0.0138". Results bullet 3 and the last must-not bullet say "the clinician's index", which only cell 13 describes ("points for age, comorbidities, emergency and prior admissions; no severity").
+
+F3: RASHOMON — cells 10 and 16 — the advice to refit without an item "on each sample" reports only the items where the refit verdict held. For GP code (no effect) and deprivation (in the generator), the forest with the item and the forest without it fit about equally well, and the verdict flips from sample to sample. Cell 10 leaves out the GP code refit entirely. Cell 16 bullet 3 says the refits "cleared stay and kept age and prior admissions" and says nothing about GP code or deprivation — cell 9's output: "without GP code: AUC -0.0007 (-0.0071 to +0.0049), rose in 4 of 10; cost +0.9 (-9.2 to +7.7), fell in 3 of 10"; "without deprivation: AUC -0.0037 (-0.0072 to +0.0002), rose in 1 of 10; cost +3.7 (-3.3 to +10.3), fell in 2 of 10"; "without stay: ... cost -2.2 (-13.3 to +7.3), fell in 7 of 10". Cost is this decide notebook's own measure. By cost, a refit on one sample keeps GP code in 7 of 10 samples, drops deprivation in 2 of 10, and keeps stay in 3 of 10.
+
 ## 05.09.01
 
 Gaussian process classification: fix: 2 → 3 standing; F1 (the sampled range left out part of the score's spread, so it shrank where it should widen) and F2 (ranges judged at the fourth decimal place, hiding the unclear patients) both fixed; three now stand: "ask how often a range holds among unclear patients" needs the generator's true chance, which no clinic has (new, cell 16); a small average calibration error is carried by the near-certain tenths, while the middle tenths run up to 0.081 too high (cell 10); coverage among patients picked by the true chance is set against 0.90, which is promised over all patients and would be about 0.842 for these even from a correct range (new, cells 10, 16)

@@ -2,6 +2,18 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 06.05.01
+
+fix: 1 → 0 standing; F1 fixed: the starting estimate is now defined as a typical stay (an average on the log scale turned back into days), told apart from the ordinary average, so a reader can see why nobody is referred at round 0
+
+check.txt:
+VERDICT: PASS
+Checks run on the two changed cells (2, 10): round-1 F1 re-read and fixed (typical stay defined before use, distinguished from the ordinary average, round 0 stated as under 7 days with nobody referred); G-gate (all pass), GOAL, LEVEL, TRUTH, PREREG, ABSTAIN, 🔬, 🗣️, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI. FORMULA, FIGURES and PROSPECTIVE concern cells the revision did not change; SHCHUR, ZENG, LOTTERY and LLM do not apply.
+ATTEMPTS: 2
+
+standing.txt:
+F1: 🗣️ (Plain register) — cell 2 (explainer, 🗣️ paragraph 1; the same wording returns in cell 10, "Every model starts at the average, a typical stay of 6.38 days") — "It starts by giving every patient the ward's average stay" uses "average stay" for the average log stay converted back to days, and never says so. A nurse reads it as the ordinary average, which is above the 7-day cut, so she would expect every patient referred at round 0, where the method refers nobody. Paragraph 3 then calls the same estimate "the stay that half of similar patients exceed", which is not an average. — Evidence: cell 4's eight stays (2.4, 2.9, 3.4, 7.6, 12.9, 10.6, 7.2, 15.7 days) average 62.7/8 = 7.84 days, yet cell 4 prints that every patient starts at "the mean log stay 1.855 (6.39 days)", and the severity-9.2 admission is "referred (7 days or more) after rounds 0, 1, 2: [False, True, True]". Cell 1 prints "a typical stay of 6.38 days, below 7: a model that has not left the average refers nobody", and cell 9 prints 450.6 missed long stays per 1,000 at round 0. (A direct check outside the notebook gives sample 0's ordinary average stay as 7.61 days.)
+
 ## 06.02.01
 
 fix: 3 → 2 standing; F1 (length), F2 (undefined AUC and clinician's index) and F3 (all five refits reported) fixed; new, both from the cut to 1,500 words: the clinical advice lost "within these synthetic discharges" though the near coin toss over F rests on sample 0's gap alone, and by-hand step 5 lost the plain reading of the correlation

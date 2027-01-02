@@ -2,6 +2,20 @@
 
 Newest first. One entry per /fix-next notebook: the standing findings it started from and the check of its revision, verbatim. The build's digest is learn/digest.md.
 
+## 29.02.01
+
+fix: 2 → 0 standing; F1 fixed: the reverse cost (a day over costs twice a day under) is now scored, and the low prediction MAPE rewards ties with that cost's own best (1.095), so the advice waits on the agreed cost; F2 fixed: R² is defined as 1 minus a ratio of MSEs, not a share
+
+check.txt:
+VERDICT: PASS
+Checks run on the changed cells (0, 8, 9, 10): round-1 F1 fixed (1:2 cost scored in cell 8; cells 9 and 10 make the verdict on MAPE depend on the cost) and F2 fixed (cell 0 defines R² as 1 minus a ratio of MSEs, no "share"); G-gate, GOAL, LEVEL, FORMULA, TRUTH, PREREG, ABSTAIN, 🔬, 🗣️, FIGURES, ASA, AMRHEIN, BOX, RASHOMON, DOMINGOS, SHALIZI, SHCHUR, ZENG, LOTTERY, LLM, PROSPECTIVE, JAGGED.
+ATTEMPTS: 2
+
+standing.txt:
+F1: GOAL — cell 10 (Clinical Reading, "What a clinician would do differently", bullet 2) — The bullet rules MAPE out for every cost, but its only reason (patients outstaying the prediction) counts against MAPE only if an under-predicted day costs more. The `decide` goal says the cost in each direction drives the choice. The hook leaves that direction open. The notebook's own first bullet says to "Agree the cost of a day under-predicted against a day over-predicted before choosing a score". Only one direction was ever tested: the assumed 2:1 cost in cell 8. — Evidence: the bullet reads "Not choose LOS predictions by MAPE: the prediction it rewards planned discharge too early for 0.676 of patients". The hook (cell 0) says a stay predicted too long also costs something ("the bed or the next patient waits"). The notebook's own 🔬 closed form exp(μ + σΦ⁻¹(τ)) (cell 2), with σ = 0.45 and τ = 1/3 (a day over-predicted costing twice a day under), gives 0.824 × the median, outstayed by 0.667 of patients. That is within 0.01 of MAPE's low prediction (0.816 × median, outstayed by 0.676). So under the reverse cost, the prediction MAPE rewards is close to the cheapest.
+
+F2: 🔬 — cell 0 (hook), definition of R² — R² is defined as "the share of the differences in stay between the patients scored that the predictions account for (1 is perfect, 0 no better than giving everyone their average stay, below 0 worse)". A share cannot be below 0. Every R² in this notebook is computed on patients the rule did not learn from, or on re-recorded stays. There Σe² + Σ(ŷ − ȳ)² ≠ Σ(y − ȳ)², so 1 − Σe²/Σ(y − ȳ)² is not a share of anything. — Evidence: the notebook's own outputs give R² −0.08 (cell 4, patient 10 at 90 days) and −0.023 (cell 6, 100 stays at 90 days). The 🔬 paragraph (cell 2) correctly calls R² "a rescaled MSE whose scale is the spread of the patients scored". The clinical cell's must-not "That R² measures the rule alone" contradicts the hook's "the predictions account for".
+
 ## 29.01.01
 
 fix: 1 → 0 standing; F1 fixed: "Precision fell", which read as PPV, now names sensitivity's sample-to-sample spread, and 32 and 68 are labelled as the fewest and most ill in a sample
